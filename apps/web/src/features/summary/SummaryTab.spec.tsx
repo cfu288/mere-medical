@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { RxDatabase } from 'rxdb';
 
 import { DatabaseCollections } from '../../app/providers/DatabaseCollections';
@@ -12,8 +12,23 @@ import {
   createTestDatabase,
 } from '../../test-utils/createTestDatabase';
 import { TestProviders } from '../../test-utils/TestProviders';
-import SummaryTab from './SummaryTab';
+import SummaryTab, {
+  ActionTypes,
+  summaryReducer,
+  SummaryState,
+} from './SummaryTab';
 import { HiddenIntersectionObserver } from '../../test-utils/intersectionObserver';
+import { findSummaryPagePreferences } from '../../repositories/SummaryPagePreferencesRepository';
+
+jest.mock('../../repositories/SummaryPagePreferencesRepository', () => {
+  const actual = jest.requireActual(
+    '../../repositories/SummaryPagePreferencesRepository',
+  );
+  return {
+    ...actual,
+    findSummaryPagePreferences: jest.fn(actual.findSummaryPagePreferences),
+  };
+});
 
 function record(
   metadataId: string,
@@ -82,6 +97,7 @@ describe('SummaryTab', () => {
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await cleanupTestDatabase(db);
   });
 
@@ -100,5 +116,60 @@ describe('SummaryTab', () => {
     screen.getByText('Penicillin');
     screen.getByText('- Lower A1c below 7');
     screen.getByText('GLUCOSE');
+  });
+
+  it('reports a failed load and loads the records on retry', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest
+      .mocked(findSummaryPagePreferences)
+      .mockRejectedValueOnce(new Error('database closed'));
+    render(
+      <TestProviders db={db}>
+        <UserProvider>
+          <SummaryTab />
+        </UserProvider>
+      </TestProviders>,
+    );
+
+    await screen.findByText('Unable to load your records');
+    fireEvent.click(screen.getByText('Try again'));
+
+    await screen.findByText('Metformin 500 mg');
+  });
+});
+
+describe('summaryReducer', () => {
+  it('ignores a card change before the records have loaded', () => {
+    const pending: SummaryState = { status: 'pending' };
+
+    const state = summaryReducer(pending, {
+      type: ActionTypes.UPDATE_CARD,
+      data: { type: 'medications', order: 0, is_visible: false },
+    });
+
+    expect(state).toBe(pending);
+  });
+
+  it('hides a card after the records have loaded', () => {
+    const completed: SummaryState = {
+      status: 'completed',
+      meds: [],
+      cond: [],
+      imm: [],
+      careplan: [],
+      allergy: [],
+      pinned: [],
+      cards: [{ type: 'medications', order: 0, is_visible: true }],
+    };
+
+    const state = summaryReducer(completed, {
+      type: ActionTypes.UPDATE_CARD,
+      data: { type: 'medications', order: 0, is_visible: false },
+    });
+
+    expect(state).toEqual({
+      ...completed,
+      cards: [{ type: 'medications', order: 0, is_visible: false }],
+    });
   });
 });

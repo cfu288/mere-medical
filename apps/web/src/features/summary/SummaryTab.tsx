@@ -23,10 +23,7 @@ import { AppPage } from '../../shared/components/AppPage';
 import { useUser } from '../../app/providers/UserProvider';
 import { BookmarkedListCard } from './components/BookmarkedListCard';
 import React from 'react';
-import {
-  SummaryPagePreferences,
-  SummaryPagePreferencesCard,
-} from '../../models/summary-page-preferences/SummaryPagePreferences.type';
+import { SummaryPagePreferencesCard } from '../../models/summary-page-preferences/SummaryPagePreferences.type';
 import { PencilSquareIcon } from '@heroicons/react/24/outline';
 import { Modal } from '../../shared/components/Modal';
 import { ModalHeader } from '../../shared/components/ModalHeader';
@@ -43,10 +40,11 @@ import {
   findDocumentsByIds,
   findAllDocumentsByResourceTypes,
 } from '../../repositories/ClinicalDocumentRepository';
+import { LoadErrorPlaceholder } from '../../shared/components/LoadErrorPlaceholder';
 import { findSummaryPagePreferences } from '../../repositories/SummaryPagePreferencesRepository';
 
-enum ActionTypes {
-  IDLE,
+export enum ActionTypes {
+  RETRY,
   PENDING,
   COMPLETED,
   ERROR,
@@ -54,92 +52,57 @@ enum ActionTypes {
   UPDATE_CARD,
 }
 
-type SummaryState = {
-  status: ActionTypes;
+type SummaryRecords = {
   meds: ClinicalDocument<BundleEntry<MedicationStatement>>[];
   cond: ClinicalDocument<BundleEntry<Condition>>[];
   imm: ClinicalDocument<BundleEntry<Immunization>>[];
   careplan: ClinicalDocument<BundleEntry<CarePlan>>[];
   allergy: ClinicalDocument<BundleEntry<AllergyIntolerance>>[];
   pinned: ClinicalDocument<BundleEntry<DiagnosticReport | Observation>>[];
-  cards: SummaryPagePreferences['cards']; // Use only the cards property
-  initialized: boolean;
+  cards: SummaryPagePreferencesCard[];
 };
 
+export type SummaryState =
+  | { status: 'idle' }
+  | { status: 'pending' }
+  | { status: 'error' }
+  | ({ status: 'completed' } & SummaryRecords);
+
 type SummaryActions =
-  | { type: ActionTypes.IDLE }
+  | { type: ActionTypes.RETRY }
   | { type: ActionTypes.PENDING }
   | { type: ActionTypes.ERROR }
-  | {
-      type: ActionTypes.COMPLETED;
-      data: {
-        meds: ClinicalDocument<BundleEntry<MedicationStatement>>[];
-        cond: ClinicalDocument<BundleEntry<Condition>>[];
-        imm: ClinicalDocument<BundleEntry<Immunization>>[];
-        careplan: ClinicalDocument<BundleEntry<CarePlan>>[];
-        allergy: ClinicalDocument<BundleEntry<AllergyIntolerance>>[];
-        pinned: ClinicalDocument<BundleEntry<DiagnosticReport | Observation>>[];
-        cards: SummaryPagePreferences['cards']; // Use only the cards property
-      };
-    }
+  | { type: ActionTypes.COMPLETED; data: SummaryRecords }
   | {
       type: ActionTypes.UPDATE_CARD_ORDER;
-      data: SummaryPagePreferences['cards'];
+      data: SummaryPagePreferencesCard[];
     }
   | { type: ActionTypes.UPDATE_CARD; data: SummaryPagePreferencesCard };
 
-function summaryReducer(state: SummaryState, action: SummaryActions) {
+export function summaryReducer(
+  state: SummaryState,
+  action: SummaryActions,
+): SummaryState {
   switch (action.type) {
-    case ActionTypes.IDLE: {
+    case ActionTypes.RETRY:
+      return state.status === 'error' ? { status: 'idle' } : state;
+    case ActionTypes.PENDING:
+      return state.status === 'idle' ? { status: 'pending' } : state;
+    case ActionTypes.ERROR:
+      return state.status === 'pending' ? { status: 'error' } : state;
+    case ActionTypes.COMPLETED:
+      return { status: 'completed', ...action.data };
+    case ActionTypes.UPDATE_CARD_ORDER:
+      if (state.status !== 'completed') return state;
+      return { ...state, cards: action.data };
+    case ActionTypes.UPDATE_CARD:
+      if (state.status !== 'completed') return state;
       return {
         ...state,
-        status: ActionTypes.IDLE,
+        cards: state.cards.map((card) =>
+          card.type === action.data.type ? action.data : card,
+        ),
       };
-    }
-    case ActionTypes.PENDING: {
-      return {
-        ...state,
-        status: ActionTypes.PENDING,
-      };
-    }
-    case ActionTypes.ERROR: {
-      return {
-        ...state,
-        status: ActionTypes.ERROR,
-      };
-    }
-    case ActionTypes.COMPLETED: {
-      return {
-        ...state,
-        meds: action.data.meds,
-        imm: action.data.imm,
-        cond: action.data.cond,
-        careplan: action.data.careplan,
-        allergy: action.data.allergy,
-        pinned: action.data.pinned,
-        cards: action.data.cards, // Use only the cards property
-        status: ActionTypes.COMPLETED,
-        initialized: true,
-      };
-    }
-    case ActionTypes.UPDATE_CARD_ORDER: {
-      return {
-        ...state,
-        cards: action.data,
-      };
-    }
-    case ActionTypes.UPDATE_CARD: {
-      const newCards = state.cards!.map((card) => {
-        if (card.type === action.data.type) {
-          return action.data;
-        }
-        return card;
-      });
-      return {
-        ...state,
-        cards: newCards,
-      };
-    }
   }
 }
 
@@ -153,7 +116,7 @@ const CardTypeToDisplayMap: Record<SummaryPagePreferencesCard['type'], string> =
     allergies: 'Allergies and Intolerances',
   };
 
-const DEFAULT_CARD_ORDER: SummaryPagePreferences['cards'] = [
+const DEFAULT_CARD_ORDER: SummaryPagePreferencesCard[] = [
   {
     type: 'pinned',
     order: 0,
@@ -190,20 +153,10 @@ const DEFAULT_CARD_ORDER: SummaryPagePreferences['cards'] = [
 function useSummaryData(): [SummaryState, React.Dispatch<SummaryActions>] {
   const db = useRxDb(),
     user = useUser();
-  const [data, reducer] = useReducer(summaryReducer, {
-    status: ActionTypes.IDLE,
-    meds: [],
-    cond: [],
-    imm: [],
-    careplan: [],
-    allergy: [],
-    pinned: [],
-    cards: DEFAULT_CARD_ORDER, // Initialize cards with DEFAULT_CARD_ORDER
-    initialized: false,
-  });
+  const [data, reducer] = useReducer(summaryReducer, { status: 'idle' });
 
   useEffect(() => {
-    if (data.status === ActionTypes.IDLE) {
+    if (data.status === 'idle') {
       reducer({ type: ActionTypes.PENDING });
       Promise.all([
         findDatedDocumentsByResourceTypes<BundleEntry<MedicationStatement>>(
@@ -256,6 +209,7 @@ function useSummaryData(): [SummaryState, React.Dispatch<SummaryActions>] {
           });
         })
         .catch((err) => {
+          console.error(err);
           reducer({ type: ActionTypes.ERROR });
         });
     }
@@ -265,14 +219,12 @@ function useSummaryData(): [SummaryState, React.Dispatch<SummaryActions>] {
 }
 
 function SummaryTab() {
-  const [
-    { meds, cond, imm, careplan, allergy, pinned, cards, initialized },
-    reducer,
-  ] = useSummaryData();
+  const [summary, reducer] = useSummaryData();
+  const cards = summary.status === 'completed' ? summary.cards : undefined;
   const [showEditModal, setShowEditModal] = useState(false);
   // Sort cards based on the order specified in the cards state
   const sortedCards: SummaryPagePreferencesCard[] = useMemo(
-    () => cards!.sort((a, b) => a.order - b.order),
+    () => (cards ? cards.sort((a, b) => a.order - b.order) : []),
     [cards],
   );
   // TODO: save card order and visibility to the summary page preferences, which a reload resets
@@ -298,7 +250,17 @@ function SummaryTab() {
     [reducer, sortedCards],
   );
 
-  if (!initialized) {
+  if (summary.status === 'error') {
+    return (
+      <AppPage banner={<GenericBanner text="Summary" />}>
+        <LoadErrorPlaceholder
+          onRetry={() => reducer({ type: ActionTypes.RETRY })}
+        />
+      </AppPage>
+    );
+  }
+
+  if (summary.status !== 'completed') {
     return (
       <AppPage banner={<GenericBanner text="Summary" />}>
         <div
@@ -324,6 +286,8 @@ function SummaryTab() {
     );
   }
 
+  const { meds, cond, imm, careplan, allergy, pinned } = summary;
+
   if (
     meds.length === 0 &&
     cond.length === 0 &&
@@ -331,7 +295,7 @@ function SummaryTab() {
     careplan.length === 0 &&
     allergy.length === 0 &&
     pinned.length === 0 &&
-    (!cards || cards.length === 0) // Check if cards is not null or empty
+    summary.cards.length === 0
   ) {
     return (
       <AppPage banner={<GenericBanner text="Summary" />}>
