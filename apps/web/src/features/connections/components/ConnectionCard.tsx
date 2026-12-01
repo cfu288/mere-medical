@@ -73,11 +73,8 @@ function getImage(logo: ConnectionSources) {
 }
 
 type ConnectionStatus =
-  // becomes connected or error when the sync ends
   | { status: 'syncing' }
-  // becomes syncing when a sync starts, or connected after a new login
   | { status: 'error'; lastSynced?: string }
-  // becomes syncing when a sync starts, or error if it can't start
   | { status: 'connected'; lastSynced?: string };
 
 export function getConnectionStatus(
