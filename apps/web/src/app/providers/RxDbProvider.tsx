@@ -257,13 +257,9 @@ async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
 }
 
 type DbState =
-  // becomes opening when we start to open the database
   | { status: 'idle' }
-  // becomes ready or error
   | { status: 'opening' }
-  // stays ready with a new db when the user turns off encryption
   | { status: 'ready'; db: RxDatabase<DatabaseCollections> }
-  // becomes idle when the user edits their password
   | { status: 'error'; message: string };
 
 export function RxDbProvider(props: RxDbProviderProps) {
