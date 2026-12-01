@@ -12,7 +12,11 @@ import {
   createTestDatabase,
 } from '../../test-utils/createTestDatabase';
 import { TestProviders } from '../../test-utils/TestProviders';
-import SummaryTab from './SummaryTab';
+import SummaryTab, {
+  ActionTypes,
+  summaryReducer,
+  SummaryState,
+} from './SummaryTab';
 import { HiddenIntersectionObserver } from '../../test-utils/intersectionObserver';
 import { findSummaryPagePreferences } from '../../repositories/SummaryPagePreferencesRepository';
 
@@ -131,5 +135,41 @@ describe('SummaryTab', () => {
     fireEvent.click(screen.getByText('Try again'));
 
     await screen.findByText('Metformin 500 mg');
+  });
+});
+
+describe('summaryReducer', () => {
+  it('ignores a card change before the records have loaded', () => {
+    const pending: SummaryState = { status: 'pending' };
+
+    const state = summaryReducer(pending, {
+      type: ActionTypes.UPDATE_CARD,
+      data: { type: 'medications', order: 0, is_visible: false },
+    });
+
+    expect(state).toBe(pending);
+  });
+
+  it('hides a card after the records have loaded', () => {
+    const completed: SummaryState = {
+      status: 'completed',
+      meds: [],
+      cond: [],
+      imm: [],
+      careplan: [],
+      allergy: [],
+      pinned: [],
+      cards: [{ type: 'medications', order: 0, is_visible: true }],
+    };
+
+    const state = summaryReducer(completed, {
+      type: ActionTypes.UPDATE_CARD,
+      data: { type: 'medications', order: 0, is_visible: false },
+    });
+
+    expect(state).toEqual({
+      ...completed,
+      cards: [{ type: 'medications', order: 0, is_visible: false }],
+    });
   });
 });
