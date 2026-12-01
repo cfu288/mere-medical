@@ -242,7 +242,7 @@ describe('encryption migration with background sync', () => {
       expect(source.remove).not.toHaveBeenCalled();
       expect(source.records.has('late-record')).toBe(true);
       expect(result.current.migration.error).toMatch(
-        /original database is still selected/,
+        /Your records weren't changed/,
       );
     },
   );

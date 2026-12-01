@@ -123,7 +123,9 @@ describe('encryption toggle', () => {
     await waitFor(() => expect(updateConfig).toHaveBeenCalled());
     expect(source.remove).not.toHaveBeenCalled();
     expect(deleteDatabaseAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(/unable/i);
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /Couldn.t remove password protection/,
+    );
   });
 
   it('keeps the unencrypted mode and shows an error when encryption fails (#449.2)', async () => {
@@ -247,7 +249,7 @@ describe('encryption toggle', () => {
     expect(updateConfig).toHaveBeenCalledTimes(1);
     expect(updateConfig).toHaveBeenCalledWith({ use_encrypted_database: true });
     expect(target.remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(/unencrypted copy/);
+    expect(screen.getByRole('alert').textContent).toMatch(/unprotected copy/);
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
@@ -258,7 +260,9 @@ describe('encryption toggle', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(updateConfig).not.toHaveBeenCalled();
     expect(source.remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(/incomplete copy/);
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /Reload Mere before you try again/,
+    );
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 

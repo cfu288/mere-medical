@@ -130,9 +130,9 @@ export function useEncryptionMigration(onSuccess: () => void) {
         setState({
           status: 'failed',
           error:
-            'Unable to change encryption. Your original database is still selected. ' +
+            `Couldn't ${encrypted ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
             (cleanupFailed
-              ? 'The incomplete copy could not be removed. Reload Mere before trying again.'
+              ? 'Reload Mere before you try again.'
               : 'Please try again.'),
           needsReload: cleanupFailed,
         });
@@ -160,8 +160,9 @@ export function useEncryptionMigration(onSuccess: () => void) {
         console.error(e);
         setState({
           status: 'failed',
-          error:
-            'Your records and encryption setting were saved, but the old database could not be fully removed. Reload Mere before trying again. An unencrypted copy may still remain on this device.',
+          error: encrypted
+            ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere before you change this again.'
+            : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere before you change this again.',
           needsReload: true,
         });
       }
