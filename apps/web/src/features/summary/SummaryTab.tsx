@@ -63,10 +63,10 @@ type SummaryRecords = {
 };
 
 export type SummaryState =
-  | { status: 'idle' } // becomes pending when loading starts
-  | { status: 'pending' } // becomes completed or error
-  | { status: 'error' } // becomes idle when the user tries again
-  | ({ status: 'completed' } & SummaryRecords); // card changes stay here
+  | { status: 'idle' }
+  | { status: 'pending' }
+  | { status: 'error' }
+  | ({ status: 'completed' } & SummaryRecords);
 
 type SummaryActions =
   | { type: ActionTypes.RETRY }
