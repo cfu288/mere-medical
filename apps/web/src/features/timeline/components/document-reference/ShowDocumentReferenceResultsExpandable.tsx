@@ -15,7 +15,6 @@ export const LOINC_CODE_SYSTEM = '2.16.840.1.113883.6.1';
 export const SNOMED_CT_CODE_SYSTEM = '2.16.840.1.113883.6.96';
 
 type DocumentView =
-  // becomes one of the others when the document has been found or not
   | { status: 'loading' }
   | {
       status: 'ccda';
@@ -24,7 +23,6 @@ type DocumentView =
       >;
     }
   | { status: 'pdf'; url: string }
-  // also used for plain text
   | { status: 'html'; html: string | JSX.Element | JSX.Element[] }
   // we couldn't find or show the document
   | { status: 'missing' };
