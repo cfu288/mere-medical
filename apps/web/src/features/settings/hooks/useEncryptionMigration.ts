@@ -43,11 +43,8 @@ async function removeDatabase(
 }
 
 type MigrationState =
-  // becomes processing when migrate is called
   | { status: 'idle' }
-  // becomes failed, or idle just before the page reloads
   | { status: 'processing' }
-  // becomes processing on another try, unless the page must reload first
   | { status: 'failed'; error: string; needsReload: boolean };
 
 export function useEncryptionMigration(onSuccess: () => void) {
