@@ -12,7 +12,7 @@ import { getRelatedDocuments } from './DiagnosticReportCard';
 
 const user = { id: 'user-1' } as UserDocument;
 
-function report(reference: string) {
+function report(...references: string[]) {
   return createTestClinicalDocument({
     id: 'conn-a|user-1|report-1',
     connection_record_id: 'conn-a',
@@ -21,7 +21,7 @@ function report(reference: string) {
       raw: {
         resource: {
           resourceType: 'DiagnosticReport',
-          result: [{ reference }],
+          result: references.map((reference) => ({ reference })),
         },
       } as never,
       format: 'FHIR.DSTU2',
@@ -37,7 +37,11 @@ function report(reference: string) {
   });
 }
 
-function observation(metadataId: string, connection = 'conn-a') {
+function observation(
+  metadataId: string,
+  connection = 'conn-a',
+  loinc_coding?: string[],
+) {
   return createTestClinicalDocument({
     id: `${connection}|user-1|${metadataId}`,
     connection_record_id: connection,
@@ -59,6 +63,7 @@ function observation(metadataId: string, connection = 'conn-a') {
       id: metadataId,
       date: '2024-02-01T10:00:00-05:00',
       display_name: 'Protein, UA',
+      loinc_coding,
     },
   });
 }
@@ -123,6 +128,31 @@ describe('getRelatedDocuments', () => {
       observation(
         'https://mepic.example.org/fhir/api/FHIR/R4/Observation/obs-1',
       ),
+    ]);
+  });
+
+  it('sorts by descending LOINC code and keeps the order of results that share a code', async () => {
+    await db.clinical_documents.bulkInsert([
+      observation('Observation/obs-1', 'conn-a', ['2888-6']),
+      observation('Observation/obs-2', 'conn-a', ['2888-6']),
+      observation('Observation/obs-3', 'conn-a', ['5804-0']),
+    ]);
+
+    const [docs] = await getRelatedDocuments({
+      db,
+      user,
+      item: report(
+        'Observation/obs-1',
+        'Observation/obs-2',
+        'Observation/obs-3',
+      ) as never,
+      conn: { location: 'https://onpatient.com' } as ConnectionDocument,
+    });
+
+    expect(docs.map((doc) => doc.metadata?.id)).toEqual([
+      'Observation/obs-3',
+      'Observation/obs-1',
+      'Observation/obs-2',
     ]);
   });
 });
