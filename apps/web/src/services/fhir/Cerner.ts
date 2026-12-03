@@ -603,14 +603,18 @@ export async function saveConnectionToDb(
   connection: CreateCernerConnectionDocument,
   connectionToFixId: string | null,
 ) {
-  const existing = connectionToFixId
+  const connectionToFix = connectionToFixId
     ? await findConnectionById(db, connection.user_id, connectionToFixId)
-    : await getConnectionCardByUrl(
-        'cerner',
-        connection.location as string,
-        db,
-        connection.user_id,
-      );
+    : null;
+  const existing =
+    connectionToFix?.source === 'cerner'
+      ? connectionToFix
+      : await getConnectionCardByUrl(
+          'cerner',
+          connection.location as string,
+          db,
+          connection.user_id,
+        );
   if (!existing) {
     await createConnection(db, connection);
     return;
