@@ -57,7 +57,7 @@ export const validSchema = z
   .passthrough();
 
 // parseISO reads a date-only FHIR birthDate as local time; new Date reads it as UTC
-export function toLocalDate(birthday: string | Date) {
+function toLocalDate(birthday: string | Date) {
   return typeof birthday === 'string' ? parseISO(birthday) : birthday;
 }
 
