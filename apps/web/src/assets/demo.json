@@ -6165,7 +6165,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6238,7 +6239,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6311,7 +6313,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6384,7 +6387,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Telehealth"
                     }
                   }
                 ],
@@ -6457,7 +6461,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6530,7 +6535,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6603,7 +6609,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6676,7 +6683,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6749,7 +6757,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6822,7 +6831,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6895,7 +6905,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -6968,7 +6979,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -7041,7 +7053,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -7114,7 +7127,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -7187,7 +7201,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -7260,7 +7275,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -7333,7 +7349,8 @@
                 "location": [
                   {
                     "location": {
-                      "reference": "Location/a-1959204.Department-1"
+                      "reference": "Location/a-1959204.Department-1",
+                      "display": "Cedar Grove Family Practice"
                     }
                   }
                 ],
@@ -49504,7 +49521,14 @@
                 "serviceProvider": {
                   "reference": "Organization/c5f1a4e6-8b3a-4d9c-9a27-e3f4b5c6d7e8",
                   "display": "Northgate Sleep & Lung Associates"
-                }
+                },
+                "location": [
+                  {
+                    "location": {
+                      "display": "Northgate Sleep & Lung Associates"
+                    }
+                  }
+                ]
               },
               "search": {
                 "mode": "match"
@@ -49570,7 +49594,14 @@
                 "serviceProvider": {
                   "reference": "Organization/c5f1a4e6-8b3a-4d9c-9a27-e3f4b5c6d7e8",
                   "display": "Northgate Sleep & Lung Associates"
-                }
+                },
+                "location": [
+                  {
+                    "location": {
+                      "display": "Telehealth"
+                    }
+                  }
+                ]
               },
               "search": {
                 "mode": "match"
@@ -49636,7 +49667,14 @@
                 "serviceProvider": {
                   "reference": "Organization/c5f1a4e6-8b3a-4d9c-9a27-e3f4b5c6d7e8",
                   "display": "Northgate Sleep & Lung Associates"
-                }
+                },
+                "location": [
+                  {
+                    "location": {
+                      "display": "Northgate Sleep & Lung Associates"
+                    }
+                  }
+                ]
               },
               "search": {
                 "mode": "match"
@@ -49702,7 +49740,14 @@
                 "serviceProvider": {
                   "reference": "Organization/c5f1a4e6-8b3a-4d9c-9a27-e3f4b5c6d7e8",
                   "display": "Northgate Sleep & Lung Associates"
-                }
+                },
+                "location": [
+                  {
+                    "location": {
+                      "display": "Northgate Sleep & Lung Associates"
+                    }
+                  }
+                ]
               },
               "search": {
                 "mode": "match"
@@ -49768,7 +49813,14 @@
                 "serviceProvider": {
                   "reference": "Organization/c5f1a4e6-8b3a-4d9c-9a27-e3f4b5c6d7e8",
                   "display": "Northgate Sleep & Lung Associates"
-                }
+                },
+                "location": [
+                  {
+                    "location": {
+                      "display": "Northgate Sleep & Lung Associates"
+                    }
+                  }
+                ]
               },
               "search": {
                 "mode": "match"
