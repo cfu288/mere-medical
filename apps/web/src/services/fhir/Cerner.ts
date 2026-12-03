@@ -608,16 +608,23 @@ export async function saveConnectionToDb(
   const connectionToFix = connectionToFixId
     ? await findConnectionById(db, connection.user_id, connectionToFixId)
     : null;
+  if (
+    connectionToFix &&
+    (connectionToFix.source !== 'cerner' ||
+      connectionToFix.location !== connection.location)
+  ) {
+    throw new Error(
+      'This login does not match the connection you are fixing - try again',
+    );
+  }
   const existing =
-    connectionToFix?.source === 'cerner' &&
-    connectionToFix.location === connection.location
-      ? connectionToFix
-      : await getConnectionCardByUrl(
-          'cerner',
-          connection.location as string,
-          db,
-          connection.user_id,
-        );
+    connectionToFix ??
+    (await getConnectionCardByUrl(
+      'cerner',
+      connection.location as string,
+      db,
+      connection.user_id,
+    ));
   if (!existing) {
     await createConnection(db, connection);
     return;
