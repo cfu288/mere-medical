@@ -103,6 +103,7 @@
     "eslint-plugin-playwright": "^2.12.1",
     "eslint-plugin-react": "7.31.11",
     "eslint-plugin-react-hooks": "7.1.1",
+    "fake-indexeddb": "^6.2.8",
     "fhirpath": "^3.5.0",
     "framer-motion": "^11.18.2",
     "html-react-parser": "^5.2.17",
