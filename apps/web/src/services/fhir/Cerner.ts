@@ -609,7 +609,8 @@ export async function saveConnectionToDb(
     ? await findConnectionById(db, connection.user_id, connectionToFixId)
     : null;
   const existing =
-    connectionToFix?.source === 'cerner'
+    connectionToFix?.source === 'cerner' &&
+    connectionToFix.location === connection.location
       ? connectionToFix
       : await getConnectionCardByUrl(
           'cerner',

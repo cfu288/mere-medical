@@ -272,4 +272,54 @@ describe('CernerRedirect', () => {
       ['epic', 'epic-access-token'],
     ]);
   });
+
+  it('leaves the connection to fix alone when the login was for a different url', async () => {
+    await db.connection_documents.insert({
+      id: 'conn-dstu2',
+      user_id: 'user-1',
+      source: 'cerner',
+      name: 'Cerner Sandbox',
+      location: 'https://fhir.cerner.example/dstu2/tenant-1',
+      access_token: 'old-access-token',
+      refresh_token: 'old-refresh-token',
+      id_token: 'old-id-token',
+      expires_at: 1600000000,
+      scope: 'patient/*.read',
+      auth_uri: 'https://oauth.cerner.example/tenant-1/authorize',
+      token_uri: 'https://oauth.cerner.example/tenant-1/token',
+      fhir_version: 'DSTU2',
+    });
+    sessionStorage.setItem('cernerConnectionToFixId', 'conn-dstu2');
+    mockHandleCallback.mockResolvedValue({
+      accessToken: 'new-access-token',
+      refreshToken: 'new-refresh-token',
+      idToken: 'new-id-token',
+      expiresAt: 1700003600,
+      scope: 'patient/*.read offline_access',
+      raw: {},
+    });
+
+    render(
+      <TestProviders db={db}>
+        <MemoryRouter initialEntries={['/cerner/callback?code=c&state=s']}>
+          <Routes>
+            <Route path="/cerner/callback" element={<CernerRedirect />} />
+            <Route
+              path="/connections"
+              element={<span>Connections page</span>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TestProviders>,
+    );
+    await screen.findByText('Connections page');
+
+    const saved = await db.connection_documents.find().exec();
+    expect(
+      saved.map((c) => [c.get('location'), c.get('access_token')]).sort(),
+    ).toEqual([
+      ['https://fhir.cerner.example/dstu2/tenant-1', 'old-access-token'],
+      ['https://fhir.cerner.example/r4/tenant-1', 'new-access-token'],
+    ]);
+  });
 });
