@@ -62,11 +62,11 @@ async function turnEncryptionOff(page: Page) {
 /** Opens the timeline and checks that it shows the imported demo records. */
 async function expectDemoRecordsOnTimeline(page: Page) {
   await openTab(page, 'Timeline');
-  await expect(page.getByText('Welcome back John!')).toBeVisible({
+  await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
     timeout: 60_000,
   });
   await expect(
-    page.getByText('Lowland Community Hospital').first(),
+    page.getByText('Cedar Grove Family Practice').first(),
   ).toBeVisible({ timeout: 60_000 });
 }
 
