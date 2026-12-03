@@ -1,6 +1,5 @@
 export const summaryPageSchemaLiteral = {
   title: 'Summary Page Preferences Schema',
-  name: 'summary_page_preferences',
   version: 0,
   primaryKey: 'id',
   type: 'object',
@@ -19,7 +18,8 @@ export const summaryPageSchemaLiteral = {
       type: 'array',
       items: {
         type: 'string',
-        maxLength: 128,
+        // Holds clinical document ids, which are routinely ~250 chars.
+        maxLength: 2048,
         ref: 'clinical_documents',
       },
     },

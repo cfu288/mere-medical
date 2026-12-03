@@ -87,7 +87,7 @@ describe('TenantSelectModal app key', () => {
 
   it('enables them once this browser has a token', async () => {
     localStorage.setItem(
-      'config',
+      'config_v2',
       JSON.stringify({ registration_token: 'valid-registration-token' }),
     );
     renderModal(db);

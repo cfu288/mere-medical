@@ -1,0 +1,184 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { waitFor } from '@testing-library/react';
+import { createRxDatabase, type RxDatabase } from 'rxdb';
+import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
+import {
+  getRxStorageEncryptedRows,
+  type EncryptedRowsStorage,
+} from './encryptedRowsStorage';
+import { RowStore } from './rowStore';
+
+const schema = {
+  version: 0,
+  primaryKey: 'id',
+  type: 'object',
+  properties: {
+    id: { type: 'string', maxLength: 100 },
+    text: { type: 'string' },
+  },
+  required: ['id'],
+} as const;
+
+type Tab = {
+  db: RxDatabase<any>;
+  store: RowStore;
+  storage: EncryptedRowsStorage;
+};
+let tabs: Tab[] = [];
+
+/** One unlocked tab: its own row store connection, memory copy and RxDatabase over the shared rows. */
+async function openTab(): Promise<Tab> {
+  const store = (await RowStore.open('spec', 'pw', {
+    create: true,
+  })) as RowStore;
+  const storage = getRxStorageEncryptedRows(store);
+  const db = await createRxDatabase<any>({
+    name: `tab${Math.random().toString(36).slice(2)}`,
+    storage,
+    multiInstance: false,
+  });
+  await db.addCollections({ notes: { schema } });
+  const tab = { db, store, storage };
+  tabs.push(tab);
+  return tab;
+}
+
+async function closeTab(tab: Tab) {
+  await tab.db.close();
+  tab.storage.stop();
+  tab.store.close();
+  tabs = tabs.filter((t) => t !== tab);
+}
+
+const texts = async (tab: Tab) =>
+  (await tab.db.notes.find({ sort: [{ id: 'asc' }] }).exec()).map(
+    (d: any) => d.text,
+  );
+
+describe('encrypted rows storage', () => {
+  beforeEach(() => {
+    installFakeBrowserStorage();
+    tabs = [];
+  });
+
+  afterEach(async () => {
+    for (const tab of [...tabs]) await closeTab(tab);
+  });
+
+  it('keeps documents across a lock and unlock', async () => {
+    const tab = await openTab();
+    await tab.db.notes.bulkInsert([
+      { id: 'a', text: 'one' },
+      { id: 'b', text: 'two' },
+    ]);
+    await closeTab(tab);
+
+    expect(await texts(await openTab())).toEqual(['one', 'two']);
+  });
+
+  it('shows a write made in one tab in the other, reactively', async () => {
+    const [first, second] = [await openTab(), await openTab()];
+    const counts: number[] = [];
+    second.db.notes.count().$.subscribe((n: number) => counts.push(n));
+
+    await first.db.notes.insert({ id: 'a', text: 'from the first tab' });
+
+    await waitFor(async () =>
+      expect(await texts(second)).toEqual(['from the first tab']),
+    );
+    await waitFor(() => expect(counts[counts.length - 1]).toBe(1));
+  });
+
+  it('keeps reactive counts right when another tab updates and deletes', async () => {
+    const [first, second] = [await openTab(), await openTab()];
+    await first.db.notes.bulkInsert([
+      { id: 'a', text: '1' },
+      { id: 'b', text: '2' },
+    ]);
+    const counts: number[] = [];
+    second.db.notes.count().$.subscribe((n: number) => counts.push(n));
+    await waitFor(() => expect(counts[counts.length - 1]).toBe(2));
+
+    const a = await first.db.notes.findOne('a').exec();
+    await a.incrementalPatch({ text: 'changed' });
+    await (await first.db.notes.findOne('b').exec()).remove();
+
+    await waitFor(() => expect(counts[counts.length - 1]).toBe(1));
+    expect(await texts(second)).toEqual(['changed']);
+  });
+
+  it('judges a write against what another tab wrote first', async () => {
+    const [first, second] = [await openTab(), await openTab()];
+    await first.db.notes.insert({ id: 'a', text: 'start' });
+    await waitFor(async () => expect(await texts(second)).toEqual(['start']));
+    const inSecond = await second.db.notes.findOne('a').exec();
+
+    await (
+      await first.db.notes.findOne('a').exec()
+    ).incrementalPatch({ text: 'first wins the race' });
+    // The second tab still holds the old revision; its write must not overwrite blindly.
+    await inSecond.incrementalModify((doc: any) => ({
+      ...doc,
+      text: `${doc.text}, then second`,
+    }));
+
+    await waitFor(async () =>
+      expect(await texts(first)).toEqual(['first wins the race, then second']),
+    );
+  });
+
+  it('gives a tab that opens later everything, including writes made while it opened', async () => {
+    const first = await openTab();
+    await first.db.notes.insert({ id: 'a', text: 'before' });
+    const opening = openTab();
+    await first.db.notes.insert({ id: 'b', text: 'during' });
+
+    const second = await opening;
+
+    await waitFor(async () =>
+      expect(await texts(second)).toEqual(['before', 'during']),
+    );
+  });
+
+  it('keeps a deleted document as a row, so a tab that catches up later still learns of it', async () => {
+    const [first, second] = [await openTab(), await openTab()];
+    await first.db.notes.insert({ id: 'a', text: 'one' });
+    await waitFor(async () => expect(await texts(second)).toEqual(['one']));
+    second.storage.stop();
+
+    await (await first.db.notes.findOne('a').exec()).remove();
+    await first.db.notes.storageInstance.cleanup(0);
+    await second.storage.sync();
+
+    expect(await texts(second)).toEqual([]);
+  });
+
+  it('removes the rows of a removed collection', async () => {
+    const tab = await openTab();
+    await tab.db.notes.insert({ id: 'a', text: 'one' });
+    await tab.db.notes.remove();
+    await closeTab(tab);
+
+    expect(await texts(await openTab())).toEqual([]);
+  });
+
+  it('refuses attachments', async () => {
+    const tab = await openTab();
+    const write = tab.db.notes.storageInstance.bulkWrite(
+      [
+        {
+          document: {
+            id: 'a',
+            _deleted: false,
+            _rev: '1-a',
+            _meta: { lwt: 1 },
+            _attachments: { f: {} },
+          },
+        },
+      ],
+      'spec',
+    );
+
+    await expect(write).rejects.toThrow(/attachments/);
+  });
+});

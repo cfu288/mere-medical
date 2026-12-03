@@ -1,11 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRxDb } from '../../../app/providers/RxDbProvider';
+import { copyInto } from '../../../app/providers/storage/copyInto';
 import {
-  getInternalLokiStorage,
-  getStorageAdapter,
-  initEncryptedRxDb,
-  initUnencrypedRxDb,
-  useRxDb,
-} from '../../../app/providers/RxDbProvider';
+  closeDatabase,
+  commitDatabase,
+  createOtherModeDatabase,
+  damagedRecords,
+  destroyDatabase,
+  flushDatabase,
+  syncDatabase,
+} from '../../../app/providers/storage/openDatabase';
+import { legacyStatus } from '../../../app/providers/storage/recovery';
+import { withExclusive } from '../../../app/providers/storage/tabLock';
 import {
   useLocalConfig,
   useUpdateLocalConfig,
@@ -16,6 +22,10 @@ jest.mock('../../sync/SyncJobProvider', () => ({
   usePauseSyncJobs: () => async () => () => undefined,
 }));
 jest.mock('../../../app/providers/RxDbProvider');
+jest.mock('../../../app/providers/storage/openDatabase');
+jest.mock('../../../app/providers/storage/copyInto');
+jest.mock('../../../app/providers/storage/tabLock');
+jest.mock('../../../app/providers/storage/recovery');
 jest.mock('../../../app/providers/LocalConfigProvider');
 jest.mock('../../../app/providers/UserProvider', () => ({
   useUser: () => ({ id: 'test-user' }),
@@ -37,28 +47,16 @@ describe('encryption toggle', () => {
   let source: ReturnType<typeof makeDatabase>;
   let target: ReturnType<typeof makeDatabase>;
   let updateConfig: jest.Mock;
-  let saveDatabase: jest.Mock;
-  let deleteDatabaseAsync: jest.Mock;
 
   function makeDatabase(name: string) {
-    const dump = {
-      name: 'mere_db',
-      collections: [{ name: 'user_documents', docs: [{ id: 'test-user' }] }],
-    };
     return {
-      exportJSON: jest.fn().mockResolvedValue(dump),
-      importJSON: jest.fn(
-        async (): Promise<
-          { success: Record<string, unknown>; error: Record<string, unknown> }[]
-        > => {
-          events.push('import');
-          return [{ success: { 'test-user': {} }, error: {} }];
-        },
-      ),
+      name,
+      collections: {},
+      // The change counts writes made while it compares the copy.
+      $: { subscribe: () => ({ unsubscribe: () => undefined }) },
       remove: jest.fn(async () => {
         events.push(`remove-${name}`);
       }),
-      destroy: jest.fn().mockResolvedValue(true),
     };
   }
 
@@ -69,22 +67,30 @@ describe('encryption toggle', () => {
     source = makeDatabase('source');
     target = makeDatabase('target');
     updateConfig = jest.fn(() => events.push('config'));
-    saveDatabase = jest.fn((callback) => {
-      events.push('save');
-      callback();
-    });
-    deleteDatabaseAsync = jest.fn(async () => events.push('delete-loki'));
     jest.mocked(useRxDb).mockReturnValue(source as never);
     jest.mocked(useUpdateLocalConfig).mockReturnValue(updateConfig);
-    jest.mocked(initEncryptedRxDb).mockResolvedValue(target as never);
-    jest.mocked(initUnencrypedRxDb).mockResolvedValue(target as never);
-    jest.mocked(getInternalLokiStorage).mockResolvedValue({
-      saveDatabase,
-    } as never);
-    jest.mocked(getStorageAdapter).mockResolvedValue({
-      deleteDatabaseAsync,
-      getDatabaseListAsync: jest.fn().mockResolvedValue(['mere_db.db']),
-    } as never);
+    jest.mocked(withExclusive).mockImplementation((fn) => fn());
+    jest.mocked(damagedRecords).mockReturnValue(0);
+    jest
+      .mocked(legacyStatus)
+      .mockResolvedValue({ exists: true, changed: false, canRestore: true });
+    jest.mocked(syncDatabase).mockImplementation(async () => {
+      events.push('sync');
+    });
+    jest.mocked(createOtherModeDatabase).mockImplementation(async () => {
+      events.push('create');
+      return target as never;
+    });
+    jest.mocked(copyInto).mockImplementation(async () => events.push('copy'));
+    jest.mocked(flushDatabase).mockImplementation(async () => {
+      events.push('flush');
+    });
+    jest.mocked(commitDatabase).mockImplementation(async (selected) => {
+      events.push(`commit-${(selected as unknown as typeof target).name}`);
+    });
+    jest
+      .mocked(destroyDatabase)
+      .mockImplementation((db) => (db as unknown as typeof source).remove());
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -97,7 +103,7 @@ describe('encryption toggle', () => {
     jest.mocked(useLocalConfig).mockReturnValue({
       use_encrypted_database: encrypted,
     });
-    render(<PrivacyAndSecuritySettingsGroup />);
+    const view = render(<PrivacyAndSecuritySettingsGroup />);
     fireEvent.click(
       screen.getByRole('switch', {
         name: 'Enable encrypted storage with password protection',
@@ -113,148 +119,130 @@ describe('encryption toggle', () => {
         name: encrypted ? 'Remove Password' : 'Set Password',
       }),
     );
+    return view;
   }
 
-  it('keeps the encrypted source when saving the unencrypted mode fails (#449.1)', async () => {
+  it('runs the change while every other tab stands still', async () => {
+    await toggle(false);
+    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
+    expect(withExclusive).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads other tabs' last writes first, and selects the copy only after it is flushed (#449.3)", async () => {
+    await toggle(false);
+    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
+    expect(createOtherModeDatabase).toHaveBeenCalledWith('test-password');
+    expect(events).toEqual([
+      'sync',
+      'create',
+      'copy',
+      'flush',
+      'commit-target',
+      'config',
+    ]);
+  });
+
+  it('leaves deleting the source to the next start, which first checks the copy', async () => {
+    await toggle(true);
+    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
+    expect(createOtherModeDatabase).toHaveBeenCalledWith(undefined);
+    expect(updateConfig).toHaveBeenCalledWith({
+      use_encrypted_database: false,
+    });
+    expect(events[events.length - 2]).toBe('commit-target');
+    expect(source.remove).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'keeps the source and mode when a stage before the commit fails (source encrypted: %s)',
+    async (encrypted) => {
+      for (const stage of [
+        createOtherModeDatabase,
+        copyInto,
+        flushDatabase,
+        commitDatabase,
+      ]) {
+        jest.mocked(stage as jest.Mock).mockRejectedValueOnce(new Error());
+        const view = await toggle(encrypted);
+        await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+        expect(screen.getByRole('alert').textContent).toMatch(
+          /Couldn.t (turn on|remove) password protection/,
+        );
+        expect(updateConfig).not.toHaveBeenCalled();
+        expect(source.remove).not.toHaveBeenCalled();
+        view.unmount();
+      }
+      // Every stage after the target exists discards the partial copy.
+      expect(target.remove).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('refuses while the database has records it could not read', async () => {
+    jest.mocked(damagedRecords).mockReturnValue(2);
+    await toggle(true);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be read/);
+    expect(withExclusive).not.toHaveBeenCalled();
+  });
+
+  it('refuses to encrypt while the old copy holds changes made after the update', async () => {
+    jest
+      .mocked(legacyStatus)
+      .mockResolvedValue({ exists: true, changed: true, canRestore: true });
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /Records from before the update/,
+    );
+    expect(createOtherModeDatabase).not.toHaveBeenCalled();
+  });
+
+  it('gives up when a record changes in this tab while the copy is compared', async () => {
+    let onChange = () => undefined as void;
+    Object.assign(source, {
+      $: {
+        subscribe: (fn: () => void) => {
+          onChange = fn;
+          return { unsubscribe: () => undefined };
+        },
+      },
+    });
+    jest.mocked(closeDatabase).mockImplementation(async () => onChange());
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(commitDatabase).not.toHaveBeenCalled();
+    expect(updateConfig).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
+  });
+
+  it('changes nothing when another tab does not let go', async () => {
+    jest
+      .mocked(withExclusive)
+      .mockRejectedValue(
+        Object.assign(new Error(), { name: 'OtherTabsOpenError' }),
+      );
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /Close other Mere tabs/,
+    );
+    expect(createOtherModeDatabase).not.toHaveBeenCalled();
+    expect(source.remove).not.toHaveBeenCalled();
+  });
+
+  it('keeps the committed target selected if saving the setting fails (#449.1)', async () => {
     updateConfig.mockImplementation(() => {
       throw new Error('Storage unavailable');
     });
     await toggle(true);
-    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
-    expect(source.remove).not.toHaveBeenCalled();
-    expect(deleteDatabaseAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(
-      /Couldn.t remove password protection/,
-    );
-  });
-
-  it('keeps the unencrypted mode and shows an error when encryption fails (#449.2)', async () => {
-    target.importJSON.mockRejectedValue(new Error('Import failed'));
-    await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Set Password',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
-  });
-
-  it('removes the unencrypted source only after encrypted data and mode are saved (#449.3)', async () => {
-    await toggle(false);
-    await waitFor(() => expect(source.remove).toHaveBeenCalled());
-    expect(source.remove).toHaveBeenCalledTimes(1);
-    expect(events).toEqual(['import', 'save', 'config', 'remove-source']);
-  });
-
-  it.each(['export', 'create', 'import', 'save', 'config'])(
-    'preserves the plaintext source on an encryption %s failure',
-    async (stage) => {
-      if (stage === 'export') source.exportJSON.mockRejectedValue(new Error());
-      if (stage === 'create')
-        jest.mocked(initEncryptedRxDb).mockRejectedValue(new Error());
-      if (stage === 'import') target.importJSON.mockRejectedValue(new Error());
-      if (stage === 'save')
-        saveDatabase.mockImplementation((callback) => callback(new Error()));
-      if (stage === 'config')
-        updateConfig.mockImplementation(() => {
-          throw new Error();
-        });
-
-      await toggle(false);
-      await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-      expect(source.remove).not.toHaveBeenCalled();
-      if (stage !== 'config') expect(updateConfig).not.toHaveBeenCalled();
-      expect(
-        (
-          screen.getByRole('button', {
-            name: 'Set Password',
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(false);
-      if (['import', 'save', 'config'].includes(stage)) {
-        expect(target.remove).toHaveBeenCalledTimes(1);
-        expect(deleteDatabaseAsync).toHaveBeenCalledWith('mere_db.db');
-      }
-    },
-  );
-
-  it('rejects a resolved import containing document errors', async () => {
-    target.importJSON.mockResolvedValue([
-      { success: {}, error: { 'test-user': { status: 409 } } },
-    ]);
-    await toggle(false);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-    expect(target.remove).toHaveBeenCalledTimes(1);
-  });
-
-  it('waits for encrypted persistence before committing the mode', async () => {
-    let finishSave: (result?: unknown) => void = () => undefined;
-    saveDatabase.mockImplementation((callback) => {
-      events.push('save');
-      finishSave = callback;
-    });
-    await toggle(false);
-    await waitFor(() => expect(saveDatabase).toHaveBeenCalled());
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-    finishSave({ success: true });
-    await waitFor(() => expect(source.remove).toHaveBeenCalled());
-    expect(events).toEqual(['import', 'save', 'config', 'remove-source']);
-  });
-
-  it('removes the encrypted source last after a successful decryption', async () => {
-    await toggle(true);
-    await waitFor(() => expect(deleteDatabaseAsync).toHaveBeenCalled());
-    expect(updateConfig).toHaveBeenCalledWith({
-      use_encrypted_database: false,
-    });
-    expect(events).toEqual([
-      'save',
-      'import',
-      'config',
-      'remove-source',
-      'delete-loki',
-    ]);
-  });
-
-  it('keeps the encrypted source on a decryption import failure', async () => {
-    target.importJSON.mockRejectedValue(new Error());
-    await toggle(true);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-    expect(target.remove).toHaveBeenCalled();
-    expect(deleteDatabaseAsync).not.toHaveBeenCalled();
-  });
-
-  it('aborts before creating a target when saving the encrypted source fails', async () => {
-    saveDatabase.mockImplementation((callback) => callback({ success: false }));
-    await toggle(true);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(initUnencrypedRxDb).not.toHaveBeenCalled();
-    expect(updateConfig).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-  });
-
-  it('keeps the committed target selected if source cleanup fails', async () => {
-    source.remove.mockRejectedValue(new Error());
-    await toggle(false);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(updateConfig).toHaveBeenCalledTimes(1);
-    expect(updateConfig).toHaveBeenCalledWith({ use_encrypted_database: true });
+    expect(commitDatabase).toHaveBeenCalledTimes(1);
     expect(target.remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toMatch(/unprotected copy/);
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
   it('requires a reload if an incomplete target cannot be cleaned up', async () => {
-    target.importJSON.mockRejectedValue(new Error());
+    jest.mocked(copyInto).mockRejectedValue(new Error());
     target.remove.mockRejectedValue(new Error());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
@@ -266,37 +254,13 @@ describe('encryption toggle', () => {
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
-  it('allows a retry after discarding a failed migration', async () => {
-    target.importJSON.mockRejectedValueOnce(new Error());
+  it('allows a retry after discarding a failed migration (#449.2)', async () => {
+    jest.mocked(copyInto).mockRejectedValueOnce(new Error());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Set Password' }));
-    await waitFor(() => expect(source.remove).toHaveBeenCalled());
-    expect(initEncryptedRxDb).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
+    expect(createOtherModeDatabase).toHaveBeenCalledTimes(2);
     expect(updateConfig).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not try to delete an encrypted file that was never saved', async () => {
-    target.importJSON.mockRejectedValue(new Error());
-    jest.mocked(getStorageAdapter).mockResolvedValue({
-      getDatabaseListAsync: jest.fn().mockResolvedValue([]),
-      deleteDatabaseAsync,
-    } as never);
-    await toggle(false);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(deleteDatabaseAsync).not.toHaveBeenCalled();
-    expect(source.remove).not.toHaveBeenCalled();
-  });
-
-  it('retains the unencrypted mode if deleting the old encrypted file fails', async () => {
-    deleteDatabaseAsync.mockRejectedValue(new Error());
-    await toggle(true);
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(updateConfig).toHaveBeenCalledTimes(1);
-    expect(updateConfig).toHaveBeenCalledWith({
-      use_encrypted_database: false,
-    });
-    expect(target.remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 });

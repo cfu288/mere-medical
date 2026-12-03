@@ -147,6 +147,14 @@ export function resolveSyncContext(input: {
  * The refreshed credentials must be the ones the sync uses.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
-  const document = ctx.connection.toMutableJSON();
-  return { ...ctx, document, fhirBaseUrl: parseVendorDocument(document) };
+  // A document handle is an immutable snapshot: the refresh
+  // wrote through another handle, so this one still holds the old tokens.
+  const connection = ctx.connection.getLatest();
+  const document = connection.toMutableJSON();
+  return {
+    ...ctx,
+    connection,
+    document,
+    fhirBaseUrl: parseVendorDocument(document),
+  };
 }

@@ -101,5 +101,5 @@ export async function updateUserPreferences(
         defaultUserPreferences(userId),
       )
     ).doc;
-  await doc.atomicPatch(updates);
+  await doc.incrementalPatch(updates);
 }

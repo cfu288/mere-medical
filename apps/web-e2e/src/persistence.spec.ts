@@ -34,6 +34,10 @@ test.describe('local database persistence', () => {
       page.getByText(/documents were successfully imported/),
     ).toBeVisible({ timeout: 60_000 });
     await selfReload;
+    // the app navigates within the page while it starts; a goto before that ends is aborted in Firefox
+    await page
+      .locator('input[type="file"][accept="application/json"]')
+      .waitFor({ state: 'attached', timeout: 60_000 });
 
     await page.goto('https://localhost:4200/timeline');
     await expect(page.getByText('Welcome back Daniel!')).toBeVisible({

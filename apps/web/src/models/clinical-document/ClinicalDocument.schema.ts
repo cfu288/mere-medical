@@ -1,6 +1,5 @@
 export const clinicalDocumentSchemaLiteral = {
   title: 'Clinical Document Schema',
-  name: 'clinical_documents',
   description:
     "Represents a document that contains a specific health resource (e.g. a FHIR resource or a C-CDA document) for a patient/user as well as metadata about the resource's content",
   version: 4,
@@ -13,7 +12,8 @@ export const clinicalDocumentSchemaLiteral = {
   properties: {
     id: {
       type: 'string',
-      maxLength: 128,
+      // Composite keys (connection|user|FHIR url) are routinely ~250 chars.
+      maxLength: 2048,
       description:
         "The document's unique identifier, generated from connection_record_id, user_id, and metadata.id",
     },
@@ -55,9 +55,7 @@ export const clinicalDocumentSchemaLiteral = {
         },
         version_history: {
           type: 'array',
-          items: {
-            type: 'any',
-          },
+          items: {},
           description: 'An array of previous versions of the resource',
         },
       },
@@ -65,17 +63,23 @@ export const clinicalDocumentSchemaLiteral = {
     type: {
       type: 'string',
     },
+    loinc_coding: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Deprecated: some older records stored this at the top level. Read metadata.loinc_coding instead.',
+    },
     metadata: {
       type: 'object',
       properties: {
         id: {
           type: 'string',
-          format: 'uri',
+          // Not always a URI in stored data; RxDB 17 dev-mode validates formats.
           description: 'Unique uri identifier of the resource',
         },
         date: {
           type: 'string',
-          format: 'date-time',
+          // Stored values include date-only strings (2021-03-28), so no format.
           maxLength: 128,
           description:
             'The date of the resource to display as an ISO 8601 date string',
@@ -94,11 +98,15 @@ export const clinicalDocumentSchemaLiteral = {
       },
     },
   },
-  required: ['id'],
+  // RxDB 17 Dexie: top-level indexed fields must be required (DXE1).
+  required: ['id', 'user_id', 'connection_record_id'],
+  // RxDB 17 sorts un-sorted queries by the FIRST index. A document missing a
+  // field of that index is absent from it, so find()/exportJSON() would skip
+  // it. Keep an index over always-present fields first.
   indexes: [
+    'user_id',
+    'connection_record_id',
     'metadata.date',
     'data_record.resource_type',
-    'connection_record_id',
-    'user_id',
   ],
 } as const;

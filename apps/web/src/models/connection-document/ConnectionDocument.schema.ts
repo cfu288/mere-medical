@@ -1,6 +1,5 @@
 export const connectionSchemaLiteral = {
   title: 'Connection Document Schema',
-  name: 'connection_documents',
   description:
     'Metadata used to describe a connection to an external health data provider server, usually FHIR server. Also contains OAuth metadata needed to fetch or refresh access tokens (if possible).',
   version: 6,
@@ -81,6 +80,9 @@ export const connectionSchemaLiteral = {
       type: 'string',
       description: 'Tenant or practice identifier for the connection',
     },
+    fhir_version: {
+      type: 'string',
+    },
     auth_uri: {
       type: 'string',
       description: 'The OAuth authorization url',
@@ -99,5 +101,7 @@ export const connectionSchemaLiteral = {
         'Environment identifier (e.g., preview, production, sandbox) for vendors with multiple environments',
     },
   },
-  indexes: ['last_refreshed', 'user_id'],
+  // RxDB 17 Dexie: top-level indexed fields must be required (DXE1).
+  required: ['id', 'user_id', 'last_refreshed'],
+  indexes: ['user_id', 'last_refreshed'],
 } as const;

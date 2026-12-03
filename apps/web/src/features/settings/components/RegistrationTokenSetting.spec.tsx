@@ -87,7 +87,7 @@ describe('RegistrationTokenSetting', () => {
 
   it('says when this browser has a token, without showing it', async () => {
     localStorage.setItem(
-      'config',
+      'config_v2',
       JSON.stringify({ registration_token: 'saved-registration-token' }),
     );
     renderSetting(db, true);
@@ -124,7 +124,7 @@ describe('RegistrationTokenSetting', () => {
 
   it('renders nothing on an open instance with a saved token', async () => {
     localStorage.setItem(
-      'config',
+      'config_v2',
       JSON.stringify({ registration_token: 'saved-registration-token' }),
     );
     renderSetting(db, false);
