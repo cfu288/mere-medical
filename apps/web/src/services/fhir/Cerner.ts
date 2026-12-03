@@ -53,8 +53,10 @@ export enum CernerLocalStorageKeys {
   CERNER_NAME = 'cernerName',
   CERNER_ID = 'cernerId',
   FHIR_VERSION = 'cernerFhirVersion',
-  CONNECTION_ID = 'cernerConnectionId',
 }
+
+// sessionStorage key, so each tab's login keeps its own connection to fix
+export const CERNER_CONNECTION_TO_FIX_KEY = 'cernerConnectionToFixId';
 
 export const CERNER_SCOPES = CERNER_DEFAULT_SCOPES;
 

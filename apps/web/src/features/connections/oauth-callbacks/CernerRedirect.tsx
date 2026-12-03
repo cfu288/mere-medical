@@ -14,6 +14,7 @@ import { useAppConfig } from '../../../app/providers/AppConfigProvider';
 import { useNotificationDispatch } from '../../../app/providers/NotificationProvider';
 import { useUser } from '../../../app/providers/UserProvider';
 import {
+  CERNER_CONNECTION_TO_FIX_KEY,
   CernerLocalStorageKeys,
   saveConnectionToDb,
 } from '../../../services/fhir/Cerner';
@@ -52,8 +53,8 @@ function useCernerOAuthCallback() {
     );
     const cernerName = localStorage.getItem(CernerLocalStorageKeys.CERNER_NAME);
     const cernerId = localStorage.getItem(CernerLocalStorageKeys.CERNER_ID);
-    const connectionToFixId = localStorage.getItem(
-      CernerLocalStorageKeys.CONNECTION_ID,
+    const connectionToFixId = sessionStorage.getItem(
+      CERNER_CONNECTION_TO_FIX_KEY,
     );
     const storedFhirVersion = localStorage.getItem(
       CernerLocalStorageKeys.FHIR_VERSION,
@@ -183,6 +184,7 @@ function clearLocalStorage() {
   Object.values(CernerLocalStorageKeys).forEach((key) =>
     localStorage.removeItem(key),
   );
+  sessionStorage.removeItem(CERNER_CONNECTION_TO_FIX_KEY);
 }
 
 const CernerRedirect: React.FC = () => {

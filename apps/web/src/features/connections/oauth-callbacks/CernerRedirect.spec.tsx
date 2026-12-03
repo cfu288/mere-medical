@@ -57,6 +57,7 @@ describe('CernerRedirect', () => {
 
   afterEach(async () => {
     localStorage.clear();
+    sessionStorage.clear();
     await cleanupTestDatabase(db);
   });
 
@@ -141,7 +142,7 @@ describe('CernerRedirect', () => {
       { ...duplicate, id: 'conn-1' },
       { ...duplicate, id: 'conn-2' },
     ]);
-    localStorage.setItem('cernerConnectionId', 'conn-2');
+    sessionStorage.setItem('cernerConnectionToFixId', 'conn-2');
     mockHandleCallback.mockResolvedValue({
       accessToken: 'new-access-token',
       refreshToken: 'new-refresh-token',
@@ -191,7 +192,7 @@ describe('CernerRedirect', () => {
       token_uri: 'https://oauth.cerner.example/tenant-1/token',
       fhir_version: 'R4',
     });
-    localStorage.setItem('cernerConnectionId', 'deleted-connection');
+    sessionStorage.setItem('cernerConnectionToFixId', 'deleted-connection');
     mockHandleCallback.mockResolvedValue({
       accessToken: 'new-access-token',
       refreshToken: 'new-refresh-token',
@@ -238,7 +239,7 @@ describe('CernerRedirect', () => {
       auth_uri: 'https://fhir.epic.example/oauth2/authorize',
       token_uri: 'https://fhir.epic.example/oauth2/token',
     });
-    localStorage.setItem('cernerConnectionId', 'epic-1');
+    sessionStorage.setItem('cernerConnectionToFixId', 'epic-1');
     mockHandleCallback.mockResolvedValue({
       accessToken: 'new-access-token',
       refreshToken: 'new-refresh-token',
