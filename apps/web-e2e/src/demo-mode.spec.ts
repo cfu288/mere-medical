@@ -13,15 +13,15 @@ test.describe('demo mode', () => {
   test('seeds demo data and renders it across tabs', async ({ page }) => {
     await page.goto('https://localhost:4200/timeline');
 
-    await expect(page.getByText('Welcome back John!')).toBeVisible({
+    await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByText('Lowland Community Hospital').first()).toBeVisible({
+    await expect(page.getByText('Cedar Grove Family Practice').first()).toBeVisible({
       timeout: 60_000,
     });
 
     await page.goto('https://localhost:4200/connections');
-    await expect(page.getByText('Blessings Clinic').first()).toBeVisible({
+    await expect(page.getByText('Bayside Walk-In Clinic').first()).toBeVisible({
       timeout: 30_000,
     });
 
