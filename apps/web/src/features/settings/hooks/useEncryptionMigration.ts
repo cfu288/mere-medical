@@ -42,21 +42,24 @@ async function removeDatabase(
   }
 }
 
+type MigrationState =
+  | { status: 'idle' }
+  | { status: 'processing' }
+  | { status: 'failed'; error: string; needsReload: boolean };
+
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const pauseSyncJobs = usePauseSyncJobs();
   const updateLocalConfig = useUpdateLocalConfig();
   const running = useRef(false);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [error, setError] = useState('');
-  const [needsReload, setNeedsReload] = useState(false);
+  const [state, setState] = useState<MigrationState>({ status: 'idle' });
+  const needsReload = state.status === 'failed' && state.needsReload;
 
   const migrate = useCallback(
     async (password?: string) => {
       if (running.current || needsReload) return;
       running.current = true;
-      setIsProcessing(true);
-      setError('');
+      setState({ status: 'processing' });
       const encrypted = password !== undefined;
       let target: RxDatabase<DatabaseCollections> | undefined;
       let resumeSyncJobs: (() => void) | undefined;
@@ -124,15 +127,17 @@ export function useEncryptionMigration(onSuccess: () => void) {
           }
         }
         resumeSyncJobs?.();
-        setError(
-          'Unable to change encryption. Your original database is still selected. ' +
+        setState({
+          status: 'failed',
+          error:
+            `Couldn't ${encrypted ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
             (cleanupFailed
-              ? 'The incomplete copy could not be removed. Reload Mere before trying again.'
+              ? 'Reload Mere before you try again.'
               : 'Please try again.'),
-        );
-        setNeedsReload(cleanupFailed);
-        running.current = false;
-        setIsProcessing(false);
+          needsReload: cleanupFailed,
+        });
+        // Don't allow another try until the page reloads if a copy is left over.
+        running.current = cleanupFailed;
         return;
       }
 
@@ -149,20 +154,27 @@ export function useEncryptionMigration(onSuccess: () => void) {
         await removeDatabase(db, !encrypted);
         console.debug('useEncryptionMigration: Completed migration');
         onSuccess();
+        setState({ status: 'idle' });
         setTimeout(() => window.location.reload(), 0);
       } catch (e) {
         console.error(e);
-        setError(
-          'Your records and encryption setting were saved, but the old database could not be fully removed. Reload Mere before trying again. An unencrypted copy may still remain on this device.',
-        );
-        setNeedsReload(true);
-      } finally {
-        running.current = false;
-        setIsProcessing(false);
+        setState({
+          status: 'failed',
+          error: encrypted
+            ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere before you change this again.'
+            : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere before you change this again.',
+          needsReload: true,
+        });
       }
+      // The page has to reload now, so don't allow another migration.
     },
     [db, needsReload, onSuccess, pauseSyncJobs, updateLocalConfig],
   );
 
-  return { migrate, isProcessing, error, needsReload };
+  return {
+    migrate,
+    isProcessing: state.status === 'processing',
+    error: state.status === 'failed' ? state.error : '',
+    needsReload,
+  };
 }
