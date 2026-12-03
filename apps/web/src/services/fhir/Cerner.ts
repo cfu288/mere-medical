@@ -10,10 +10,15 @@ import { DatabaseCollections } from '../../app/providers/DatabaseCollections';
 import {
   AnyConnectionDocument,
   CernerConnectionDocument,
+  CreateCernerConnectionDocument,
 } from '../../models/connection-document/ConnectionDocument.type';
 import { DSTU2, R4 } from '.';
 import { findUserById } from '../../repositories/UserRepository';
-import { updateConnection } from '../../repositories/ConnectionRepository';
+import {
+  createConnection,
+  findConnectionById,
+  updateConnection,
+} from '../../repositories/ConnectionRepository';
 import { JsonWebKeySet } from '@mere/crypto';
 import {
   createCernerClient,
@@ -21,7 +26,6 @@ import {
   type OAuthConfig,
   type CernerTokenSet,
 } from '@mere/fhir-oauth';
-import { UserDocument } from '../../models/user-document/UserDocument.type';
 import { CreateClinicalDocument } from '../../models/clinical-document/ClinicalDocument.type';
 import { getConnectionCardByUrl } from './getConnectionCardByUrl';
 import { Routes } from '../../Routes';
@@ -50,6 +54,9 @@ export enum CernerLocalStorageKeys {
   CERNER_ID = 'cernerId',
   FHIR_VERSION = 'cernerFhirVersion',
 }
+
+// sessionStorage key, so each tab's login keeps its own connection to fix
+export const CERNER_CONNECTION_TO_FIX_KEY = 'cernerConnectionToFixId';
 
 export const CERNER_SCOPES = CERNER_DEFAULT_SCOPES;
 
@@ -593,44 +600,39 @@ async function fetchAttachmentData(
   }
 }
 
-async function updateConnectionTokens({
-  res,
-  cernerBaseUrl,
-  db,
-  user,
-}: {
-  res: CernerAuthResponseWithClientId | CernerAuthResponse;
-  cernerBaseUrl: string;
-  db: RxDatabase<DatabaseCollections>;
-  user: UserDocument;
-}) {
-  // TODO: dedupe by tenant - CernerConnectionDocument has no tenant_id to key on yet
-  const doc = await getConnectionCardByUrl(
-    'cerner',
-    cernerBaseUrl,
-    db,
-    user.id,
-  );
-
-  if (!res?.access_token || !res?.expires_in) {
+export async function saveConnectionToDb(
+  db: RxDatabase<DatabaseCollections>,
+  connection: CreateCernerConnectionDocument,
+  connectionToFixId: string | null,
+) {
+  const connectionToFix = connectionToFixId
+    ? await findConnectionById(db, connection.user_id, connectionToFixId)
+    : null;
+  if (
+    connectionToFix &&
+    (connectionToFix.source !== 'cerner' ||
+      connectionToFix.location !== connection.location)
+  ) {
     throw new Error(
-      'Error completing authentication: no access token provided',
+      'This login does not match the connection you are fixing - try again',
     );
   }
-
-  if (!doc) {
-    throw new Error(
-      'Connection document not found - cannot update non-existent connection',
-    );
+  const existing =
+    connectionToFix ??
+    (await getConnectionCardByUrl(
+      'cerner',
+      connection.location as string,
+      db,
+      connection.user_id,
+    ));
+  if (!existing) {
+    await createConnection(db, connection);
+    return;
   }
-
-  const nowInSeconds = Math.floor(Date.now() / 1000);
-  await updateConnection(db, user.id, doc.id, {
-    access_token: res.access_token,
-    expires_at: nowInSeconds + res.expires_in,
-    scope: res.scope,
+  const { id: _id, ...tokensAndEndpoints } = connection;
+  await updateConnection(db, connection.user_id, existing.id, {
+    ...tokensAndEndpoints,
     last_sync_was_error: false,
-    ...(res.id_token && { id_token: res.id_token }),
   });
 }
 
@@ -689,17 +691,13 @@ export async function refreshCernerConnectionTokenIfNeeded(
 
       const newTokens = await cernerClient.refresh(currentTokens, oauthConfig);
 
-      return await updateConnectionTokens({
-        res: {
-          access_token: newTokens.accessToken,
-          expires_in: newTokens.expiresAt - Math.floor(Date.now() / 1000),
-          scope: newTokens.scope || '',
-          token_type: 'Bearer',
-        },
-        cernerBaseUrl: baseUrl,
-        db,
-        user: userObject,
+      await updateConnection(db, userId, connectionDocument.get('id'), {
+        access_token: newTokens.accessToken,
+        expires_at: newTokens.expiresAt,
+        scope: newTokens.scope || '',
+        last_sync_was_error: false,
       });
+      return;
     } catch (e) {
       console.error(e);
       throw new Error('Error refreshing token - try logging in again');
