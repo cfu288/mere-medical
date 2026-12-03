@@ -63,13 +63,11 @@ export async function getRelatedDocuments({
     listToQuery,
   );
 
-  // TODO: return 0 for equal codes so results with the same code keep their order
-  const sorted = docs.sort((a, b) =>
-    (a.metadata?.loinc_coding?.[0] || '') <
-    (b.metadata?.loinc_coding?.[0] || '')
-      ? 1
-      : -1,
-  );
+  const sorted = docs.sort((a, b) => {
+    const aCode = a.metadata?.loinc_coding?.[0] || '';
+    const bCode = b.metadata?.loinc_coding?.[0] || '';
+    return aCode === bCode ? 0 : aCode < bCode ? 1 : -1;
+  });
 
   const abnormalLabs = sorted.filter((i) => isOutOfRangeResult(i));
   const isAbnormalResult = abnormalLabs.length > 0;
