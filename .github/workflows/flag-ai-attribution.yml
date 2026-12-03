@@ -1,8 +1,9 @@
 name: Flag AI attribution
 
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize]
+  workflow_run:
+    workflows: [Flag AI attribution trigger]
+    types: [completed]
 
 permissions:
   pull-requests: write
@@ -16,27 +17,34 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const pr = context.payload.pull_request;
+            const run = context.payload.workflow_run;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              head: `${run.head_repository.owner.login}:${run.head_branch}`,
+            });
             const aiAttribution =
               /(generated with|co-authored-by:).*(claude|anthropic|copilot|cursor|codex|chatgpt|openai|gemini)/i;
-            const commits = await github.paginate(github.rest.pulls.listCommits, {
-              owner,
-              repo,
-              pull_number: pr.number,
-            });
-            const texts = [pr.title, pr.body ?? '', ...commits.map((c) => c.commit.message)];
             const aiIdentity = /claude|anthropic|copilot|cursoragent|codex|chatgpt|openai|gemini/i;
-            const identities = commits
-              .flatMap((c) => [c.commit.author, c.commit.committer])
-              .flatMap((identity) => [identity?.name ?? '', identity?.email ?? '']);
-            if (
-              !texts.some((text) => aiAttribution.test(text)) &&
-              !identities.some((identity) => aiIdentity.test(identity))
-            )
-              return;
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: pr.number,
-              labels: ['ai-attribution'],
-            });
+            for (const pr of prs) {
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                owner,
+                repo,
+                pull_number: pr.number,
+              });
+              const texts = [pr.title, pr.body ?? '', ...commits.map((c) => c.commit.message)];
+              const identities = commits
+                .flatMap((c) => [c.commit.author, c.commit.committer])
+                .flatMap((identity) => [identity?.name ?? '', identity?.email ?? '']);
+              if (
+                !texts.some((text) => aiAttribution.test(text)) &&
+                !identities.some((identity) => aiIdentity.test(identity))
+              )
+                continue;
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: pr.number,
+                labels: ['ai-attribution'],
+              });
+            }
