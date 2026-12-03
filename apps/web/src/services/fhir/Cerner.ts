@@ -16,6 +16,7 @@ import { DSTU2, R4 } from '.';
 import { findUserById } from '../../repositories/UserRepository';
 import {
   createConnection,
+  findConnectionById,
   updateConnection,
 } from '../../repositories/ConnectionRepository';
 import { JsonWebKeySet } from '@mere/crypto';
@@ -599,13 +600,17 @@ async function fetchAttachmentData(
 export async function saveConnectionToDb(
   db: RxDatabase<DatabaseCollections>,
   connection: CreateCernerConnectionDocument,
+  cernerId: string,
 ) {
-  const existing = await getConnectionCardByUrl(
-    'cerner',
-    connection.location as string,
-    db,
-    connection.user_id,
-  );
+  // the Fix button stores the connection's own id as cernerId; a new login stores the tenant id
+  const existing =
+    (await findConnectionById(db, connection.user_id, cernerId)) ??
+    (await getConnectionCardByUrl(
+      'cerner',
+      connection.location as string,
+      db,
+      connection.user_id,
+    ));
   if (!existing) {
     await createConnection(db, connection);
     return;

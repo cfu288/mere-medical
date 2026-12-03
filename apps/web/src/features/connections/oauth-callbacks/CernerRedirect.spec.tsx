@@ -121,4 +121,57 @@ describe('CernerRedirect', () => {
       },
     ]);
   });
+
+  it('saves the new tokens to the connection the user chose to fix when another has the same url', async () => {
+    const duplicate = {
+      user_id: 'user-1',
+      source: 'cerner' as const,
+      name: 'Cerner Sandbox (R4)',
+      location: 'https://fhir.cerner.example/r4/tenant-1',
+      access_token: 'old-access-token',
+      refresh_token: 'old-refresh-token',
+      id_token: 'old-id-token',
+      expires_at: 1600000000,
+      scope: 'patient/*.read',
+      auth_uri: 'https://oauth.cerner.example/tenant-1/authorize',
+      token_uri: 'https://oauth.cerner.example/tenant-1/token',
+      fhir_version: 'R4' as const,
+    };
+    await db.connection_documents.bulkInsert([
+      { ...duplicate, id: 'conn-1' },
+      { ...duplicate, id: 'conn-2' },
+    ]);
+    localStorage.setItem('cernerId', 'conn-2');
+    mockHandleCallback.mockResolvedValue({
+      accessToken: 'new-access-token',
+      refreshToken: 'new-refresh-token',
+      idToken: 'new-id-token',
+      expiresAt: 1700003600,
+      scope: 'patient/*.read offline_access',
+      raw: {},
+    });
+
+    render(
+      <TestProviders db={db}>
+        <MemoryRouter initialEntries={['/cerner/callback?code=c&state=s']}>
+          <Routes>
+            <Route path="/cerner/callback" element={<CernerRedirect />} />
+            <Route
+              path="/connections"
+              element={<span>Connections page</span>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TestProviders>,
+    );
+    await screen.findByText('Connections page');
+
+    const saved = await db.connection_documents.find().exec();
+    expect(
+      saved.map((c) => [c.get('id'), c.get('access_token')]).sort(),
+    ).toEqual([
+      ['conn-1', 'old-access-token'],
+      ['conn-2', 'new-access-token'],
+    ]);
+  });
 });

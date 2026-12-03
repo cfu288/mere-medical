@@ -146,7 +146,7 @@ function useCernerOAuthCallback() {
           fhir_version: fhirVersion,
         };
 
-        await saveConnectionToDb(db, dbentry);
+        await saveConnectionToDb(db, dbentry, cernerId);
         navigate(Routes.AddConnection, { replace: true });
       } catch (err) {
         const message =
