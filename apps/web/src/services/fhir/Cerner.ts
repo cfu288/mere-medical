@@ -10,10 +10,14 @@ import { DatabaseCollections } from '../../app/providers/DatabaseCollections';
 import {
   AnyConnectionDocument,
   CernerConnectionDocument,
+  CreateCernerConnectionDocument,
 } from '../../models/connection-document/ConnectionDocument.type';
 import { DSTU2, R4 } from '.';
 import { findUserById } from '../../repositories/UserRepository';
-import { updateConnection } from '../../repositories/ConnectionRepository';
+import {
+  createConnection,
+  updateConnection,
+} from '../../repositories/ConnectionRepository';
 import { JsonWebKeySet } from '@mere/crypto';
 import {
   createCernerClient,
@@ -21,7 +25,6 @@ import {
   type OAuthConfig,
   type CernerTokenSet,
 } from '@mere/fhir-oauth';
-import { UserDocument } from '../../models/user-document/UserDocument.type';
 import { CreateClinicalDocument } from '../../models/clinical-document/ClinicalDocument.type';
 import { getConnectionCardByUrl } from './getConnectionCardByUrl';
 import { Routes } from '../../Routes';
@@ -593,44 +596,24 @@ async function fetchAttachmentData(
   }
 }
 
-async function updateConnectionTokens({
-  res,
-  cernerBaseUrl,
-  db,
-  user,
-}: {
-  res: CernerAuthResponseWithClientId | CernerAuthResponse;
-  cernerBaseUrl: string;
-  db: RxDatabase<DatabaseCollections>;
-  user: UserDocument;
-}) {
-  // TODO: dedupe by tenant - CernerConnectionDocument has no tenant_id to key on yet
-  const doc = await getConnectionCardByUrl(
+export async function saveConnectionToDb(
+  db: RxDatabase<DatabaseCollections>,
+  connection: CreateCernerConnectionDocument,
+) {
+  const existing = await getConnectionCardByUrl(
     'cerner',
-    cernerBaseUrl,
+    connection.location as string,
     db,
-    user.id,
+    connection.user_id,
   );
-
-  if (!res?.access_token || !res?.expires_in) {
-    throw new Error(
-      'Error completing authentication: no access token provided',
-    );
+  if (!existing) {
+    await createConnection(db, connection);
+    return;
   }
-
-  if (!doc) {
-    throw new Error(
-      'Connection document not found - cannot update non-existent connection',
-    );
-  }
-
-  const nowInSeconds = Math.floor(Date.now() / 1000);
-  await updateConnection(db, user.id, doc.id, {
-    access_token: res.access_token,
-    expires_at: nowInSeconds + res.expires_in,
-    scope: res.scope,
+  const { id: _id, ...tokensAndEndpoints } = connection;
+  await updateConnection(db, connection.user_id, existing.id, {
+    ...tokensAndEndpoints,
     last_sync_was_error: false,
-    ...(res.id_token && { id_token: res.id_token }),
   });
 }
 
@@ -689,17 +672,13 @@ export async function refreshCernerConnectionTokenIfNeeded(
 
       const newTokens = await cernerClient.refresh(currentTokens, oauthConfig);
 
-      return await updateConnectionTokens({
-        res: {
-          access_token: newTokens.accessToken,
-          expires_in: newTokens.expiresAt - Math.floor(Date.now() / 1000),
-          scope: newTokens.scope || '',
-          token_type: 'Bearer',
-        },
-        cernerBaseUrl: baseUrl,
-        db,
-        user: userObject,
+      await updateConnection(db, userId, connectionDocument.get('id'), {
+        access_token: newTokens.accessToken,
+        expires_at: newTokens.expiresAt,
+        scope: newTokens.scope || '',
+        last_sync_was_error: false,
       });
+      return;
     } catch (e) {
       console.error(e);
       throw new Error('Error refreshing token - try logging in again');
