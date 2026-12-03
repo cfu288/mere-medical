@@ -53,6 +53,7 @@ export enum CernerLocalStorageKeys {
   CERNER_NAME = 'cernerName',
   CERNER_ID = 'cernerId',
   FHIR_VERSION = 'cernerFhirVersion',
+  CONNECTION_ID = 'cernerConnectionId',
 }
 
 export const CERNER_SCOPES = CERNER_DEFAULT_SCOPES;
@@ -600,17 +601,16 @@ async function fetchAttachmentData(
 export async function saveConnectionToDb(
   db: RxDatabase<DatabaseCollections>,
   connection: CreateCernerConnectionDocument,
-  cernerId: string,
+  connectionToFixId: string | null,
 ) {
-  // the Fix button stores the connection's own id as cernerId; a new login stores the tenant id
-  const existing =
-    (await findConnectionById(db, connection.user_id, cernerId)) ??
-    (await getConnectionCardByUrl(
-      'cerner',
-      connection.location as string,
-      db,
-      connection.user_id,
-    ));
+  const existing = connectionToFixId
+    ? await findConnectionById(db, connection.user_id, connectionToFixId)
+    : await getConnectionCardByUrl(
+        'cerner',
+        connection.location as string,
+        db,
+        connection.user_id,
+      );
   if (!existing) {
     await createConnection(db, connection);
     return;

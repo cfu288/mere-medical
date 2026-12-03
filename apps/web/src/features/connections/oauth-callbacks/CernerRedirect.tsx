@@ -52,6 +52,9 @@ function useCernerOAuthCallback() {
     );
     const cernerName = localStorage.getItem(CernerLocalStorageKeys.CERNER_NAME);
     const cernerId = localStorage.getItem(CernerLocalStorageKeys.CERNER_ID);
+    const connectionToFixId = localStorage.getItem(
+      CernerLocalStorageKeys.CONNECTION_ID,
+    );
     const storedFhirVersion = localStorage.getItem(
       CernerLocalStorageKeys.FHIR_VERSION,
     ) as 'DSTU2' | 'R4' | null;
@@ -146,7 +149,7 @@ function useCernerOAuthCallback() {
           fhir_version: fhirVersion,
         };
 
-        await saveConnectionToDb(db, dbentry, cernerId);
+        await saveConnectionToDb(db, dbentry, connectionToFixId);
         navigate(Routes.AddConnection, { replace: true });
       } catch (err) {
         const message =

@@ -141,7 +141,7 @@ describe('CernerRedirect', () => {
       { ...duplicate, id: 'conn-1' },
       { ...duplicate, id: 'conn-2' },
     ]);
-    localStorage.setItem('cernerId', 'conn-2');
+    localStorage.setItem('cernerConnectionId', 'conn-2');
     mockHandleCallback.mockResolvedValue({
       accessToken: 'new-access-token',
       refreshToken: 'new-refresh-token',

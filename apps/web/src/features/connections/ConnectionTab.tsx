@@ -387,6 +387,7 @@ export function setTenantUrlBySource(
         item.get('name'),
         item.get('id'),
         item.get('fhir_version') || 'DSTU2',
+        item.get('id'),
       );
       break;
     }
@@ -456,7 +457,16 @@ function setTenantCernerUrl(
   name: string,
   id: string,
   fhirVersion: 'DSTU2' | 'R4',
+  connectionToFixId?: string,
 ): void {
+  if (connectionToFixId) {
+    localStorage.setItem(
+      CernerLocalStorageKeys.CONNECTION_ID,
+      connectionToFixId,
+    );
+  } else {
+    localStorage.removeItem(CernerLocalStorageKeys.CONNECTION_ID);
+  }
   localStorage.setItem(CernerLocalStorageKeys.CERNER_BASE_URL, base);
   localStorage.setItem(CernerLocalStorageKeys.CERNER_AUTH_URL, auth);
   localStorage.setItem(CernerLocalStorageKeys.CERNER_TOKEN_URL, token);
