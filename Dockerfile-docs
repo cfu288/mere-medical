@@ -1,4 +1,4 @@
-FROM node:26.13.0-bookworm@sha256:a546d3f8acd2af4382668a7e6acd3bc4418e6a27478373e3246f8162f5181509 AS build-stage
+FROM node:26.14.0-bookworm@sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d AS build-stage
 
 WORKDIR /app
 COPY package*.json /app/
