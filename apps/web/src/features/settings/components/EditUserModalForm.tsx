@@ -8,7 +8,7 @@ import { useUserRepository } from '../../../repositories';
 import { SubmitHandler, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { UserDocument } from '../../../models/user-document/UserDocument.type';
 import { Modal } from '../../../shared/components/Modal';
 import { ModalHeader } from '../../../shared/components/ModalHeader';
@@ -56,11 +56,15 @@ export const validSchema = z
   })
   .passthrough();
 
-// TODO: a FHIR birthDate such as 1990-01-02 shows as the day before west of UTC
+// parseISO reads a date-only FHIR birthDate as local time; new Date reads it as UTC
+function toLocalDate(birthday: string | Date) {
+  return typeof birthday === 'string' ? parseISO(birthday) : birthday;
+}
+
 export function parseDefaultValues(defaultValues?: NewUserFormFields) {
   const bd =
     defaultValues?.birthday &&
-    format(new Date(defaultValues?.birthday), 'yyyy-MM-dd');
+    format(toLocalDate(defaultValues.birthday), 'yyyy-MM-dd');
   return {
     firstName: defaultValues?.firstName || '',
     lastName: defaultValues?.lastName || '',
