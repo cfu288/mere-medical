@@ -13,8 +13,11 @@ import { Routes } from '../../../Routes';
 import { useAppConfig } from '../../../app/providers/AppConfigProvider';
 import { useNotificationDispatch } from '../../../app/providers/NotificationProvider';
 import { useUser } from '../../../app/providers/UserProvider';
-import { CernerLocalStorageKeys } from '../../../services/fhir/Cerner';
-import { createConnection } from '../../../repositories/ConnectionRepository';
+import {
+  CERNER_CONNECTION_TO_FIX_KEY,
+  CernerLocalStorageKeys,
+  saveConnectionToDb,
+} from '../../../services/fhir/Cerner';
 import uuid4 from '../../../shared/utils/UUIDUtils';
 import type { CreateCernerConnectionDocument } from '../../../models/connection-document/ConnectionDocument.type';
 
@@ -50,6 +53,9 @@ function useCernerOAuthCallback() {
     );
     const cernerName = localStorage.getItem(CernerLocalStorageKeys.CERNER_NAME);
     const cernerId = localStorage.getItem(CernerLocalStorageKeys.CERNER_ID);
+    const connectionToFixId = sessionStorage.getItem(
+      CERNER_CONNECTION_TO_FIX_KEY,
+    );
     const storedFhirVersion = localStorage.getItem(
       CernerLocalStorageKeys.FHIR_VERSION,
     ) as 'DSTU2' | 'R4' | null;
@@ -144,8 +150,7 @@ function useCernerOAuthCallback() {
           fhir_version: fhirVersion,
         };
 
-        // TODO: reconnecting adds a duplicate row - look up the tenant before creating
-        await createConnection(db, dbentry);
+        await saveConnectionToDb(db, dbentry, connectionToFixId);
         navigate(Routes.AddConnection, { replace: true });
       } catch (err) {
         const message =
@@ -179,6 +184,7 @@ function clearLocalStorage() {
   Object.values(CernerLocalStorageKeys).forEach((key) =>
     localStorage.removeItem(key),
   );
+  sessionStorage.removeItem(CERNER_CONNECTION_TO_FIX_KEY);
 }
 
 const CernerRedirect: React.FC = () => {

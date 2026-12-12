@@ -33,7 +33,10 @@ import {
   registrationTokenNeededMessage,
   needsRegistrationToken,
 } from './registrationToken';
-import { CernerLocalStorageKeys } from '../../services/fhir/Cerner';
+import {
+  CERNER_CONNECTION_TO_FIX_KEY,
+  CernerLocalStorageKeys,
+} from '../../services/fhir/Cerner';
 import {
   EpicLocalStorageKeys,
   getEpicClientId,
@@ -387,6 +390,7 @@ export function setTenantUrlBySource(
         item.get('name'),
         item.get('id'),
         item.get('fhir_version') || 'DSTU2',
+        item.get('id'),
       );
       break;
     }
@@ -456,7 +460,13 @@ function setTenantCernerUrl(
   name: string,
   id: string,
   fhirVersion: 'DSTU2' | 'R4',
+  connectionToFixId?: string,
 ): void {
+  if (connectionToFixId) {
+    sessionStorage.setItem(CERNER_CONNECTION_TO_FIX_KEY, connectionToFixId);
+  } else {
+    sessionStorage.removeItem(CERNER_CONNECTION_TO_FIX_KEY);
+  }
   localStorage.setItem(CernerLocalStorageKeys.CERNER_BASE_URL, base);
   localStorage.setItem(CernerLocalStorageKeys.CERNER_AUTH_URL, auth);
   localStorage.setItem(CernerLocalStorageKeys.CERNER_TOKEN_URL, token);
