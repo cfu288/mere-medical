@@ -46,16 +46,21 @@ const defaultLocalConfig: LocalConfig = {
  * @returns the saved config merged over the defaults
  * @example const { registration_token } = getLocalConfig();
  */
+// Separate from the previous release's `config`, so a rollback still finds the setting it left.
+const CONFIG_KEY = 'config_v2';
+const LEGACY_CONFIG_KEY = 'config';
+
 export function getLocalConfig(): LocalConfig {
   // Outside the try: a storage error is not a bad config, see LocalConfigProvider.
-  const raw = localStorage.getItem('config');
+  const raw =
+    localStorage.getItem(CONFIG_KEY) ?? localStorage.getItem(LEGACY_CONFIG_KEY);
   if (!raw) return defaultLocalConfig;
   try {
     const parsed = JSON.parse(raw) as Partial<LocalConfig>;
     return { ...defaultLocalConfig, ...parsed };
   } catch {
     // If there's an error parsing, reset to defaults
-    localStorage.removeItem('config');
+    localStorage.removeItem(CONFIG_KEY);
     return defaultLocalConfig;
   }
 }
@@ -80,7 +85,7 @@ export function LocalConfigProvider(props: LocalConfigProviderProps) {
   const updateLocalConfig = useCallback((config: Partial<LocalConfig>) => {
     const currentConfig = getLocalConfig();
     const newConfig = { ...currentConfig, ...config };
-    localStorage.setItem('config', JSON.stringify(newConfig));
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(newConfig));
     setConfig(newConfig);
   }, []);
 

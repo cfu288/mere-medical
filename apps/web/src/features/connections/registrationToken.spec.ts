@@ -7,7 +7,10 @@ import {
 } from './registrationToken';
 
 function saveKey(key: string) {
-  localStorage.setItem('config', JSON.stringify({ registration_token: key }));
+  localStorage.setItem(
+    'config_v2',
+    JSON.stringify({ registration_token: key }),
+  );
 }
 
 describe('registrationTokenHeaders', () => {

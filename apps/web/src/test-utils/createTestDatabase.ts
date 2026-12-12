@@ -1,15 +1,16 @@
 import { addRxPlugin, createRxDatabase, RxCollection, RxDatabase } from 'rxdb';
 import { RxDBUpdatePlugin } from 'rxdb/plugins/update';
-import { RxDBMigrationPlugin } from 'rxdb/plugins/migration';
+import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBJsonDumpPlugin } from 'rxdb/plugins/json-dump';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
-import { getRxStorageMemory } from 'rxdb/plugins/memory';
+import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import { prepareBackup, writeBackup } from '../app/providers/storage/backup';
 import { DatabaseCollections } from '../app/providers/DatabaseCollections';
 import { databaseCollections } from '../app/providers/RxDbProvider';
 
 // Add required plugins for testing
 addRxPlugin(RxDBUpdatePlugin);
-addRxPlugin(RxDBMigrationPlugin);
+addRxPlugin(RxDBMigrationSchemaPlugin);
 addRxPlugin(RxDBJsonDumpPlugin);
 addRxPlugin(RxDBQueryBuilderPlugin);
 
@@ -27,7 +28,6 @@ export async function createTestDatabase(): Promise<
     name: dbName,
     storage: getRxStorageMemory(),
     multiInstance: false, // Tests don't need multi-instance support
-    ignoreDuplicate: true,
   });
 
   await db.addCollections<DatabaseCollections>(databaseCollections);
@@ -43,13 +43,13 @@ export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
   data?: any,
 ): Promise<void> {
-  if (data) {
-    await db.importJSON(data);
-  } else {
-    // Import default demo data
-    const demoData = await import('../assets/demo.json');
-    await db.importJSON(demoData as any);
-  }
+  // Backups name schemas by hash; prepareBackup maps them to versions and migrates.
+  const dump = data ?? (await import('../assets/demo.json'));
+  const prepared = await prepareBackup(
+    (dump as any).default ?? dump,
+    databaseCollections as any,
+  );
+  await writeBackup(db, prepared);
 }
 
 /**
@@ -59,7 +59,7 @@ export async function seedTestDatabase(
 export async function cleanupTestDatabase(
   db: RxDatabase<DatabaseCollections>,
 ): Promise<void> {
-  await db.destroy();
+  await db.close();
 }
 
 /**

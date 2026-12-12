@@ -85,6 +85,10 @@ export async function documentExistsByMetadataId(
   return docs.length > 0;
 }
 
+// Matches documents with a date. RxDB rejects `undefined` in a query (QU19); `$gt: ''` also skips
+// missing and null dates.
+const HAS_DATE = { $gt: '' } as const;
+
 const TIMELINE_EXCLUDED_TYPES: ClinicalDocumentResourceType[] = [
   'patient',
   'careplan',
@@ -131,7 +135,7 @@ export async function findTimelineDocuments<T>(
       ...(page.types?.length ? { $in: page.types } : {}),
     },
     'metadata.date': {
-      $nin: [null, undefined, ''],
+      ...HAS_DATE,
       ...(page.dateFrom ? { $gte: page.dateFrom } : {}),
       ...(page.dateBefore ? { $lt: page.dateBefore } : {}),
     },
@@ -236,7 +240,7 @@ export async function findDatedDocumentsByResourceTypes<T>(
       selector: {
         user_id: userId,
         'data_record.resource_type': { $in: resourceTypes },
-        'metadata.date': { $nin: [null, undefined, ''] },
+        'metadata.date': HAS_DATE,
       },
       sort: [{ 'metadata.date': 'desc' }],
     })
@@ -292,7 +296,7 @@ export async function findDocumentsByIds<T>(
   userId: string,
   ids: string[],
 ): Promise<ClinicalDocument<T>[]> {
-  const found = await db.clinical_documents.findByIds(ids);
+  const found = await db.clinical_documents.findByIds(ids).exec();
   return ids.flatMap((id) => {
     const doc = found.get(id);
     return doc && doc.user_id === userId ? [toPlainRecord<T>(doc)] : [];

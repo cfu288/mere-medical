@@ -1,7 +1,12 @@
 import { contextAfterRefresh, resolveSyncContext } from './resolveSyncContext';
 
-function connectionOf(doc: Record<string, unknown>) {
-  return { toMutableJSON: () => ({ ...doc }) } as any;
+/** A snapshot of `doc`, like an RxDB 17 document; getLatest() re-reads it. */
+function connectionOf(doc: Record<string, unknown>): any {
+  const snapshot = { ...doc };
+  return {
+    toMutableJSON: () => ({ ...snapshot }),
+    getLatest: () => connectionOf(doc),
+  };
 }
 
 function resolve(doc: Record<string, unknown>) {

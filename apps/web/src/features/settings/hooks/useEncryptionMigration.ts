@@ -1,47 +1,88 @@
 import { useCallback, useRef, useState } from 'react';
-import { RxDatabase, RxStorageBulkWriteResponse } from 'rxdb';
-import { CryptedIndexedDBAdapter } from 'sylviejs/storage-adapter/crypted-indexeddb-adapter';
+import type { RxCollection } from 'rxdb';
 import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
-import { DatabaseCollections } from '../../../app/providers/DatabaseCollections';
 import { useUpdateLocalConfig } from '../../../app/providers/LocalConfigProvider';
+import { useRxDb } from '../../../app/providers/RxDbProvider';
 import {
-  getInternalLokiStorage,
-  getStorageAdapter,
-  initEncryptedRxDb,
-  initUnencrypedRxDb,
-  useRxDb,
-} from '../../../app/providers/RxDbProvider';
+  copyInto,
+  holds,
+  type CopyBatch,
+} from '../../../app/providers/storage/copyInto';
+import {
+  closeDatabase,
+  collectionCounts,
+  commitDatabase,
+  createOtherModeDatabase,
+  damagedRecords,
+  destroyDatabase,
+  flushDatabase,
+  syncDatabase,
+  type AppDatabase,
+} from '../../../app/providers/storage/openDatabase';
+import { legacyStatus } from '../../../app/providers/storage/recovery';
+import { withExclusive } from '../../../app/providers/storage/tabLock';
 
-async function saveEncryptedDatabase(db: RxDatabase<DatabaseCollections>) {
-  const internalDb = await getInternalLokiStorage(db);
-  // Loki keeps writes in memory. Wait for persistence before selecting this copy.
-  await new Promise<void>((resolve, reject) => {
-    internalDb.saveDatabase((result) => {
-      if (!result || result.success === true) resolve();
-      else reject(result);
-    });
-  });
-}
+const BATCH_SIZE = 500;
 
-async function removeDatabase(
-  db: RxDatabase<DatabaseCollections>,
-  encrypted: boolean,
-) {
-  const adapter = encrypted
-    ? ((await getStorageAdapter(db)) as CryptedIndexedDBAdapter)
-    : undefined;
-  await db.remove();
-  // RxDB removes Loki collections, but leaves the adapter's persisted file.
-  // Sylvie's delete promise does not settle when the file never existed (for
-  // example, when encryption failed before the first write).
-  if (
-    adapter &&
-    (await adapter.getDatabaseListAsync()).includes('mere_db.db')
-  ) {
-    await adapter.deleteDatabaseAsync('mere_db.db');
+/** The change would delete records that exist only in the copy it removes. */
+class UnsafeChange extends Error {
+  constructor(reason: 'damaged' | 'diverged') {
+    super(
+      reason === 'damaged'
+        ? 'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.'
+        : 'The previous version of Mere changed the copy of your records from before the update. Decide what to do with it under "Records from before the update" first. Your records were not changed.',
+    );
   }
 }
 
+async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
+  for (const [collection, col] of Object.entries(db.collections)) {
+    const docs = (await col.find().exec()).map((doc) => doc.toMutableJSON());
+    for (let i = 0; i < docs.length; i += BATCH_SIZE) {
+      yield { collection, docs: docs.slice(i, i + BATCH_SIZE) };
+    }
+  }
+}
+
+/**
+ * The copy must hold every record exactly as the source holds it now, not
+ * as it was when the copy started: this tab itself can still have written.
+ */
+async function assertSameContent(source: AppDatabase, target: AppDatabase) {
+  for (const [name, col] of Object.entries(source.collections)) {
+    const copyOf = target.collections[
+      name as keyof typeof target.collections
+    ] as unknown as RxCollection;
+    const docs = await col.find().exec();
+    const copies = await copyOf
+      .findByIds(docs.map((doc) => doc.primary))
+      .exec();
+    for (const doc of docs) {
+      const copy = copies.get(doc.primary);
+      // Both ways: the copy must not keep a field the source has since dropped.
+      const [theirs, ours] = [copy?.toMutableJSON(), doc.toMutableJSON()];
+      if (!copy || !holds(theirs, ours) || !holds(ours, theirs)) {
+        throw new Error(`${name} changed while encryption was being changed`);
+      }
+    }
+    const count = await copyOf.count().exec();
+    if (count !== docs.length) {
+      throw new Error(
+        `${name}: the copy holds ${count} of ${docs.length} records`,
+      );
+    }
+  }
+}
+
+/**
+ * Turns encryption on (with a password) or off (without one).
+ *
+ * The whole change runs while every other Mere tab stands still:
+ * 1. copy every document into a new database of the other mode and verify it;
+ * 2. close the source, then record the new mode durably (commitDatabase);
+ * 3. reload. The next start checks the new copy and deletes the old one, or
+ *    goes back to the old one (see AppState).
+ */
 type MigrationState =
   | { status: 'idle' }
   | { status: 'processing' }
@@ -61,112 +102,90 @@ export function useEncryptionMigration(onSuccess: () => void) {
       running.current = true;
       setState({ status: 'processing' });
       const encrypted = password !== undefined;
-      let target: RxDatabase<DatabaseCollections> | undefined;
+      let target: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
+      let committed = false;
+      // Once the source is closed this page cannot go on without a reload.
+      let sourceClosed = false;
 
       try {
-        console.debug(
-          encrypted
-            ? 'useEncryptionMigration: Migrating from unencrypted to encrypted database'
-            : 'useEncryptionMigration: Migrating from encrypted to unencrypted database',
-        );
-        console.debug('useEncryptionMigration: Waiting for running sync jobs');
-        resumeSyncJobs = await pauseSyncJobs();
-        if (!encrypted) {
-          console.debug(
-            'useEncryptionMigration: Forcing final write of Loki memory to idb',
-          );
-          await saveEncryptedDatabase(db);
-        }
-        console.debug('useEncryptionMigration: Exporting current database');
-        const dump = await db.exportJSON();
-        // RxDB's bulk writer cannot import an empty collection.
-        dump.collections = dump.collections.filter(
-          (col) => col.docs.length > 0,
-        );
-        console.debug(
-          encrypted
-            ? 'useEncryptionMigration: Creating new encrypted database'
-            : 'useEncryptionMigration: Creating new unencrypted database',
-        );
-        target = encrypted
-          ? await initEncryptedRxDb(password)
-          : await initUnencrypedRxDb();
-        console.debug(
-          'useEncryptionMigration: Importing data into new database',
-        );
-        // RxDB 13 returns bulk-write results despite declaring Promise<void>.
-        const results = (await target.importJSON(
-          dump,
-        )) as unknown as RxStorageBulkWriteResponse<unknown>[];
-        if (results.some((result) => Object.keys(result.error).length > 0)) {
-          throw new Error('Some records could not be copied');
-        }
-        // Dexie imports await IndexedDB writes; Loki needs an explicit save.
-        if (encrypted) {
-          console.debug(
-            'useEncryptionMigration: Forcing final write of Loki memory to idb',
-          );
-          await saveEncryptedDatabase(target);
-        }
-        console.debug(
-          'useEncryptionMigration: Saving the new encryption setting',
-        );
-        updateLocalConfig({ use_encrypted_database: encrypted });
+        // The old copy is deleted after the change, so nothing it alone holds may be lost with it.
+        if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
+        await withExclusive(async () => {
+          resumeSyncJobs = await pauseSyncJobs();
+          if (encrypted && (await legacyStatus()).changed) {
+            throw new UnsafeChange('diverged');
+          }
+          // Another tab may have written just before it reloaded; read that from disk first.
+          await syncDatabase(db);
+          // Catching up can meet a row that cannot be read.
+          if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
+          target = await createOtherModeDatabase(password);
+          await copyInto(target, allDocuments(db));
+          await flushDatabase(target);
+          // The tab lock does not stop this tab's own writes: count changes, compare, then close the
+          // source, which waits for writes in flight and refuses new ones.
+          let lateWrites = 0;
+          const changes = db.$.subscribe(() => lateWrites++);
+          await assertSameContent(db, target);
+          sourceClosed = true;
+          await closeDatabase(db);
+          changes.unsubscribe();
+          if (lateWrites > 0) {
+            throw new Error(
+              'records changed while encryption was being changed',
+            );
+          }
+          await commitDatabase(target, await collectionCounts(target));
+          committed = true;
+          updateLocalConfig({ use_encrypted_database: encrypted });
+          // Sync stays paused through the reload: queued jobs still hold the source.
+        });
+        onSuccess();
+        setState({ status: 'idle' });
+        // The page has to reload now, so don't allow another migration.
+        setTimeout(() => window.location.reload(), 0);
       } catch (e) {
         console.error(e);
-        // The source and mode are still intact. Discard partial copies so a
-        // retry cannot conflict with records from an earlier failed import.
+        if (committed) {
+          // The new mode is selected and complete; the next start removes the old copy.
+          setState({
+            status: 'failed',
+            error: encrypted
+              ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere to finish.'
+              : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere to finish.',
+            needsReload: true,
+          });
+          return;
+        }
+        // The source and mode are still intact. Discard the partial copy so a retry starts clean.
         let cleanupFailed = false;
         if (target) {
           try {
-            await removeDatabase(target, encrypted);
+            await destroyDatabase(target);
           } catch (e) {
             console.error(e);
             cleanupFailed = true;
           }
         }
         resumeSyncJobs?.();
+        const mustReload = cleanupFailed || sourceClosed;
         setState({
           status: 'failed',
           error:
-            `Couldn't ${encrypted ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
-            (cleanupFailed
-              ? 'Reload Mere before you try again.'
-              : 'Please try again.'),
-          needsReload: cleanupFailed,
+            e instanceof UnsafeChange
+              ? e.message
+              : (e as Error)?.name === 'OtherTabsOpenError'
+                ? "Close other Mere tabs, then try again. Your records weren't changed."
+                : `Couldn't ${encrypted ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
+                  (mustReload
+                    ? 'Reload Mere before you try again.'
+                    : 'Please try again.'),
+          needsReload: mustReload,
         });
-        // Don't allow another try until the page reloads if a copy is left over.
-        running.current = cleanupFailed;
-        return;
+        // Don't allow another try until the page reloads if a copy is left over or the source is closed.
+        running.current = mustReload;
       }
-
-      try {
-        // Commit the mode before deleting anything from the source. A cleanup
-        // failure must keep the verified target selected, never roll back to a
-        // source that may already have been partially removed.
-        // Keep sync paused through reload: queued jobs still hold the source.
-        console.debug(
-          encrypted
-            ? 'useEncryptionMigration: Deleting old unencrypted database'
-            : 'useEncryptionMigration: Deleting old encrypted database',
-        );
-        await removeDatabase(db, !encrypted);
-        console.debug('useEncryptionMigration: Completed migration');
-        onSuccess();
-        setState({ status: 'idle' });
-        setTimeout(() => window.location.reload(), 0);
-      } catch (e) {
-        console.error(e);
-        setState({
-          status: 'failed',
-          error: encrypted
-            ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere before you change this again.'
-            : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere before you change this again.',
-          needsReload: true,
-        });
-      }
-      // The page has to reload now, so don't allow another migration.
     },
     [db, needsReload, onSuccess, pauseSyncJobs, updateLocalConfig],
   );

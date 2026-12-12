@@ -27,7 +27,7 @@
       (function () {
         var theme = 'system';
         try {
-          var saved = JSON.parse(localStorage.getItem('config') || '{}').theme;
+          var saved = JSON.parse(localStorage.getItem('config_v2') || localStorage.getItem('config') || '{}').theme;
           if (saved === 'light' || saved === 'dark' || saved === 'system') {
             theme = saved;
           }

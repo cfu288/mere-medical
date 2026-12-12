@@ -49,7 +49,7 @@ async function defaultConfig() {
 }
 
 function savedConfig() {
-  return JSON.parse(localStorage.getItem('config') ?? 'null');
+  return JSON.parse(localStorage.getItem('config_v2') ?? 'null');
 }
 
 function storageError(): never {
@@ -64,18 +64,27 @@ describe('LocalConfigProvider', () => {
 
   it('resets an unreadable saved config to the defaults', async () => {
     const defaults = await defaultConfig();
-    localStorage.setItem('config', '{not json');
+    localStorage.setItem('config_v2', '{not json');
     renderProvider();
 
     expect(await renderedConfig()).toEqual(defaults);
-    expect(localStorage.getItem('config')).toBeNull();
+    expect(localStorage.getItem('config_v2')).toBeNull();
+  });
+
+  it('starts from the setting the previous release saved and leaves that copy alone', async () => {
+    const previous = JSON.stringify({ use_encrypted_database: true });
+    localStorage.setItem('config', previous);
+    renderProvider();
+
+    expect((await renderedConfig()).use_encrypted_database).toBe(true);
+    expect(localStorage.getItem('config')).toBe(previous);
   });
 
   it('saves a change merged with what another tab saved', async () => {
     renderProvider();
     await screen.findByRole('button', { name: 'theme system' });
     localStorage.setItem(
-      'config',
+      'config_v2',
       JSON.stringify({ use_encrypted_database: true }),
     );
 
