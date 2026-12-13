@@ -83,7 +83,7 @@ export async function togglePinnedLab(
         pinned_labs: [],
       })
     ).doc;
-  await doc.atomicUpdate((data) => {
+  await doc.incrementalModify((data) => {
     const pinned = data.pinned_labs || [];
     const updated = pinned.includes(recordId)
       ? pinned.filter((id) => id !== recordId)

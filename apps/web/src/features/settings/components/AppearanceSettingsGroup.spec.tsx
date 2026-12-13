@@ -15,7 +15,7 @@ function renderSettings() {
 }
 
 const savedTheme = () =>
-  JSON.parse(localStorage.getItem('config') ?? '{}').theme;
+  JSON.parse(localStorage.getItem('config_v2') ?? '{}').theme;
 const isDark = () => document.documentElement.classList.contains('dark');
 
 describe('AppearanceSettingsGroup', () => {
@@ -50,7 +50,7 @@ describe('AppearanceSettingsGroup', () => {
   });
 
   it('saves a light theme and removes the dark class', async () => {
-    localStorage.setItem('config', JSON.stringify({ theme: 'dark' }));
+    localStorage.setItem('config_v2', JSON.stringify({ theme: 'dark' }));
     renderSettings();
     fireEvent.click(await screen.findByRole('radio', { name: 'Light' }));
 

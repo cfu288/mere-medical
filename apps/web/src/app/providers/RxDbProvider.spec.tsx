@@ -1,6 +1,4 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRxDatabase } from 'rxdb';
-import { CryptedIndexedDBAdapter } from 'sylviejs/storage-adapter/crypted-indexeddb-adapter';
 
 import {
   LocalConfigProvider,
@@ -8,16 +6,44 @@ import {
 } from './LocalConfigProvider';
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
+import {
+  openAppDatabase,
+  selectedMode,
+  type OpenHooks,
+} from './storage/openDatabase';
 
-jest.mock('rxdb', () => ({
-  ...jest.requireActual('rxdb'),
-  createRxDatabase: jest.fn(),
+jest.mock('./storage/openDatabase', () => ({
+  openAppDatabase: jest.fn(),
+  openDemoDatabase: jest.fn(),
+  selectedMode: jest.fn(),
+  damagedRecords: jest.fn(() => 0),
 }));
-jest.mock('sylviejs/storage-adapter/crypted-indexeddb-adapter', () => ({
-  CryptedIndexedDBAdapter: jest.fn(() => ({
-    loadDatabaseAsync: jest.fn().mockRejectedValue(null),
-  })),
+jest.mock('./storage/tabLock', () => ({
+  holdShared: jest.fn().mockResolvedValue(undefined),
+  listenForReload: jest.fn(),
+  withExclusive: jest.fn((fn: () => unknown) => fn()),
 }));
+jest.mock('./storage/oldTabs', () => ({ watchOldTabs: jest.fn() }));
+
+const database = {} as Awaited<ReturnType<typeof openAppDatabase>>;
+
+function renderApp(children: React.ReactNode = <p>the app</p>) {
+  return render(
+    <NotificationProvider>
+      <LocalConfigProvider>
+        <RxDbProvider>{children}</RxDbProvider>
+      </LocalConfigProvider>
+    </NotificationProvider>,
+  );
+}
+
+function useEncryptedMode() {
+  localStorage.setItem(
+    'config_v2',
+    JSON.stringify({ use_encrypted_database: true }),
+  );
+  jest.mocked(selectedMode).mockResolvedValue('encrypted');
+}
 
 describe('RxDbProvider', () => {
   beforeEach(() => {
@@ -25,31 +51,27 @@ describe('RxDbProvider', () => {
       configurable: true,
       value: 'disabled',
     });
+    Object.defineProperty(globalThis, 'MERE_APP_VERSION', {
+      configurable: true,
+      value: 'test',
+    });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    jest.mocked(selectedMode).mockResolvedValue('plain');
   });
 
   afterEach(() => {
     Reflect.deleteProperty(globalThis, 'IS_DEMO');
+    Reflect.deleteProperty(globalThis, 'MERE_APP_VERSION');
     jest.restoreAllMocks();
-    jest.mocked(createRxDatabase).mockReset();
-    jest.mocked(CryptedIndexedDBAdapter).mockClear();
+    jest.mocked(openAppDatabase).mockReset();
     localStorage.clear();
   });
 
   it('shows an error with a reload button when the database cannot be opened', async () => {
     jest
-      .mocked(createRxDatabase)
+      .mocked(openAppDatabase)
       .mockRejectedValue(new Error('storage unavailable'));
-    render(
-      <NotificationProvider>
-        <LocalConfigProvider>
-          <RxDbProvider>
-            <p>the app</p>
-          </RxDbProvider>
-        </LocalConfigProvider>
-      </NotificationProvider>,
-    );
+    renderApp();
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'There was an error initializing the database. Please try again.',
@@ -59,20 +81,9 @@ describe('RxDbProvider', () => {
   });
 
   it('ignores a second unlock while the database is opening', async () => {
-    localStorage.setItem(
-      'config',
-      JSON.stringify({ use_encrypted_database: true }),
-    );
-    jest.mocked(createRxDatabase).mockReturnValue(new Promise(() => undefined));
-    render(
-      <NotificationProvider>
-        <LocalConfigProvider>
-          <RxDbProvider>
-            <p>the app</p>
-          </RxDbProvider>
-        </LocalConfigProvider>
-      </NotificationProvider>,
-    );
+    useEncryptedMode();
+    jest.mocked(openAppDatabase).mockReturnValue(new Promise(() => undefined));
+    renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {
       target: { value: 'secret' },
     });
@@ -81,7 +92,93 @@ describe('RxDbProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     await act(async () => undefined);
 
-    expect(CryptedIndexedDBAdapter).toHaveBeenCalledTimes(1);
+    expect(openAppDatabase).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the password is wrong', async () => {
+    useEncryptedMode();
+    jest.mocked(openAppDatabase).mockRejectedValue(
+      Object.assign(new Error('wrong password'), {
+        name: 'WrongPasswordError',
+      }),
+    );
+    renderApp();
+    fireEvent.change(await screen.findByPlaceholderText('Password'), {
+      target: { value: 'secret' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+
+    await screen.findByText('That password is not correct.');
+  });
+
+  it('follows the durable mode when the saved setting disagrees', async () => {
+    localStorage.setItem(
+      'config_v2',
+      JSON.stringify({ use_encrypted_database: false }),
+    );
+    jest.mocked(selectedMode).mockResolvedValue('encrypted');
+    renderApp();
+
+    await screen.findByPlaceholderText('Password');
+    expect(openAppDatabase).not.toHaveBeenCalled();
+  });
+
+  it('asks the user to close tabs that still run the previous version', async () => {
+    let hooks: OpenHooks = {};
+    jest.mocked(openAppDatabase).mockImplementation((_password, given) => {
+      hooks = given ?? {};
+      return new Promise(() => undefined);
+    });
+    renderApp();
+    await act(async () => undefined);
+
+    act(() => hooks.onOldTabs?.(2));
+    expect(screen.getByRole('status').textContent).toContain(
+      'Close the other Mere tabs (2)',
+    );
+
+    act(() => hooks.onOldTabs?.(0));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('offers recovery when moving the records keeps failing', async () => {
+    jest
+      .mocked(openAppDatabase)
+      .mockRejectedValue(
+        Object.assign(new Error('failed'), { name: 'UpdateFailedError' }),
+      );
+    renderApp();
+
+    await screen.findByText('The update could not finish on this device');
+    screen.getByRole('button', { name: 'Try again' });
+    screen.getByRole('button', { name: 'Download my records' });
+  });
+
+  it('tells the user once that the records were moved, on the start that moved them', async () => {
+    jest
+      .mocked(openAppDatabase)
+      .mockImplementation(async (_password, given) => {
+        given?.onCopied?.(12);
+        return database;
+      });
+    renderApp();
+
+    await screen.findByText(/Your records were moved to a new storage format/);
+  });
+
+  it('says that it needs HTTPS on an insecure address', async () => {
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: false,
+    });
+    renderApp();
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Mere needs a secure address',
+    );
+    expect(openAppDatabase).not.toHaveBeenCalled();
+    Reflect.deleteProperty(window, 'isSecureContext');
   });
 
   it('keeps the open database mounted when the encryption setting changes', async () => {
@@ -98,25 +195,15 @@ describe('RxDbProvider', () => {
         </>
       );
     }
-    jest.mocked(createRxDatabase).mockResolvedValueOnce({
-      addCollections: jest.fn(),
-    } as unknown as Awaited<ReturnType<typeof createRxDatabase>>);
-    render(
-      <NotificationProvider>
-        <LocalConfigProvider>
-          <RxDbProvider>
-            <App />
-          </RxDbProvider>
-        </LocalConfigProvider>
-      </NotificationProvider>,
-    );
+    jest.mocked(openAppDatabase).mockResolvedValueOnce(database);
+    renderApp(<App />);
     const encrypt = await screen.findByRole('button', { name: 'encrypt' });
 
     fireEvent.click(encrypt);
     expect(screen.getByRole('button', { name: 'encrypt' })).toBe(encrypt);
 
     jest
-      .mocked(createRxDatabase)
+      .mocked(openAppDatabase)
       .mockRejectedValueOnce(new Error('storage unavailable'));
     fireEvent.click(screen.getByRole('button', { name: 'decrypt' }));
     await act(async () => undefined);

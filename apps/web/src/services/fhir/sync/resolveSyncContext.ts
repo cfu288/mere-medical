@@ -147,6 +147,13 @@ export function resolveSyncContext(input: {
  * The refreshed credentials must be the ones the sync uses.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
-  const document = ctx.connection.toMutableJSON();
-  return { ...ctx, document, fhirBaseUrl: parseVendorDocument(document) };
+  // RxDB document handles are immutable snapshots; re-read after refresh wrote via another handle.
+  const connection = ctx.connection.getLatest();
+  const document = connection.toMutableJSON();
+  return {
+    ...ctx,
+    connection,
+    document,
+    fhirBaseUrl: parseVendorDocument(document),
+  };
 }

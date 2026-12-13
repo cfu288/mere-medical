@@ -1,3 +1,4 @@
+import { LegacyDataSetting } from './LegacyDataSetting';
 import {
   handleJSONDataImport,
   useRxDb,
@@ -239,6 +240,7 @@ export function UserDataSettingsGroup() {
                 )}
               </form>
             </li>
+            <LegacyDataSetting />
             {/* Show storage usage  */}
             <li className="flex items-center py-4">
               <div className="mr-2 flex flex-1 flex-col sm:mr-4">
