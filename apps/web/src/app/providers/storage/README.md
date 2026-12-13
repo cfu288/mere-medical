@@ -1,0 +1,58 @@
+# Storage
+
+Decides which database holds the user's records, opens it (`openAppDatabase`),
+and changes it safely (RxDB 13 to 17 update, encryption toggle, backup import).
+
+## Where records live
+
+- **Unencrypted**: an RxDB Dexie database named `mere_db_v2`.
+- **Encrypted**: `mere_db_v2_encrypted`, where RxDB queries an in-memory copy
+  and each document is an AES-GCM encrypted row in IndexedDB (`rowStore.ts`
+  holds the row format and keys; `encryptedRowsStorage.ts` wraps it for RxDB).
+
+## App state and slots
+
+`appState.ts` stores one durable record in IndexedDB (`mere_app_state`) with
+the active `mode` (`plain` or `encrypted`), `slot`, and `phase` (`copying` or
+`ready`). It is the single source of truth.
+
+Each mode has two database names: slot `0` and slot `1` (suffix `_b`). Because
+IndexedDB cannot rename a database, a replacement is built in the inactive slot
+and activated by one durable app-state write. Backup imports use slots;
+encryption changes do not because the two modes already have different names.
+
+## Changing databases
+
+Every change builds the new copy beside the old one, verifies it, flips the app
+state record with one durable write, and deletes the old copy only on the next
+start after re-checking the new one. Any interruption leaves a complete DB.
+
+- **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
+  data and leaves the original untouched so a rollback still finds it.
+- **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
+  copies records to the other mode's database, verifies, and commits.
+- **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
+  writes the backup into the inactive slot, verifies, and commits.
+
+## Multiple tabs
+
+Every tab holds a shared Web Lock (`tabLock.ts`); changing the active DB takes
+it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
+a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
+previous-release tabs and has the user close them before their data is copied.
+
+## Files
+
+- `openDatabase.ts` — entry point; opens the active DB and runs startup flow.
+- `appState.ts` — reads and durably writes the active-database state record.
+- `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.
+- `encryptedRowsStorage.ts` — RxDB storage over `rowStore.ts` and memory.
+- `copyInto.ts` — verified batch copy routine shared by all three flows.
+- `backup.ts` — backup validation, migration, write, and legacy export.
+- `recovery.ts` — recovery-screen actions on failed copy and legacy cleanup.
+- `tabLock.ts` — shared/exclusive Web Lock and reload broadcast across tabs.
+- `oldTabs.ts` — detects previous-release tabs and writes during the update.
+- `collections.ts` — RxDB collection schemas and migration strategies.
+- `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
+- `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.
+- `legacy/` — read-only RxDB 13 reader (`reader.ts`) and locator (`names.ts`).

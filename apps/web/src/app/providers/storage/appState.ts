@@ -1,19 +1,20 @@
 import { committed, request } from './idb';
 
-/**
- * Durable active-database record. Uses strict-durability IndexedDB because
- * localStorage can lose a write on crash after a subsequent IDB delete lands.
- * - absent: first start; mode comes from previous release's setting.
- * - copying: active copy may be partial; next start deletes and recopies.
- * - ready: active copy is authoritative; never recopy.
- */
 export type Mode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
 export type CopyId = `${Mode}:${Slot}`;
 export type Cleanup = CopyId | 'legacy-plain';
+
+/**
+ * Names which database is active; README.md explains modes and slots.
+ * Uses strict-durability IndexedDB: localStorage can lose a write on crash after an IDB delete.
+ * - absent: first start; mode comes from previous release's setting.
+ * - copying: active copy may be partial; next start deletes and recopies.
+ * - ready: active copy is authoritative; never recopy.
+ */
 export type AppState = {
   mode: Mode;
-  /** Active slot; defaults to 0 when omitted. */
+  /** Selects which of the mode's two databases is active (defaults to 0 when omitted); a backup import builds the other and switches to it. */
   slot?: Slot;
   phase: 'copying' | 'ready';
   attempts: number;
