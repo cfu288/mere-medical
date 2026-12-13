@@ -1,3 +1,7 @@
+// Locates and deletes legacy IndexedDB data left by the previous Mere release (RxDB 13):
+// one Dexie database per collection and schema version (unencrypted), or one encrypted
+// LokiJS file in IDBCatalog (encrypted). Document reading and migration are in reader.ts.
+
 import { deleteIdb, idbExists, openExisting, request } from '../idb';
 
 export const LEGACY_DATABASE_NAME = 'mere_db';

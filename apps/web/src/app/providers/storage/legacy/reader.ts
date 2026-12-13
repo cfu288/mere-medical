@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Reads documents from the previous Mere release (RxDB 13) directly from IndexedDB without
+// loading RxDB 13 (unencrypted Dexie databases or encrypted LokiJS decrypted with the user's
+// password), runs Mere's schema migration strategies to the current version, and never writes.
+
 import { idbExists, openExisting } from '../idb';
 import {
   LEGACY_DEXIE_INTERNAL_IDB,
