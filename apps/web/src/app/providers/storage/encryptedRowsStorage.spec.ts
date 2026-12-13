@@ -26,7 +26,6 @@ type Tab = {
 };
 let tabs: Tab[] = [];
 
-/** One unlocked tab: its own row store connection, memory copy and RxDatabase over the shared rows. */
 async function openTab(): Promise<Tab> {
   const store = (await RowStore.open('spec', 'pw', {
     create: true,
@@ -116,7 +115,6 @@ describe('encrypted rows storage', () => {
     await (
       await first.db.notes.findOne('a').exec()
     ).incrementalPatch({ text: 'first wins the race' });
-    // The second tab still holds the old revision; its write must not overwrite blindly.
     await inSecond.incrementalModify((doc: any) => ({
       ...doc,
       text: `${doc.text}, then second`,

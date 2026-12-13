@@ -27,7 +27,6 @@ async function openTab(
   page: Page,
   name: 'Timeline' | 'Settings' | 'Connections',
 ) {
-  // a click in the moment the navigation bar mounts after a page load can be lost
   await expect(async () => {
     await page.getByRole('link', { name, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}`), {
@@ -56,7 +55,6 @@ async function expectDemoRecordsOnTimeline(page: Page) {
   });
 }
 
-/** Exports through Settings and returns the documents by collection and id. */
 async function exportedDocuments(page: Page) {
   await openTab(page, 'Settings');
   await page.getByRole('button', { name: 'Start Export' }).click();
@@ -80,14 +78,13 @@ async function exportedDocuments(page: Page) {
   return byCollection;
 }
 
-/** Every document the previous release held must be in the export, with every field it had. */
 async function expectNothingLost(page: Page) {
   const exported = await exportedDocuments(page);
   for (const collection of demoCollections) {
     const docs = exported.get(collection.name);
     expect(docs?.size, collection.name).toBe(collection.docs.length);
     for (const doc of collection.docs) {
-      // RxDB's own fields are rewritten by any copy, and a start updates the sync status of a connection.
+      // Copy rewrites RxDB metadata; startup updates connection sync fields.
       const {
         _rev,
         _meta,
@@ -123,7 +120,6 @@ test.describe('storage update from the previous release', () => {
     await expectNothingLost(page);
     expect(await countPreviousReleaseRecords(page)).toBe(demoDocumentCount);
 
-    // A second start still shows them.
     await page.reload();
     await expectDemoRecordsOnTimeline(page);
   });
@@ -157,7 +153,6 @@ test.describe('storage update from the previous release', () => {
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
-    // As after two starts that were interrupted while copying.
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {

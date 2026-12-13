@@ -43,7 +43,6 @@ export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
   data?: any,
 ): Promise<void> {
-  // Backups name schemas by hash; prepareBackup maps them to versions and migrates.
   const dump = data ?? (await import('../assets/demo.json'));
   const prepared = await prepareBackup(
     (dump as any).default ?? dump,

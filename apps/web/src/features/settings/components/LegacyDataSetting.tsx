@@ -9,11 +9,6 @@ import {
 const button =
   'relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
-/**
- * The copy of the records that the storage update left untouched. It is kept
- * until the user deletes it here; while it exists, the previous version of
- * Mere can still open it.
- */
 export function LegacyDataSetting() {
   const [status, setStatus] = useState<LegacyStatus>({
     exists: false,
@@ -26,7 +21,6 @@ export function LegacyDataSetting() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    // Without a status there is nothing to offer, so the section stays hidden.
     legacyStatus().then(setStatus, () => undefined);
   }, []);
 

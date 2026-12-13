@@ -17,8 +17,6 @@ describe('rxdb document handle staleness', () => {
     await cleanupTestDatabase(db);
   });
 
-  // RxDB documents are immutable snapshots. Code that writes through one
-  // handle and reads through another must call getLatest().
   it('keeps a separately fetched handle at its snapshot until getLatest()', async () => {
     const conn = createEpicConnection({ access_token: 'stale-token' });
     await db.connection_documents.insert(conn);

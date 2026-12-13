@@ -40,12 +40,7 @@ pageCache();
 staticResourceCache();
 imageCache();
 
-/**
- * Tabs of this release say hello with its build id. A tab about to move
- * records to the new storage asks how many window tabs never did: those run
- * a previous release and still write to the old data. BUILD_ID must match
- * the one in app/providers/storage/oldTabs.ts.
- */
+// Must match BUILD_ID in app/providers/storage/oldTabs.ts.
 const BUILD_ID = 'storage-2';
 const currentTabs = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;
@@ -60,7 +55,7 @@ worker.addEventListener('message', (event) => {
           type: 'window',
           includeUncontrolled: true,
         });
-        // This worker may have been restarted since current tabs said hello; let them say it again.
+        // Service worker restarts clear currentTabs; re-poll live tabs before counting.
         for (const tab of tabs) tab.postMessage({ type: 'WHO_IS_CURRENT' });
         await new Promise((resolve) => setTimeout(resolve, 300));
         source.postMessage({

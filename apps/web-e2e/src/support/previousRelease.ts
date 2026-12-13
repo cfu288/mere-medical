@@ -2,13 +2,6 @@ import { Page } from '@playwright/test';
 import demoData from '../../../web/src/assets/demo.json';
 import hashVersions from '../../../web/src/app/providers/storage/schemaHashVersions.json';
 
-/**
- * Puts the demo records into the browser the way the previous release
- * (RxDB 13) stored them, so the storage update can be tested without that
- * release: one Dexie database per collection for an unencrypted user, one
- * AES-GCM file (sylviejs: salt 16, IV 12, PBKDF2-SHA256 250k) for an
- * encrypted one.
- */
 type Collection = {
   name: string;
   version: number;
@@ -26,7 +19,6 @@ export const demoDocumentCount = demoCollections.reduce(
   0,
 );
 
-/** Opens a blank page on the app's origin, so storage can be prepared before the app first runs. */
 export async function openBlankPage(page: Page) {
   await page.route('**/__blank', (route) =>
     route.fulfill({
@@ -160,7 +152,6 @@ export async function seedEncryptedPreviousRelease(
           };
         };
       });
-      // The previous release kept its settings under this key.
       localStorage.setItem(
         'config',
         JSON.stringify({ use_encrypted_database: true }),
@@ -175,7 +166,6 @@ export const databaseNames = (page: Page) =>
     (await indexedDB.databases()).map((d) => d.name ?? ''),
   );
 
-/** How many records the previous release's unencrypted databases hold. */
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const names = (await indexedDB.databases())

@@ -46,13 +46,6 @@ export const RxDbContext = React.createContext<
 
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
-/**
- * Replaces everything in the database with a backup file.
- * The whole backup is checked and migrated in memory first, so a backup this
- * version cannot read changes nothing. The replacement is built beside the
- * current records and takes their place at the reload that follows.
- * @returns a message with the number of imported documents
- */
 export async function handleJSONDataImport(
   jsonString: string,
   db: RxDatabase<DatabaseCollections>,
@@ -70,7 +63,6 @@ export async function handleJSONDataImport(
     );
   }
   try {
-    // The demo database lives in memory only: replace its records in place.
     if (db.storage.name === 'memory') {
       const count = await replaceWithBackup(
         db,
@@ -79,8 +71,6 @@ export async function handleJSONDataImport(
       );
       return `${count} documents were successfully imported`;
     }
-    // Build the replacement beside the current database and select it only when it is complete, so a
-    // failed or interrupted import changes nothing. No other tab may write meanwhile.
     const count = await withExclusive(async () => {
       const replacement = await createReplacementDatabase(db);
       try {
@@ -142,18 +132,14 @@ export function RxDbProvider(props: RxDbProviderProps) {
   const [password, setPassword] = useState<string>('');
   const localConfig = useLocalConfig();
   const updateLocalConfig = useUpdateLocalConfig();
-  // The durable mode, known once this tab holds the app lock (a change in another tab finishes first).
   const [modeKnown, setModeKnown] = useState(IS_DEMO === 'enabled');
-  // Tabs still on the previous version while this one waits to move the records.
   const [oldTabs, setOldTabs] = useState(0);
   const [copied, setCopied] = useState(0);
   const encrypted = localConfig.use_encrypted_database === true;
 
-  // This tab opens a database once: an encryption change flips the setting before it reloads, and opening
-  // the other mode then would run its start-up cleanup in the middle of the change.
+  // Never reset on success: toggling encryption updates localConfig before reload, and re-opening would run startup cleanup mid-migration.
   const opening = useRef(false);
 
-  // Said once, on the start that moved the records from before the update.
   const moved = useRef(0);
   const hooks = {
     onOldTabs: setOldTabs,
@@ -175,7 +161,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
   const failed = (err: unknown) => {
     console.error(err);
     opening.current = false;
-    // The durable record now selects the previous mode again; start over from it.
     if (
       ['ModeChangeLostError', 'ModeChangedError'].includes((err as Error)?.name)
     ) {
@@ -217,7 +202,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
 
   useEffect(() => {
     if (IS_DEMO === 'enabled') return;
-    // Browsers only offer the storage, lock and crypto APIs Mere needs on HTTPS or localhost.
     if (window.isSecureContext === false) {
       setState({
         status: 'error',
@@ -230,7 +214,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
       .then(() => selectedMode(localConfig.use_encrypted_database === true))
       .then((mode) => {
         const durable = mode === 'encrypted';
-        // localStorage can lose the setting on a crash; the durable record wins.
         if (durable !== (localConfig.use_encrypted_database === true)) {
           updateLocalConfig({ use_encrypted_database: durable });
         }

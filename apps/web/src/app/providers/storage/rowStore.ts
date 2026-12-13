@@ -1,25 +1,5 @@
 import { committed, deleteIdb, request } from './idb';
 
-/**
- * Encrypted records at rest: one IndexedDB row per document.
- *
- * Layout of the IndexedDB database `<name>-rows`:
- * - `meta`: the header (KDF parameters and the wrapped data key) and `seq`,
- *   the number of the last write.
- * - `rows`: `{ k, v, s }` per document. `k` is hex(HMAC(macKey, ns \0 id)),
- *   `v` is iv(12) || AES-GCM(encKey, JSON({ n, i, d }), aad = k), and `s` is
- *   the sequence number of the write that stored it, so other tabs can read
- *   what changed.
- * - `internal`: the same row shape for RxDB's own bookkeeping.
- *
- * The password derives a key (PBKDF2) that only unwraps a random data key;
- * HKDF splits that into the encryption key and the MAC key. A row that fails
- * to decrypt, or sits under a key it does not hash to, is damaged: a damaged
- * record is left out and counted, damaged bookkeeping stops the unlock.
- *
- * Record counts, row sizes and write order are visible on disk; ids, names
- * and contents are not.
- */
 const ROW_FORMAT = 1;
 const KDF_ITERATIONS = 600_000;
 
@@ -47,12 +27,10 @@ type Header = {
     iterations: number;
     salt: Uint8Array;
   };
-  /** iv(12) || AES-GCM(passwordKey, dataKey) */
   wrappedKey: Uint8Array;
 };
 type Row = { k: string; v: Uint8Array; s: number };
 
-/** `ns` is `collection@schemaVersion`. */
 export type RowDoc = { ns: string; id: string; doc: unknown };
 export type RowStoreStats = { rows: number; damagedRecords: number };
 
@@ -185,12 +163,10 @@ async function subKeys(dataKey: Uint8Array) {
 
 export class RowStore {
   closed = false;
-  /** Set by the first write that failed after the disk may have changed; every later write is refused. */
+  /** Set on first post-disk write failure; blocks all later writes in this tab. */
   failed?: Error;
-  /** The highest sequence number this tab has read or written. */
   seq = 0;
   readonly stats: RowStoreStats = { rows: 0, damagedRecords: 0 };
-  /** Decrypted documents of namespaces no storage instance has taken yet. */
   private parked = new Map<string, Map<string, unknown>>();
 
   private constructor(
@@ -200,11 +176,6 @@ export class RowStore {
     private macKey: CryptoKey,
   ) {}
 
-  /**
-   * Opens the store and decrypts every row. With `create`, makes a new store
-   * when none exists; otherwise a missing store resolves to undefined.
-   * @throws WrongPasswordError, DamagedDatabaseError
-   */
   static async open(
     name: string,
     password: string,
@@ -257,7 +228,7 @@ export class RowStore {
       const { encKey, macKey } = await subKeys(dataKey);
       dataKey.fill(0);
       const store = new RowStore(name, idb, encKey, macKey);
-      // Another tab deletes the database (under the app's exclusive lock): let go.
+      // Close on versionchange so another tab's deleteDatabase is not blocked.
       idb.onversionchange = () => store.close();
       await store.load();
       return store;
@@ -267,10 +238,6 @@ export class RowStore {
     }
   }
 
-  /**
-   * Creates an empty store under another name that the same password
-   * opens: it gets `source`'s header and keys.
-   */
   static async createLike(source: RowStore, name: string): Promise<RowStore> {
     const idb = (await openIdb(rowStoreIdbName(name), true)) as IDBDatabase;
     try {
@@ -291,7 +258,7 @@ export class RowStore {
   }
 
   private async load() {
-    // The sequence first: a write made while the rows are read comes back in the first readSince().
+    // Read seq before scanning rows so concurrent writes are caught by the first readSince().
     this.seq = await this.seqOnDisk();
     const internal = (await request(
       this.idb.transaction('internal').objectStore('internal').getAll(),
@@ -299,7 +266,7 @@ export class RowStore {
     const damagedInternal = await this.decryptInto(internal);
     if (damagedInternal) throw new DamagedDatabaseError(damagedInternal);
     this.stats.rows = internal.length;
-    // Pages keep the ciphertext and plaintext of the whole store from sitting in memory together.
+    // Page rows to avoid holding all ciphertext and plaintext in memory at once.
     let last: string | undefined;
     for (;;) {
       const range =
@@ -314,7 +281,6 @@ export class RowStore {
     }
   }
 
-  /** Decrypts rows into `parked` (or `out`); returns how many were damaged. */
   private async decryptInto(rows: Row[], out?: RowDoc[]): Promise<number> {
     let damaged = 0;
     for (let i = 0; i < rows.length; i += 256) {
@@ -345,14 +311,12 @@ export class RowStore {
     return hex(new Uint8Array(mac));
   }
 
-  /** Keeps a document for a namespace that has no storage instance yet. */
   park(ns: string, id: string, doc: unknown) {
     let docs = this.parked.get(ns);
     if (!docs) this.parked.set(ns, (docs = new Map()));
     docs.set(id, doc);
   }
 
-  /** Hands over, once, the documents waiting for a namespace's first storage instance. */
   take(ns: string): unknown[] {
     const docs = [...(this.parked.get(ns)?.values() ?? [])];
     this.parked.delete(ns);
@@ -367,7 +331,6 @@ export class RowStore {
     );
   }
 
-  /** Rows any tab wrote after `this.seq`, decrypted; advances `this.seq`. */
   async readSince(): Promise<RowDoc[]> {
     if (this.closed) throw new Error('row store closed');
     const range = IDBKeyRange.lowerBound(this.seq, true);
@@ -390,10 +353,7 @@ export class RowStore {
     return out;
   }
 
-  /**
-   * Stores and deletes rows in one transaction and resolves after it commits.
-   * Callers hold the cross-tab write lock and have read up to `seq` first.
-   */
+  /** Precondition: caller holds the cross-tab write lock and has caught up to seq. */
   async write(puts: RowDoc[], deletes: { ns: string; id: string }[] = []) {
     if (this.closed) throw new Error('row store closed');
     if (!puts.length && !deletes.length) return;
@@ -416,7 +376,7 @@ export class RowStore {
         k: await this.rowKey(d.ns, d.id),
       })),
     );
-    // Strict: an acknowledged write must survive a crash, not only a tab close.
+    // Strict durability so acknowledged writes survive a crash, not just tab close.
     const tx = this.idb.transaction(['meta', 'rows', 'internal'], 'readwrite', {
       durability: 'strict',
     });
@@ -434,7 +394,6 @@ export class RowStore {
     this.seq = next;
   }
 
-  /** Earlier writes are on disk once this strict-durability write commits. */
   async flush() {
     const tx = this.idb.transaction('meta', 'readwrite', {
       durability: 'strict',
@@ -450,14 +409,12 @@ export class RowStore {
     this.idb.close();
   }
 
-  /** Closes and deletes the database with the header and every row. */
   async destroy() {
     this.close();
     await deleteIdb(rowStoreIdbName(this.name));
   }
 }
 
-/** Deletes a store. No tab may have it open. */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));
 }

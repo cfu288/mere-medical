@@ -6,7 +6,6 @@ import { BroadcastChannel as NodeBroadcastChannel } from 'worker_threads';
 
 type Waiter = { mode: 'shared' | 'exclusive'; run: () => void };
 
-/** Web Locks as the spec grants them: in request order, shared holders together. */
 function fakeLocks() {
   const held = new Map<string, { mode: string; count: number }>();
   const queues = new Map<string, Waiter[]>();
@@ -57,11 +56,6 @@ function fakeLocks() {
   };
 }
 
-/**
- * Gives jsdom what the storage layer needs from a browser: IndexedDB (in
- * memory), Web Locks and BroadcastChannel. Call in beforeEach; every call
- * starts from empty storage.
- */
 export function installFakeBrowserStorage() {
   globalThis.indexedDB = new IDBFactory();
   // Dexie keeps the factory it saw when it was loaded.

@@ -10,14 +10,8 @@ import {
 } from './legacy/reader';
 import hashVersions from './schemaHashVersions.json';
 
-/**
- * Backups are RxDB JSON dumps. A dump names each collection's schema by a
- * hash, not a version, so a backup made before a schema change cannot be
- * imported as it is. `schemaHashVersions.json` maps every hash a released
- * schema ever had (computed with the hash function of the release that
- * wrote it) to its version; documents then go through the same migration
- * strategies as stored data. Add an entry when a schema version ships.
- */
+// RxDB dumps identify schemas by hash, not version; add each shipped schema
+// hash to schemaHashVersions.json so older backups can still migrate.
 export class UnknownBackupError extends Error {
   constructor(public readonly collection: string) {
     super(
@@ -38,24 +32,17 @@ const LEGACY_EXPORT_FORMAT = 'mere-records-before-update';
 
 export type PreparedBackup = Record<string, any[]>;
 
-/**
- * Checks a whole backup and migrates its documents in memory.
- * Collections Mere no longer has are skipped.
- * @throws UnknownBackupError, NotABackupError before the caller has changed anything
- */
 export async function prepareBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
 ): Promise<PreparedBackup> {
   const table = hashVersions as Record<string, Record<string, number>>;
   const prepared: PreparedBackup = {};
-  // A file that is not a backup must not pass as an empty one: importing replaces every record.
   if (!Array.isArray(dump?.collections)) throw new NotABackupError();
   for (const collection of dump.collections) {
     const spec = specs[collection?.name];
     if (!spec) continue;
     if (!Array.isArray(collection.docs)) throw new NotABackupError();
-    // Only this app's own export of pre-upgrade data may name versions directly; a dump proves them by hash.
     let version: number | undefined =
       dump.format === LEGACY_EXPORT_FORMAT &&
       Number.isInteger(collection.schemaVersion)
@@ -92,7 +79,6 @@ function* batchesOf(prepared: PreparedBackup, size = 500) {
   }
 }
 
-/** Inserts a prepared backup into an empty database, verified. */
 export function writeBackup(
   db: RxDatabase<any>,
   prepared: PreparedBackup,
@@ -100,14 +86,7 @@ export function writeBackup(
   return copyInto(db, batchesOf(prepared));
 }
 
-/**
- * Replaces the records of a database with a prepared backup without ever
- * emptying it: first every backup document is written over what is there
- * and verified, and only then the documents the backup does not contain are
- * removed. A failure or crash on the way removes no record; the ones already
- * written over are in the backup's version.
- * @returns the number of documents written
- */
+/** Upserts backup docs before removing extras so a mid-import failure never empties the DB. */
 export async function replaceWithBackup(
   db: RxDatabase<any>,
   prepared: PreparedBackup,
@@ -138,11 +117,6 @@ export async function replaceWithBackup(
   return written;
 }
 
-/**
- * The pre-upgrade data as a backup file this version can import. For the
- * recovery screen: it works without a database of the current format.
- * @throws LegacyPasswordError
- */
 export async function exportLegacyBackup(
   source: LegacySource,
   specs: Record<string, CollectionSpec>,

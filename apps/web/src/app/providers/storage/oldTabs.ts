@@ -1,17 +1,5 @@
 import { LEGACY_DATABASE_NAME } from './legacy/names';
 
-/**
- * Tabs still running the previous release keep writing to the pre-upgrade
- * data, so it must not be copied while one is open.
- *
- * The service worker of this release counts the window tabs that never said
- * hello with this build id (BUILD_ID here and in service-worker.ts must
- * match). The copy waits until there are none, and the page asks the user to
- * close them: this release cannot make a previous one save or stop.
- *
- * As a second guard, the previous release (RxDB 13) announces every write on
- * a BroadcastChannel. A write seen after a copy started cancels that copy.
- */
 export const BUILD_ID = 'storage-2';
 
 export class OldTabsOpenError extends Error {
@@ -25,7 +13,6 @@ export class OldTabsOpenError extends Error {
 
 const legacyWrites: number[] = [];
 
-/** Starts listening for writes from previous-release tabs, and tells the service worker this tab's build. */
 export function watchOldTabs(): void {
   if (typeof BroadcastChannel !== 'undefined') {
     // broadcast-channel's native method wraps each message as { type, data }.
@@ -42,9 +29,8 @@ export function watchOldTabs(): void {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
     navigator.serviceWorker.ready.then(sayHello).catch(() => undefined);
     navigator.serviceWorker.addEventListener('controllerchange', sayHello);
-    // A restarted service worker has forgotten who said hello, and asks again before it counts.
     navigator.serviceWorker.addEventListener('message', (event) => {
-      // Answer the worker that asked: a hard-reloaded tab has no controller to post to.
+      // Reply to event.source; hard-reloaded tabs have no navigator.serviceWorker.controller.
       if (event.data?.type === 'WHO_IS_CURRENT') {
         (event.source as ServiceWorker | null)?.postMessage({
           type: 'HELLO',
@@ -76,12 +62,11 @@ function countOldTabs(): Promise<number | null> {
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     worker.postMessage({ type: 'COUNT_OLD_TABS', build: BUILD_ID });
-    // The previous release's service worker does not answer; this release's takes over shortly.
+    // Previous release's service worker ignores COUNT_OLD_TABS; timeout until ours takes over.
     setTimeout(() => resolve(null), 2000);
   });
 }
 
-/** False only when it is known that no tab runs the previous release. */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;
   if (!(await navigator.serviceWorker.getRegistration())) return false;
@@ -89,11 +74,9 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
   return (await countOldTabs()) !== 0;
 }
 
-/** Resolves once no tab runs the previous release, reporting the count while it waits. */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {
-  // Without a registration no previous release can be cached for this origin.
   if (!('serviceWorker' in navigator)) return;
   const registration = await navigator.serviceWorker.getRegistration();
   if (!registration) return;
@@ -104,8 +87,7 @@ export async function waitForNoOldTabs(
     const count = await countOldTabs();
     if (count !== null) onCount(count);
     if (count === 0) return;
-    // No worker controls this page (a hard reload, for example), so old tabs cannot be counted.
-    // Go on: the copy is still cancelled if the pre-upgrade data changes under it.
+    // Give up if uncontrolled (e.g., hard reload); BroadcastChannel and fingerprint still guard the copy.
     if (count === null && ++unanswered >= 8) return;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }

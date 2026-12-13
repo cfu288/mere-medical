@@ -46,7 +46,7 @@ const defaultLocalConfig: LocalConfig = {
  * @returns the saved config merged over the defaults
  * @example const { registration_token } = getLocalConfig();
  */
-// Separate from the previous release's `config`, so a rollback still finds the setting it left.
+// Keep separate from 'config' so a rollback still finds the previous setting.
 const CONFIG_KEY = 'config_v2';
 const LEGACY_CONFIG_KEY = 'config';
 

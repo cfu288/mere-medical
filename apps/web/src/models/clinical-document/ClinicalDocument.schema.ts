@@ -100,9 +100,8 @@ export const clinicalDocumentSchemaLiteral = {
   },
   // RxDB 17 Dexie: top-level indexed fields must be required (DXE1).
   required: ['id', 'user_id', 'connection_record_id'],
-  // RxDB 17 sorts un-sorted queries by the FIRST index. A document missing a
-  // field of that index is absent from it, so find()/exportJSON() would skip
-  // it. Keep an index over always-present fields first.
+  // Keep an always-present index first: RxDB 17 sorts unsorted queries by the
+  // first index, so find()/exportJSON() skips docs missing that field.
   indexes: [
     'user_id',
     'connection_record_id',

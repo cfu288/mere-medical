@@ -4,17 +4,11 @@ import { downloadLegacy, retryUpdate, startFresh } from './storage/recovery';
 
 type UpdateRecoveryProps = {
   mode: Mode;
-  /** the password just entered, for an encrypted user */
   password?: string;
-  /** what failed, without any record content */
+  /** Diagnostic text for clipboard; must not include record content. */
   details: string;
 };
 
-/**
- * Shown when the one-time move of records to the new storage keeps failing
- * on this device. The records from before the update are untouched, so every
- * action here is safe to try.
- */
 export function UpdateRecovery({
   mode,
   password,

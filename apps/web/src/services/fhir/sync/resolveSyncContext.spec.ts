@@ -1,6 +1,5 @@
 import { contextAfterRefresh, resolveSyncContext } from './resolveSyncContext';
 
-/** A snapshot of `doc`, like an RxDB 17 document; getLatest() re-reads it. */
 function connectionOf(doc: Record<string, unknown>): any {
   const snapshot = { ...doc };
   return {

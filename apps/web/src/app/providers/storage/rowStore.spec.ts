@@ -14,7 +14,6 @@ async function create(password = 'correct horse') {
   return (await RowStore.open(NAME, password, { create: true })) as RowStore;
 }
 
-/** Changes rows behind the store's back, as disk damage or tampering would. */
 async function editRows(
   storeName: 'rows' | 'internal',
   edit: (

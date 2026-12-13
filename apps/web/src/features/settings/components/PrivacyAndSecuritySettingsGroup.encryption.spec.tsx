@@ -52,7 +52,6 @@ describe('encryption toggle', () => {
     return {
       name,
       collections: {},
-      // The change counts writes made while it compares the copy.
       $: { subscribe: () => ({ unsubscribe: () => undefined }) },
       remove: jest.fn(async () => {
         events.push(`remove-${name}`);
@@ -172,7 +171,6 @@ describe('encryption toggle', () => {
         expect(source.remove).not.toHaveBeenCalled();
         view.unmount();
       }
-      // Every stage after the target exists discards the partial copy.
       expect(target.remove).toHaveBeenCalledTimes(3);
     },
   );

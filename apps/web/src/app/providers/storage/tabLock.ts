@@ -1,12 +1,5 @@
-/**
- * The app's one cross-tab lock.
- *
- * Every tab holds it shared for as long as it runs. An operation that
- * replaces or deletes a whole database needs every other tab to stand
- * still: it asks the others to reload and takes the lock exclusively. Web
- * Locks are granted in request order, so the reloaded tabs queue behind the
- * operation and start again once it is done, on whatever it left.
- */
+// Tabs hold a shared lock while running; exclusive ops ask other tabs to reload
+// and rely on Web Locks FIFO ordering so reloaded tabs wait until the op finishes.
 const LOCK = 'mere-db';
 const CHANNEL = 'mere-app';
 // A BroadcastChannel also delivers to other channel objects in the same tab.
@@ -21,7 +14,6 @@ export class OtherTabsOpenError extends Error {
   }
 }
 
-/** Resolves once this tab holds the lock shared; an operation in another tab finishes first. */
 export function holdShared(): Promise<void> {
   if (releaseShared) return Promise.resolve();
   return new Promise((granted) => {
@@ -32,7 +24,6 @@ export function holdShared(): Promise<void> {
   });
 }
 
-/** Reloads this tab when another tab starts a stand-still operation. */
 export function listenForReload(): void {
   if (typeof BroadcastChannel === 'undefined') return;
   new BroadcastChannel(CHANNEL).onmessage = (event) => {
@@ -40,10 +31,6 @@ export function listenForReload(): void {
   };
 }
 
-/**
- * Runs `fn` while no other Mere tab runs. Fails without running it when a
- * tab does not let go in time (for example one the browser has frozen).
- */
 export async function withExclusive<T>(
   fn: () => Promise<T>,
   timeoutMs = 15000,
@@ -56,7 +43,7 @@ export async function withExclusive<T>(
     { mode: 'exclusive', signal: AbortSignal.timeout(timeoutMs) },
     fn,
   );
-  // Queue first, then give up this tab's own shared hold.
+  // Request exclusive lock before releasing shared so no other tab slips in.
   releaseShared?.();
   releaseShared = undefined;
   try {

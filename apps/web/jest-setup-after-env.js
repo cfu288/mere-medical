@@ -6,7 +6,7 @@ global.window.crypto.randomUUID = jest.fn(() => {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 15)}`;
 });
 
-// RxDB hashes schemas with WebCrypto; jsdom has neither TextEncoder nor crypto.subtle.
+// RxDB hashes schemas with WebCrypto, which jsdom omits.
 const {
   TextEncoder: NodeTextEncoder,
   TextDecoder: NodeTextDecoder,
@@ -21,7 +21,6 @@ for (const c of [global.window.crypto, global.crypto].filter(Boolean)) {
     c.getRandomValues = webcrypto.getRandomValues.bind(webcrypto);
 }
 
-// jsdom does not expose Node's structuredClone.
 if (!global.structuredClone) {
   const v8 = require('v8');
   global.structuredClone = (value) => v8.deserialize(v8.serialize(value));

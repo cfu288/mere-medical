@@ -1,12 +1,9 @@
 import { deleteIdb, idbExists, openExisting, request } from '../idb';
 
-/** Where the previous storage format (RxDB 13) kept its data. Nothing here ever writes to it, except the deletes. */
 export const LEGACY_DATABASE_NAME = 'mere_db';
-/** RxDB 13 Dexie kept one IndexedDB database per collection and schema version. */
 export const legacyDexieIdb = (collection: string, version: number) =>
   `rxdb-dexie-${LEGACY_DATABASE_NAME}--${version}--${collection}`;
 export const LEGACY_DEXIE_INTERNAL_IDB = legacyDexieIdb('_rxdb_internal', 0);
-/** sylviejs kept the encrypted LokiJS file as one row of this database. */
 const LOKI_CATALOG_IDB = 'IDBCatalog';
 const LOKI_STORE = 'IDBAKV';
 const LOKI_APPKEY = `sylvie,${LEGACY_DATABASE_NAME}.db`;
@@ -38,7 +35,6 @@ async function lokiRow<T>(
   }
 }
 
-/** The encrypted LokiJS file as stored: base64 with sylviejs's alphabet. */
 export async function legacyLokiFile(): Promise<string | undefined> {
   return (await lokiRow<{ val: string }>((i) => i.get(LOKI_APPKEY)))?.val;
 }
@@ -47,10 +43,8 @@ export async function legacyLokiFileExists(): Promise<boolean> {
   return (await lokiRow((i) => i.getKey(LOKI_APPKEY))) !== undefined;
 }
 
-/**
- * Changes whenever RxDB 13 saves the file: every save draws a new salt and IV.
- * The characters are copied out, because a slice would keep the whole file string alive.
- */
+// Every RxDB 13 save draws a new salt/IV at the prefix; copy chars out so
+// V8's sliced string does not retain the whole file in memory.
 export const lokiSignatureOf = (file: string) =>
   `${file.length}:${Array.from(file.slice(0, 64)).join('')}`;
 
@@ -79,7 +73,6 @@ export async function legacyPlainDatabases(): Promise<string[]> {
     for (let v = 0; v <= MAX_LEGACY_VERSION; v++)
       candidates.push(legacyDexieIdb(collection, v));
   }
-  // One listing where the browser has it (Firefox 126+); else probe the known names.
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
     const names = new Set(listed.map((d) => d.name));

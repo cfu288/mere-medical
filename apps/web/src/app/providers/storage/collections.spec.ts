@@ -10,7 +10,7 @@ import type { CollectionSpec } from './legacy/reader';
 addRxPlugin(RxDBMigrationSchemaPlugin);
 
 describe('collection schemas', () => {
-  // Development builds validate every write, so a field the schema does not declare fails there only.
+  // Dev builds run AJV validation on writes; prod and standard tests do not.
   it('accept every record of the demo data', async () => {
     const db = await createRxDatabase({
       name: `schemas${Math.random().toString(36).slice(2)}`,

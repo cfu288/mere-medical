@@ -13,7 +13,6 @@ import {
 
 type Doc = Record<string, unknown>;
 
-// Version 1 adds a field, version 2 rewrites the primary key and drops documents marked "gone".
 const specs: Record<string, CollectionSpec> = {
   notes: {
     schema: { version: 2, primaryKey: 'id' },

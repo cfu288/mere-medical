@@ -2,8 +2,6 @@
 import { request } from '../app/providers/storage/idb';
 import { legacyDexieIdb } from '../app/providers/storage/legacy/names';
 
-/** Builds, in the fake IndexedDB, data shaped as the previous release (RxDB 13) stored it. */
-
 async function putAll(
   name: string,
   store: string,
@@ -15,7 +13,6 @@ async function putAll(
   open.onupgradeneeded = () => {
     const os = open.result.createObjectStore(store, options);
     if (index) os.createIndex(index, index);
-    // RxDB 13 indexes every document by its last write time.
     if (store === 'docs') os.createIndex('[_meta.lwt+id]', ['_meta.lwt', 'id']);
   };
   const db = await request(open);
@@ -25,7 +22,6 @@ async function putAll(
   db.close();
 }
 
-/** An unencrypted collection at a schema version, and its listing in RxDB 13's internal store. */
 export async function legacyPlainCollection(
   collection: string,
   version: number,
@@ -54,7 +50,6 @@ export async function legacyPlainCollection(
   );
 }
 
-/** The encrypted LokiJS file as sylviejs wrote it: base64(salt 16 | iv 12 | AES-GCM), PBKDF2-SHA256 250k. */
 export async function legacyEncryptedFile(
   password: string,
   collections: Record<string, any[]>,

@@ -93,7 +93,6 @@ describe('opening the app database', () => {
     await plain.close();
     await close(await start());
 
-    // The old encrypted file is untouched, so nothing "changed" and encrypting again is allowed.
     expect(await legacyStatus()).toEqual({
       exists: true,
       changed: false,
@@ -231,7 +230,6 @@ describe('opening the app database', () => {
   });
 
   describe('replacing the records with a backup', () => {
-    /** Builds a replacement holding `docs` beside `current`, as an import does, and selects it. */
     async function replaceWith(
       current: any,
       docs: { id: string; name: string }[],
@@ -268,7 +266,6 @@ describe('opening the app database', () => {
     it('keeps the old records when the replacement did not survive', async () => {
       const db = await start();
       await db.user_documents.insert({ id: 'old', name: 'before the import' });
-      // As after a crash that lost part of the import: one record where two were written.
       await replaceWith(db, [{ id: 'new', name: 'from the backup' }], 2);
 
       await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
@@ -288,14 +285,12 @@ describe('opening the app database', () => {
   });
 
   describe('changing the mode', () => {
-    /** A plain database with one record, and an encrypted copy of it that was selected but not yet checked. */
     async function changeToEncrypted(copied: { id: string; name: string }[]) {
       const plain = await start();
       await plain.user_documents.insert({ id: 'a', name: 'Ada' });
       const target: any = await createOtherModeDatabase('pw');
       await target.user_documents.bulkInsert(copied);
       await commitDatabase(target, { user_documents: 1 });
-      // As after a reload or a crash right here: nothing was deleted yet.
       await close(plain);
       await target.close();
     }
@@ -349,7 +344,6 @@ describe('opening the app database', () => {
       await changeToEncrypted([]);
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
 
-      // A second tab queued behind the first with the same, now stale, request.
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
 
       expect(await names(await start())).toEqual(['Ada']);
@@ -449,7 +443,6 @@ describe('opening the app database', () => {
     it('cannot go back to the old copy once it has started deleting it', async () => {
       await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
       const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
-      // The browser stops right when the first source database is being deleted.
       jest.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
         throw new Error('stopped');
       });
@@ -465,7 +458,6 @@ describe('opening the app database', () => {
     it('removes a copy in the other mode that an interrupted change never selected', async () => {
       const encrypted = await start('pw');
       await encrypted.user_documents.insert({ id: 'a', name: 'Ada' });
-      // Turning encryption off was interrupted while it copied: plaintext is on disk, the mode unchanged.
       const leftover: any = await createOtherModeDatabase(undefined);
       await leftover.user_documents.insert({ id: 'a', name: 'Ada' });
       await leftover.close();

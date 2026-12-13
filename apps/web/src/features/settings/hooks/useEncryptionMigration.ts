@@ -24,7 +24,6 @@ import { withExclusive } from '../../../app/providers/storage/tabLock';
 
 const BATCH_SIZE = 500;
 
-/** The change would delete records that exist only in the copy it removes. */
 class UnsafeChange extends Error {
   constructor(reason: 'damaged' | 'diverged') {
     super(
@@ -44,10 +43,6 @@ async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
   }
 }
 
-/**
- * The copy must hold every record exactly as the source holds it now, not
- * as it was when the copy started: this tab itself can still have written.
- */
 async function assertSameContent(source: AppDatabase, target: AppDatabase) {
   for (const [name, col] of Object.entries(source.collections)) {
     const copyOf = target.collections[
@@ -59,7 +54,7 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
       .exec();
     for (const doc of docs) {
       const copy = copies.get(doc.primary);
-      // Both ways: the copy must not keep a field the source has since dropped.
+      // Check both directions so fields dropped from source are not kept in target.
       const [theirs, ours] = [copy?.toMutableJSON(), doc.toMutableJSON()];
       if (!copy || !holds(theirs, ours) || !holds(ours, theirs)) {
         throw new Error(`${name} changed while encryption was being changed`);
@@ -74,15 +69,6 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
   }
 }
 
-/**
- * Turns encryption on (with a password) or off (without one).
- *
- * The whole change runs while every other Mere tab stands still:
- * 1. copy every document into a new database of the other mode and verify it;
- * 2. close the source, then record the new mode durably (commitDatabase);
- * 3. reload. The next start checks the new copy and deletes the old one, or
- *    goes back to the old one (see AppState).
- */
 type MigrationState =
   | { status: 'idle' }
   | { status: 'processing' }
@@ -105,26 +91,23 @@ export function useEncryptionMigration(onSuccess: () => void) {
       let target: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
       let committed = false;
-      // Once the source is closed this page cannot go on without a reload.
       let sourceClosed = false;
 
       try {
-        // The old copy is deleted after the change, so nothing it alone holds may be lost with it.
         if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
         await withExclusive(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           if (encrypted && (await legacyStatus()).changed) {
             throw new UnsafeChange('diverged');
           }
-          // Another tab may have written just before it reloaded; read that from disk first.
+          // Pull writes another tab committed right before releasing the shared lock.
           await syncDatabase(db);
-          // Catching up can meet a row that cannot be read.
+          // syncDatabase may have encountered newly unreadable rows.
           if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
           target = await createOtherModeDatabase(password);
           await copyInto(target, allDocuments(db));
           await flushDatabase(target);
-          // The tab lock does not stop this tab's own writes: count changes, compare, then close the
-          // source, which waits for writes in flight and refuses new ones.
+          // withExclusive only blocks other tabs; closeDatabase drains in-flight local writes and blocks new ones.
           let lateWrites = 0;
           const changes = db.$.subscribe(() => lateWrites++);
           await assertSameContent(db, target);
@@ -148,7 +131,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
       } catch (e) {
         console.error(e);
         if (committed) {
-          // The new mode is selected and complete; the next start removes the old copy.
           setState({
             status: 'failed',
             error: encrypted
@@ -158,7 +140,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
           });
           return;
         }
-        // The source and mode are still intact. Discard the partial copy so a retry starts clean.
         let cleanupFailed = false;
         if (target) {
           try {
@@ -183,7 +164,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
                     : 'Please try again.'),
           needsReload: mustReload,
         });
-        // Don't allow another try until the page reloads if a copy is left over or the source is closed.
         running.current = mustReload;
       }
     },

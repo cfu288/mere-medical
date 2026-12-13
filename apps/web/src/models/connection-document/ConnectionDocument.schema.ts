@@ -101,7 +101,6 @@ export const connectionSchemaLiteral = {
         'Environment identifier (e.g., preview, production, sandbox) for vendors with multiple environments',
     },
   },
-  // RxDB 17 Dexie: top-level indexed fields must be required (DXE1).
   required: ['id', 'user_id', 'last_refreshed'],
   indexes: ['user_id', 'last_refreshed'],
 } as const;

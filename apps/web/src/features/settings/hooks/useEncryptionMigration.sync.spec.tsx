@@ -119,7 +119,6 @@ describe('encryption migration with background sync', () => {
     jest.mocked(useRxDb).mockReturnValue(source as never);
     jest.mocked(useUpdateLocalConfig).mockReturnValue(jest.fn());
     jest.mocked(createOtherModeDatabase).mockResolvedValue(target as never);
-    // The copy goes through the fakes' export and import, so a test can fail either side.
     jest.mocked(copyInto).mockImplementation(async (into) => {
       await (into as unknown as typeof target).importJSON(
         await source.exportJSON(),

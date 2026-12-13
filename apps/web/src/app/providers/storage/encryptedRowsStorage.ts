@@ -10,24 +10,6 @@ import {
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { RowStore, type RowDoc } from './rowStore';
 
-/**
- * RxDB storage for encrypted users: queries run on RxDB's memory storage,
- * and every write is on disk as encrypted rows before it is acknowledged.
- *
- * Tabs are peers. Each tab holds its own decrypted copy, and the rows on
- * disk are the only shared truth:
- * - Every write, in every tab, runs under one Web Lock.
- * - Under the lock a tab first reads the rows other tabs wrote since it last
- *   looked (by sequence number) and applies them to its memory, so a write
- *   is judged against the latest data and conflicts come back as 409s.
- * - It then stores the winning documents, and only after the transaction
- *   commits applies the write to memory, which emits the change events.
- * - It posts a hint. Other tabs catch up on the hint, when they become
- *   visible, and on a slow poll, so a lost hint only delays an update.
- *
- * A failure after the disk may have changed stops every later write in this
- * tab; reads keep working and a reload recovers.
- */
 const memory = getRxStorageMemory();
 const POLL_MS = 5000;
 
@@ -38,7 +20,6 @@ export const namespaceOf = (p: {
 
 export type EncryptedRowsStorage = RxStorage<any, any> & {
   stop: () => void;
-  /** Resolves once this tab's copy holds everything other tabs have written. */
   sync: () => Promise<void>;
 };
 
@@ -50,14 +31,13 @@ type Inner = RxStorageInstance<any, any, any> & {
 export function getRxStorageEncryptedRows(
   store: RowStore,
 ): EncryptedRowsStorage {
-  // Memory state is keyed by database name; a token keeps a closed store's state out of the next one.
+  // RxDB memory storage keys global state by databaseName; isolate each session.
   const session = Math.random().toString(36).slice(2, 10);
   const open = new Map<string, Inner[]>();
   const hydrated = new Map<string, Promise<void>>();
   const writeLock = `mere-rows-write:${store.name}`;
   const channel = new BroadcastChannel(`mere-rows:${store.name}`);
 
-  /** Applies rows other tabs wrote, as writes that carry this tab's current document as `previous`. */
   async function catchUp() {
     const byNs = new Map<string, RowDoc[]>();
     for (const row of await store.readSince()) {
@@ -149,7 +129,7 @@ export function getRxStorageEncryptedRows(
             throw new Error('the encrypted storage does not store attachments');
           }
           inner.ensurePersistence?.();
-          // The memory storage's own categorization, so only winning writes reach the disk.
+          // Pre-categorize so only winning writes go to disk before mutating memory.
           const categorized = categorizeBulkWriteRows(
             inner as any,
             primaryPath as any,
@@ -181,9 +161,7 @@ export function getRxStorageEncryptedRows(
       count: (q) => inner.count(q),
       getAttachmentData: (a, b, c) => inner.getAttachmentData(a, b, c),
       changeStream: () => inner.changeStream(),
-      // Deleted documents are kept as rows. Purging one would remove the only trace of its deletion: a tab
-      // that still holds the document and catches up later would never learn of it, and a later sync needs
-      // the tombstone too.
+      // Keep tombstones as rows; purging them would hide deletions from lagging tabs.
       cleanup: async () => true,
       remove: () =>
         locked(() =>
@@ -205,7 +183,7 @@ export function getRxStorageEncryptedRows(
       close: async () => {
         forget(ns, inner);
         if (open.has(ns)) return inner.close();
-        // The last instance gives its documents back, so a reopen in this session still has them.
+        // Return docs to store when last instance closes so a same-session reopen finds them.
         hydrated.delete(ns);
         inner.ensurePersistence?.();
         const documents: Map<string, unknown> = inner.internals.documents;
@@ -234,8 +212,7 @@ export function getRxStorageEncryptedRows(
         databaseName: `${params.databaseName}~${session}`,
         multiInstance: false,
       })) as Inner;
-      // Once per namespace, even for instances created in the same tick; under the write lock, so no other
-      // tab's write lands between handing over the documents and registering for catch-up.
+      // Hydrate once per namespace under the write lock so no cross-tab write slips between take() and open.set().
       let hydration = hydrated.get(ns);
       if (!hydration) {
         hydration = locked(async () => {

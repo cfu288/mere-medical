@@ -60,17 +60,7 @@ addRxPlugin(RxDBJsonDumpPlugin);
 addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
-/**
- * New names: the previous storage format lives under `mere_db`, and nothing
- * of this format may ever open it (Dexie 4 rewrites RxDB 13 stores in place,
- * which locks the previous release out of its own data).
- *
- * Each mode has two names, slot 0 and slot 1. One copy (a mode and a slot) is
- * the active one, named by the app state record. A backup import builds the
- * replacement in the other slot of the same mode, an encryption change in
- * slot 0 of the other mode; either becomes active only by a durable write
- * of the record, so there is always one complete, selected copy.
- */
+// Never open legacy 'mere_db' with Dexie 4; it rewrites RxDB 13 stores in place, breaking rollback.
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 const MAX_ATTEMPTS = 2;
@@ -98,7 +88,6 @@ const activeCopy = (state: AppState): Copy => ({
   slot: state.slot ?? 0,
 });
 
-/** The copy of pre-upgrade data failed or was interrupted too often; the user chooses what happens next. */
 export class UpdateFailedError extends Error {
   constructor(public readonly reason?: unknown) {
     super(
@@ -108,7 +97,6 @@ export class UpdateFailedError extends Error {
   }
 }
 
-/** The durable record selects another mode than the caller asked for. Reload and start from the record. */
 export class ModeChangedError extends Error {
   constructor() {
     super('the encryption setting changed in another tab');
@@ -116,10 +104,6 @@ export class ModeChangedError extends Error {
   }
 }
 
-/**
- * A crash lost the copy an encryption change or a backup import had
- * selected; the previous copy is selected again. Reload.
- */
 export class ModeChangeLostError extends Error {
   constructor() {
     super('the last change did not survive a crash; it was undone');
@@ -128,13 +112,10 @@ export class ModeChangeLostError extends Error {
 }
 
 export type OpenHooks = {
-  /** tabs still on the previous release; 0 once they are gone */
   onOldTabs?: (count: number) => void;
-  /** documents copied so far from the pre-upgrade data */
   onCopied?: (count: number) => void;
 };
 
-// The encrypted databases this tab has open, by database name.
 const rowStores = new Map<
   string,
   { store: RowStore; storage: EncryptedRowsStorage }
@@ -176,7 +157,7 @@ export const openDemoDatabase = () =>
 async function overRowStore(store: RowStore) {
   const storage = getRxStorageEncryptedRows(store);
   try {
-    // Tabs share data through the rows on disk, not through RxDB.
+    // multiInstance is false: encrypted tabs sync through RowStore, not RxDB.
     const db = await create(store.name, storage, false);
     rowStores.set(store.name, { store, storage });
     return db;
@@ -187,7 +168,6 @@ async function overRowStore(store: RowStore) {
   }
 }
 
-/** @returns undefined when the copy is encrypted, does not exist and `createNew` is false */
 async function openCopy(
   copy: Copy,
   password: string | undefined,
@@ -202,24 +182,20 @@ async function openCopy(
   return store && overRowStore(store);
 }
 
-/** Opens a copy, creating it when it does not exist. */
 async function openOrCreateCopy(copy: Copy, password: string | undefined) {
   const db = await openCopy(copy, password, true);
   if (!db) throw new Error(`could not create ${nameOf(copy)}`);
   return db;
 }
 
-/** Records of an encrypted database that could not be read. */
 export const damagedRecords = (db: AppDatabase) =>
   rowStores.get(db.name)?.store.stats.damagedRecords ?? 0;
 
-/** Makes every acknowledged write durable; call before deleting the source of a copy. */
 export async function flushDatabase(db: AppDatabase) {
   const rows = rowStores.get(db.name);
   if (rows) return rows.store.flush();
-  // RxDB's Dexie storage writes with the browser's default durability, which may be relaxed, and has no
-  // option for it. A strict commit puts every earlier write of the same IndexedDB database on disk, so
-  // make one in each, in the attachments table (Mere stores no attachments).
+  // RxDB Dexie uses default (possibly relaxed) durability with no override.
+  // A strict no-op commit in each DB's unused attachments store flushes prior writes.
   const prefix = plainIdbPrefix(db.name);
   const names = [
     `${prefix}0--_rxdb_internal`,
@@ -244,7 +220,6 @@ export async function flushDatabase(db: AppDatabase) {
   }
 }
 
-/** Closes a database and deletes everything it stored. */
 export async function destroyDatabase(db: AppDatabase) {
   const rows = rowStores.get(db.name);
   await db.remove();
@@ -255,7 +230,6 @@ export async function destroyDatabase(db: AppDatabase) {
   }
 }
 
-/** Closes a database and, for an encrypted one, its row store. Deletes nothing. */
 export async function closeDatabase(db: AppDatabase) {
   await db.close().catch(() => undefined);
   const rows = rowStores.get(db.name);
@@ -266,11 +240,9 @@ export async function closeDatabase(db: AppDatabase) {
   }
 }
 
-/** Deletes one stored copy; nothing may have it open. */
 async function deleteCopy(copy: Copy) {
   const name = nameOf(copy);
   if (copy.mode === 'encrypted') return deleteRowStore(name);
-  // RxDB's Dexie storage keeps one IndexedDB database per collection, all under this prefix.
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
     for (const { name: idb } of listed) {
@@ -282,7 +254,6 @@ async function deleteCopy(copy: Copy) {
   await db.remove();
 }
 
-/** Deletes every stored copy of a mode; nothing may have one open. */
 export async function deleteCopiesOf(mode: Mode) {
   for (const copy of ALL_COPIES) if (copy.mode === mode) await deleteCopy(copy);
 }
@@ -327,7 +298,6 @@ export const legacyExists = (mode: Mode) =>
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
-/** Cheap to compute, and different after any write the previous release makes to its data. */
 export async function legacyFingerprint(mode: Mode): Promise<string> {
   if (mode === 'encrypted') return (await legacyLokiSignature()) ?? 'none';
   const parts: string[] = [];
@@ -346,8 +316,7 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
         }
         const tx = idb.transaction(stores);
         const counts = stores.map((store) => tx.objectStore(store).count());
-        // RxDB 13 indexes every document by its last write time; the newest entry moves on any
-        // insert or edit, which the counts alone would not show.
+        // Counts miss in-place edits; RxDB 13's [_meta.lwt+id] index advances on every write.
         const newest = stores.map((store) => {
           const os = tx.objectStore(store);
           return os.indexNames.contains(LAST_WRITE_INDEX)
@@ -376,7 +345,6 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
   return parts.join('|') || 'none';
 }
 
-/** True when the unencrypted pre-upgrade data was copied and nothing has written to it since. */
 async function legacyUnchanged(state: AppState | undefined): Promise<boolean> {
   return (
     state?.legacy?.mode === 'plain' &&
@@ -384,34 +352,12 @@ async function legacyUnchanged(state: AppState | undefined): Promise<boolean> {
   );
 }
 
-/** The mode this device runs in: the durable record, or on a first start the previous release's setting. */
 export async function selectedMode(previousSetting: boolean): Promise<Mode> {
   return (
     (await readAppState())?.mode ?? (previousSetting ? 'encrypted' : 'plain')
   );
 }
 
-/**
- * Opens the database this device runs on. On the first start after the
- * upgrade it copies the pre-upgrade data into it first; that data is never
- * changed. One tab at a time runs this, so a second tab finds the work done.
- *
- * What a start does, by the state it finds (see AppState):
- * - the record names another mode than asked for: throw ModeChangedError.
- * - an encryption change or backup import is waiting to be finished: check
- *   the selected copy, then delete the copies it replaced; if the check
- *   fails, select the previous copy again and throw ModeChangeLostError.
- * - ready: delete any other copy (no record selected it), and open.
- * - copying: delete the partial copy and copy again, unless that already
- *   failed MAX_ATTEMPTS times; then throw UpdateFailedError.
- * - no record, the database holds documents: keep them. Never delete without
- *   proof of a partial copy.
- * - no record, pre-upgrade data exists: copy it.
- * - no record, nothing exists: a new install.
- *
- * @throws WrongPasswordError, LegacyPasswordError, DamagedDatabaseError,
- * UpdateFailedError, OldTabsOpenError, ModeChangedError, ModeChangeLostError
- */
 export function openAppDatabase(
   password: string | undefined,
   hooks: OpenHooks = {},
@@ -427,15 +373,12 @@ async function start(
 ): Promise<AppDatabase> {
   const mode: Mode = password === undefined ? 'plain' : 'encrypted';
   let state = await readAppState();
-  // Another tab changed the mode while this one waited; the caller's screen is for the old one.
   if (state && state.mode !== mode) throw new ModeChangedError();
   const active: Copy = state ? activeCopy(state) : { mode, slot: 0 };
 
   if (state?.cleanup.length) {
     let verified: AppDatabase | undefined;
     if (state.verify) {
-      // A change selected this copy; prove it survived before what it replaced is deleted.
-      // A copy that cannot be opened at all (damaged) fails the check like one that lost documents.
       const db = await openCopy(active, password, false).catch((e) => {
         if (e instanceof WrongPasswordError) throw e;
         console.error(e);
@@ -455,17 +398,15 @@ async function start(
         throw new ModeChangeLostError();
       }
       verified = db;
-      // From here on the previous copy is being deleted, so there must be no way back to it.
+      // Clear verify/previous durably before deleting cleanup so a mid-delete crash cannot roll back to a half-deleted copy.
       state = { ...state, verify: undefined, previous: undefined };
       await writeAppState(state);
     }
-    // Listed by the write that made them obsolete, so that write is already durable.
     const postponed: Cleanup[] = [];
     try {
       for (const what of state.cleanup) {
         if (what === 'legacy-plain') {
-          // A previous-release tab could still write to it: try again at a later start.
-          // Checked second, so nothing can change it between this check and the delete.
+          // Check oldTabsMayBeOpen before legacyUnchanged so no old tab can write between fingerprint check and delete.
           if (await oldTabsMayBeOpen()) {
             postponed.push(what);
             continue;
@@ -477,7 +418,6 @@ async function start(
         if (copy && !sameCopy(copy, active)) await deleteCopy(copy);
       }
     } catch (e) {
-      // The list stays, so the next start finishes it.
       if (verified) await closeDatabase(verified);
       throw e;
     }
@@ -485,8 +425,7 @@ async function start(
     await writeAppState(state);
     if (verified) return verified;
   } else if (state?.phase === 'ready') {
-    // A change that was interrupted before it was recorded leaves a copy no record selected; for an
-    // encrypted user that copy can be plaintext.
+    // Delete any unreferenced copy left by an interrupted mode change (may be plaintext).
     for (const copy of ALL_COPIES) {
       if (!sameCopy(copy, active) && (await copyExists(copy))) {
         await deleteCopy(copy);
@@ -527,11 +466,11 @@ async function copyLegacy(
     password === undefined
       ? { encrypted: false }
       : { encrypted: true, password };
-  // A wrong password fails here, before anything is written.
+  // Decrypt before mutating state or deleting into, so a wrong password changes nothing.
   const legacy = await streamLegacy(source, databaseCollections as any);
   console.debug('storage: copying the records from before the update');
   const startedAt = Date.now();
-  // For an encrypted user: of the very file that was decrypted, not of a later save.
+  // Use legacy.signature from the decrypted file so a save before startedAt is still detected.
   const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
   const copying: AppState = {
     mode,
@@ -546,7 +485,6 @@ async function copyLegacy(
   try {
     const copied = await copyInto(db, legacy.batches, hooks.onCopied);
     await flushDatabase(db);
-    // A previous-release tab that could not be seen as open may still have written or saved.
     if (
       legacyWritesSince(startedAt) ||
       (await legacyFingerprint(mode)) !== fingerprint
@@ -564,10 +502,9 @@ async function copyLegacy(
     console.debug(`storage: copied and verified ${copied} records`);
     return db;
   } catch (e) {
-    // The state stays "copying", so the next start begins again from the untouched pre-upgrade data.
     await closeDatabase(db);
     if (e instanceof OldTabsOpenError) {
-      // Not a failure of this device: do not count it towards the recovery screen.
+      // Revert attempts increment; open old tabs are not a device failure.
       await writeAppState(copying);
       throw e;
     }
@@ -576,11 +513,6 @@ async function copyLegacy(
   }
 }
 
-/**
- * Creates the empty database of the other mode for an encryption change,
- * removing what an earlier, interrupted change may have left there. Call it
- * under the exclusive tab lock.
- */
 export async function createOtherModeDatabase(
   password: string | undefined,
 ): Promise<AppDatabase> {
@@ -592,12 +524,6 @@ export async function createOtherModeDatabase(
   return openOrCreateCopy(copy, password);
 }
 
-/**
- * Creates an empty database in the other slot of `current`'s mode, to build
- * a replacement for it (a backup import). An encrypted one is opened by the
- * same password: it gets the same header and keys. Call it under the
- * exclusive tab lock.
- */
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
@@ -611,18 +537,11 @@ export async function createReplacementDatabase(
   return overRowStore(await RowStore.createLike(rows.store, nameOf(copy)));
 }
 
-/** Resolves once this tab's view of the database holds everything other tabs have written. */
 export async function syncDatabase(db: AppDatabase) {
-  // The unencrypted storage reads from IndexedDB on every query.
+  // Plain Dexie reads directly from IndexedDB; only encrypted rowStores can lag.
   await rowStores.get(db.name)?.storage.sync();
 }
 
-/**
- * Makes `target` the selected database and lists the copy it replaces for
- * deletion, in one durable write. Until it resolves, a crash leaves the
- * previous copy selected and intact. The replaced copy is deleted at the
- * next start, once `target` is seen to hold `counts`.
- */
 export async function commitDatabase(
   target: AppDatabase,
   counts: Record<string, number>,
@@ -634,8 +553,7 @@ export async function commitDatabase(
     ? activeCopy(state)
     : { mode: copy.mode === 'plain' ? 'encrypted' : 'plain', slot: 0 };
   const cleanup: Cleanup[] = [copyId(previous)];
-  // Pre-upgrade plaintext is listed only when encryption is turned on and it is exactly what was copied
-  // from; otherwise it may hold records that exist nowhere else.
+  // Only delete legacy plaintext when encrypting an unmodified copy of it.
   if (
     copy.mode === 'encrypted' &&
     previous.mode === 'plain' &&

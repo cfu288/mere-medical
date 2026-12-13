@@ -7,23 +7,6 @@ import {
   lokiSignatureOf,
 } from './names';
 
-/**
- * Reads the data the previous storage format (RxDB 13) left on this device,
- * without RxDB 13, and migrates each document to the current schema with
- * Mere's own migration strategies. It never writes to that data.
- *
- * - Unencrypted users: one Dexie database per collection and schema version,
- *   read in pages from its `docs` store.
- * - Encrypted users: one AES-GCM file (sylviejs: salt 16, IV 12, PBKDF2-SHA256
- *   250k), which is a LokiJS database serialized as JSON. It has to be parsed
- *   whole.
- *
- * Only the collection versions RxDB 13 itself lists are read: a store it no
- * longer lists would bring back documents it had removed. More than one
- * listed version of a collection means RxDB 13 was interrupted while it
- * migrated; then the higher stored version wins for a key, and within one
- * version the first document in primary-key order, as RxDB 13 does.
- */
 export type CollectionSpec = {
   schema: { version: number; primaryKey: any };
   migrationStrategies: Record<number, (doc: any) => any>;
@@ -34,9 +17,7 @@ export type LegacySource =
 export type LegacyBatch = { collection: string; docs: any[] };
 export type LegacyStream = {
   batches: AsyncGenerator<LegacyBatch>;
-  /** documents emitted so far, per collection */
   written: Record<string, number>;
-  /** identifies the encrypted file this stream was decrypted from */
   signature?: string;
 };
 
@@ -50,7 +31,6 @@ export class LegacyPasswordError extends Error {
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
 const SYLVIE_PBKDF2_ITERATIONS = 250_000;
 
-/** The primary key as RxDB builds it; composite keys are rebuilt from their fields. */
 export function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
   const pk = schema.primaryKey;
   if (typeof pk === 'string') return doc[pk];
@@ -58,7 +38,6 @@ export function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
   return pk.fields.map(get).join(pk.separator);
 }
 
-/** Runs the strategies `from + 1 … current`; null means a strategy dropped the document. */
 export async function migrateDocument(
   spec: CollectionSpec,
   from: number,
@@ -125,9 +104,8 @@ async function decryptLokiFile(
 ): Promise<{ loki: any; signature: string } | undefined> {
   const file = await legacyLokiFile();
   if (file === undefined) return undefined;
-  // WebKit rejects empty PBKDF2 key material outright.
   if (!password) throw new LegacyPasswordError();
-  // sylviejs base64 uses "_" and "-" for "+" and "/".
+  // sylviejs swaps URL-safe base64 chars: "_" is "+" and "-" is "/".
   const binary = atob(file.replace(/_/g, '+').replace(/-/g, '/'));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -166,7 +144,7 @@ async function decryptLokiFile(
   };
 }
 
-/** The collection versions RxDB 13 lists in its internal store, or undefined when that store is unreadable. */
+// Only read versions listed in _rxdb_internal; unlisted stores can hold removed docs.
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {
@@ -188,12 +166,6 @@ async function listedVersions(loki: any | undefined) {
   return listed.size ? listed : undefined;
 }
 
-/**
- * Opens the pre-upgrade data and returns its documents, migrated, in batches.
- * Opening decrypts the file of an encrypted user, so a wrong password fails
- * here, before the caller has changed anything.
- * @throws LegacyPasswordError
- */
 export async function streamLegacy(
   source: LegacySource,
   specs: Record<string, CollectionSpec>,
@@ -228,14 +200,13 @@ export async function streamLegacy(
       .find((c: any) => c.name === `${name}-${version}`)
       .data.filter((d: any) => !d._deleted)
       .map(({ $loki, meta, ...d }: any) => d)
-      // RxDB 13 migrates in primary-key order; "first wins" must see the same order.
+      // Match RxDB 13's primary-key migration order so first-wins deduplication agrees.
       .sort((a: any, b: any) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (let i = 0; i < docs.length; i += batchSize)
       yield docs.slice(i, i + batchSize);
   }
 
   async function* batches(): AsyncGenerator<LegacyBatch> {
-    // Only keys stay in memory across batches.
     const seen = new Map<string, Set<string>>();
     for (const { name, spec, version } of plan) {
       const keys = seen.get(name) ?? seen.set(name, new Set()).get(name)!;

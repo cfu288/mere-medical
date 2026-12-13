@@ -18,7 +18,6 @@ export const summaryPageSchemaLiteral = {
       type: 'array',
       items: {
         type: 'string',
-        // Holds clinical document ids, which are routinely ~250 chars.
         maxLength: 2048,
         ref: 'clinical_documents',
       },
