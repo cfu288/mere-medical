@@ -74,6 +74,8 @@ describe('encryption toggle', () => {
       exists: true,
       changed: false,
       expires: false,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     jest.mocked(syncDatabase).mockImplementation(async () => {
@@ -191,12 +193,31 @@ describe('encryption toggle', () => {
       exists: true,
       changed: true,
       expires: false,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
       /Records from before the update/,
+    );
+    expect(createOtherModeDatabase).not.toHaveBeenCalled();
+  });
+
+  it('refuses to encrypt while an older copy that was never moved is still readable', async () => {
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: false,
+      neverCopied: true,
+      unprotected: false,
+      canRestore: true,
+    });
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /a password would not protect it/,
     );
     expect(createOtherModeDatabase).not.toHaveBeenCalled();
   });

@@ -14,6 +14,8 @@ export function LegacyDataSetting() {
     exists: false,
     changed: false,
     expires: false,
+    neverCopied: false,
+    unprotected: false,
     canRestore: false,
   });
   const [confirming, setConfirming] = useState<
@@ -53,6 +55,15 @@ export function LegacyDataSetting() {
             : 'You can delete it to free up space.'}{' '}
           Only an older version of Mere needs it.
         </p>
+        {status.unprotected && (
+          <p
+            role="status"
+            className="pt-2 text-sm text-red-500 dark:text-red-400"
+          >
+            Your password does not protect this older copy. Anyone who can read
+            the files on this device can read it until it is deleted.
+          </p>
+        )}
         {status.changed && (
           <p
             role="status"

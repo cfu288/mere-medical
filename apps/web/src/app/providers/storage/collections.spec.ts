@@ -30,4 +30,24 @@ describe('collection schemas', () => {
     }
     await db.close();
   });
+
+  it('accept a new connection that has not synced yet', async () => {
+    const db = await createRxDatabase({
+      name: `schemas${Math.random().toString(36).slice(2)}`,
+      storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }),
+    });
+    await db.addCollections(databaseCollections as never);
+
+    await db.collections['connection_documents'].insert({
+      id: '7d9f3b1e-0c5a-4f0e-9b5e-0a1b2c3d4e5f',
+      user_id: 'u1',
+      source: 'nextgen',
+      location: 'https://fhir.example.com/r4',
+      name: 'NextGen Enterprise',
+      access_token: 'token',
+      expires_at: 1,
+    });
+
+    await db.close();
+  });
 });

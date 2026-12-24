@@ -25,13 +25,18 @@ import { withExclusive } from '../../../app/providers/storage/tabLock';
 
 const BATCH_SIZE = 500;
 
+const UNSAFE = {
+  damaged:
+    'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.',
+  diverged:
+    'The previous version of Mere changed the copy of your records from before the update. Decide what to do with it under "Records from before the update" first. Your records were not changed.',
+  leftover:
+    'An older copy of your records is still on this device, and a password would not protect it. Delete it under "Records from before the update" first. Your records were not changed.',
+};
+
 class UnsafeChange extends Error {
-  constructor(reason: 'damaged' | 'diverged') {
-    super(
-      reason === 'damaged'
-        ? 'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.'
-        : 'The previous version of Mere changed the copy of your records from before the update. Decide what to do with it under "Records from before the update" first. Your records were not changed.',
-    );
+  constructor(reason: keyof typeof UNSAFE) {
+    super(UNSAFE[reason]);
   }
 }
 
@@ -99,8 +104,10 @@ export function useEncryptionMigration(onSuccess: () => void) {
         await withExclusive(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertSelected(db);
-          if (encrypted && (await legacyStatus()).changed) {
-            throw new UnsafeChange('diverged');
+          if (encrypted) {
+            const legacy = await legacyStatus();
+            if (legacy.changed) throw new UnsafeChange('diverged');
+            if (legacy.neverCopied) throw new UnsafeChange('leftover');
           }
           // Pull writes another tab committed right before releasing the shared lock.
           await syncDatabase(db);

@@ -97,6 +97,8 @@ describe('opening the app database', () => {
       exists: true,
       changed: false,
       expires: true,
+      neverCopied: false,
+      unprotected: false,
       canRestore: false,
     });
   });
@@ -534,6 +536,10 @@ describe('opening the app database', () => {
           cleanup: [],
         });
         const plain = await start();
+        expect(await legacyStatus()).toMatchObject({
+          neverCopied: true,
+          unprotected: false,
+        });
         const target: any = await createOtherModeDatabase('pw');
         await commitDatabase(target, { user_documents: 0 });
         await close(plain);
@@ -542,6 +548,7 @@ describe('opening the app database', () => {
         await start('pw');
 
         expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+        expect(await legacyStatus()).toMatchObject({ unprotected: true });
       });
     });
 

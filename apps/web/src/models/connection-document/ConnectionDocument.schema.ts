@@ -101,6 +101,6 @@ export const connectionSchemaLiteral = {
         'Environment identifier (e.g., preview, production, sandbox) for vendors with multiple environments',
     },
   },
-  required: ['id', 'user_id', 'last_refreshed'],
-  indexes: ['user_id', 'last_refreshed'],
+  required: ['id', 'user_id'],
+  indexes: ['user_id'],
 } as const;

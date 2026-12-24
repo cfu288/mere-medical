@@ -46,19 +46,22 @@ export type LegacyStatus = {
   exists: boolean;
   changed: boolean;
   expires: boolean;
+  neverCopied: boolean;
+  unprotected: boolean;
   canRestore: boolean;
 };
 
 export async function legacyStatus(): Promise<LegacyStatus> {
   const state = await readAppState();
-  const exists =
-    !!state &&
-    ((await legacyExists('plain')) || (await legacyExists('encrypted')));
+  const plain = !!state && (await legacyExists('plain'));
+  const exists = plain || (!!state && (await legacyExists('encrypted')));
   if (!state || !exists) {
     return {
       exists: false,
       changed: false,
       expires: false,
+      neverCopied: false,
+      unprotected: false,
       canRestore: false,
     };
   }
@@ -69,6 +72,8 @@ export async function legacyStatus(): Promise<LegacyStatus> {
     exists,
     changed,
     expires: !!state.legacy && !changed,
+    neverCopied: plain && state.legacy?.mode !== 'plain',
+    unprotected: plain && state.mode === 'encrypted',
     canRestore: await legacyExists(state.mode),
   };
 }

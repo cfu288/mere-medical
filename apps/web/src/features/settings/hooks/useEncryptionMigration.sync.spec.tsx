@@ -29,6 +29,8 @@ jest.mock('../../../app/providers/storage/recovery', () => ({
     exists: false,
     changed: false,
     expires: false,
+    neverCopied: false,
+    unprotected: false,
     canRestore: true,
   }),
 }));

@@ -21,6 +21,8 @@ describe('LegacyDataSetting', () => {
       exists: false,
       changed: false,
       expires: true,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     const { container } = render(<LegacyDataSetting />);
@@ -34,6 +36,8 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: false,
       expires: true,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     render(<LegacyDataSetting />);
@@ -57,6 +61,8 @@ describe('LegacyDataSetting', () => {
         exists: true,
         changed: false,
         expires,
+        neverCopied: false,
+        unprotected: false,
         canRestore: true,
       });
       render(<LegacyDataSetting />);
@@ -66,11 +72,27 @@ describe('LegacyDataSetting', () => {
     },
   );
 
+  it('warns when the older copy is readable although a password is set', async () => {
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: false,
+      neverCopied: true,
+      unprotected: true,
+      canRestore: false,
+    });
+    render(<LegacyDataSetting />);
+
+    await screen.findByText(/Your password does not protect this older copy/);
+  });
+
   it('says when the previous version changed the old copy, and offers it after a warning', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
       changed: true,
       expires: false,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     render(<LegacyDataSetting />);
@@ -91,6 +113,8 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: false,
       expires: true,
+      neverCopied: false,
+      unprotected: false,
       canRestore: true,
     });
     jest.mocked(deleteLegacy).mockRejectedValue(new Error('blocked'));
