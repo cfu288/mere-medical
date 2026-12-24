@@ -361,6 +361,9 @@ export async function selectedMode(previousSetting: boolean): Promise<Mode> {
   );
 }
 
+// Opens the user's database at startup, one tab at a time.
+// Finishes or undoes any interrupted change before opening, and copies
+// RxDB 13 records on the first start after an update.
 export function openAppDatabase(
   password: string | undefined,
   hooks: OpenHooks = {},
@@ -372,6 +375,8 @@ export function openAppDatabase(
   }) as unknown as Promise<AppDatabase>;
 }
 
+// Deletes the RxDB 13 copy once it is 30 days and five starts old.
+// Keeps it whenever it might hold records the new database lacks.
 async function retireLegacy(db: AppDatabase): Promise<void> {
   const state = await readAppState();
   const legacy = state?.legacy;
@@ -539,6 +544,10 @@ async function copyLegacy(
   }
 }
 
+// Builds the empty database for changing encryption;
+// createReplacementDatabase does the same for importing a backup.
+// The caller fills it, then commitDatabase selects it; the next start
+// checks it and then deletes the old one.
 export async function createOtherModeDatabase(
   password: string | undefined,
 ): Promise<AppDatabase> {

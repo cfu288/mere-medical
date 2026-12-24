@@ -161,6 +161,11 @@ async function subKeys(dataKey: Uint8Array) {
   };
 }
 
+/**
+ * Stores each record as its own encrypted row in IndexedDB. The password only
+ * unlocks a random data key, which yields one key to encrypt rows and another to
+ * hash collection and record IDs into row keys so IDs are not readable on disk.
+ */
 export class RowStore {
   closed = false;
   /** Set on first post-disk write failure; blocks all later writes in this tab. */

@@ -28,6 +28,8 @@ export function downloadLegacy(password?: string): Promise<Blob> {
   );
 }
 
+// Deletes this mode's new databases and starts empty;
+// the records from before the update stay.
 export async function startFresh(mode: Mode): Promise<void> {
   await withExclusive(async () => {
     await deleteCopiesOf(mode);
@@ -35,6 +37,7 @@ export async function startFresh(mode: Mode): Promise<void> {
   });
 }
 
+// Permanently deletes the records from before the update.
 export async function deleteLegacy(): Promise<void> {
   const state = await readAppState();
   if (state?.legacy) await writeAppState({ ...state, legacy: undefined });
@@ -78,6 +81,8 @@ export async function legacyStatus(): Promise<LegacyStatus> {
   };
 }
 
+// Makes the next start replace the current records
+// with the ones from before the update.
 export async function copyLegacyAgain(): Promise<void> {
   const state = await readAppState();
   if (!state) return;

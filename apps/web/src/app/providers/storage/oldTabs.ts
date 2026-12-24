@@ -1,5 +1,10 @@
+// Detects open tabs still running the previous Mere release, because they could
+// change old records while those are being copied or deleted. Current tabs
+// identify themselves to the service worker, which counts the tabs that did
+// not; writes by old tabs are also noticed on RxDB's broadcast channel.
 import { LEGACY_DATABASE_NAME } from './legacy/names';
 
+// Must match BUILD_ID in service-worker.ts.
 export const BUILD_ID = 'storage-2';
 
 export class OldTabsOpenError extends Error {
