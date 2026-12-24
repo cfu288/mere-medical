@@ -1,0 +1,13 @@
+name: Flag AI attribution trigger
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

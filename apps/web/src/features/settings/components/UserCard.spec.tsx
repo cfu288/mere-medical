@@ -76,4 +76,21 @@ describe('UserCard', () => {
       });
     });
   });
+
+  it('shows a date-only FHIR birthDate as the same calendar day', async () => {
+    const user = await db.user_documents.findOne('user-1').exec();
+    await user?.update({
+      $set: { is_default_user: false, birthday: '1990-01-02' },
+    });
+
+    render(
+      <TestProviders db={db}>
+        <UserProvider>
+          <UserCard />
+        </UserProvider>
+      </TestProviders>,
+    );
+
+    await screen.findByText('01/02/1990');
+  });
 });

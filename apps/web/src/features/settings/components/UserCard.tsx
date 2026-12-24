@@ -4,7 +4,7 @@ import { EmptyUserPlaceholder } from './EmptyUserPlaceholder';
 import { EditUserForm, NewUserFormFields } from './EditUserModalForm';
 import { useEffect, useState } from 'react';
 import { PencilIcon } from '@heroicons/react/24/outline';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { Modal } from '../../../shared/components/Modal';
 import {
   fetchPatientRecords,
@@ -109,7 +109,7 @@ export function UserCard() {
                 Birthday
               </h2>
               <p className="text-md mt-2 text-start font-medium text-gray-900 dark:text-gray-100">
-                {user.birthday && format(new Date(user.birthday), 'MM/dd/yyyy')}
+                {user.birthday && format(parseISO(user.birthday), 'MM/dd/yyyy')}
               </p>
               <h2 className="text-md mt-6 text-start font-medium text-gray-600 dark:text-gray-400">
                 Email

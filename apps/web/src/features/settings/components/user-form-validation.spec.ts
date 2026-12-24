@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { validSchema } from './EditUserModalForm';
+import { parseDefaultValues, validSchema } from './EditUserModalForm';
 
 const resolve = async (values: Record<string, unknown>) =>
   zodResolver(validSchema)(values, undefined, {
@@ -130,6 +130,12 @@ describe('user form validation schema', () => {
     });
     expect((values as { profilePhoto: string }).profilePhoto).toBe(
       'data:image/png;base64,xyz',
+    );
+  });
+
+  it('prefills a date-only FHIR birthDate as the same calendar day', () => {
+    expect(parseDefaultValues({ birthday: '1990-01-02' }).birthday).toBe(
+      '1990-01-02',
     );
   });
 });
