@@ -13,6 +13,7 @@ export function LegacyDataSetting() {
   const [status, setStatus] = useState<LegacyStatus>({
     exists: false,
     changed: false,
+    expires: false,
     canRestore: false,
   });
   const [confirming, setConfirming] = useState<
@@ -31,7 +32,7 @@ export function LegacyDataSetting() {
     try {
       await action();
       if (reload) window.location.reload();
-      else setStatus({ exists: false, changed: false, canRestore: false });
+      else setStatus((current) => ({ ...current, exists: false }));
     } catch (e) {
       console.error(e);
       setError('That did not work. Nothing was changed.');
@@ -46,25 +47,26 @@ export function LegacyDataSetting() {
           Records from before the update
         </h2>
         <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-          Mere moved your records to a new storage format and kept the old copy
-          on this device. Once your records look right, delete it. After that,
-          going back to the previous version of Mere would show no records, so
-          export a backup first.
+          An update to Mere left an older copy of your records on this device.{' '}
+          {status.expires
+            ? 'It is deleted automatically about 30 days after the update, or you can delete it now to free up space.'
+            : 'You can delete it to free up space.'}{' '}
+          Only an older version of Mere needs it.
         </p>
         {status.changed && (
           <p
             role="status"
             className="pt-2 text-sm text-gray-800 dark:text-gray-200"
           >
-            The previous version of Mere changed that copy after the update.
-            Those changes are not in this version.{' '}
+            An older version of Mere changed this copy after the update. Those
+            changes are not in the records you see now.{' '}
             {status.canRestore && (
               <button
                 type="button"
                 className="underline"
                 onClick={() => setConfirming('restore')}
               >
-                Use the records from the previous version
+                Use the records from the older version
               </button>
             )}
           </p>

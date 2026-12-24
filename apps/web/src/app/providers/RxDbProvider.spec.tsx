@@ -11,6 +11,7 @@ import {
   selectedMode,
   type OpenHooks,
 } from './storage/openDatabase';
+import { holdShared } from './storage/tabLock';
 
 jest.mock('./storage/openDatabase', () => ({
   openAppDatabase: jest.fn(),
@@ -95,6 +96,26 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the encrypted database only once this tab holds the app lock', async () => {
+    useEncryptedMode();
+    let grant: () => void = () => undefined;
+    jest
+      .mocked(holdShared)
+      .mockReturnValueOnce(new Promise<void>((resolve) => (grant = resolve)));
+    jest.mocked(openAppDatabase).mockReturnValue(new Promise(() => undefined));
+    renderApp();
+    fireEvent.change(await screen.findByPlaceholderText('Password'), {
+      target: { value: 'secret' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await act(async () => undefined);
+    expect(openAppDatabase).not.toHaveBeenCalled();
+
+    await act(async () => grant());
+    expect(openAppDatabase).toHaveBeenCalledTimes(1);
+  });
+
   it('says so when the password is wrong', async () => {
     useEncryptedMode();
     jest.mocked(openAppDatabase).mockRejectedValue(
@@ -153,18 +174,6 @@ describe('RxDbProvider', () => {
     await screen.findByText('The update could not finish on this device');
     screen.getByRole('button', { name: 'Try again' });
     screen.getByRole('button', { name: 'Download my records' });
-  });
-
-  it('tells the user once that the records were moved, on the start that moved them', async () => {
-    jest
-      .mocked(openAppDatabase)
-      .mockImplementation(async (_password, given) => {
-        given?.onCopied?.(12);
-        return database;
-      });
-    renderApp();
-
-    await screen.findByText(/Your records were moved to a new storage format/);
   });
 
   it('says that it needs HTTPS on an insecure address', async () => {

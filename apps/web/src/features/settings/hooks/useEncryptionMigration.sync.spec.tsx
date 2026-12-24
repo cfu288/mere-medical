@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
 import { copyInto } from '../../../app/providers/storage/copyInto';
 import {
+  assertSelected,
   commitDatabase,
   createOtherModeDatabase,
   destroyDatabase,
@@ -27,6 +28,7 @@ jest.mock('../../../app/providers/storage/recovery', () => ({
   legacyStatus: async () => ({
     exists: false,
     changed: false,
+    expires: false,
     canRestore: true,
   }),
 }));
@@ -228,6 +230,20 @@ describe('encryption migration with background sync', () => {
       expect(epicSync.syncAllRecords).not.toHaveBeenCalled();
     },
   );
+
+  it('leaves every copy alone when an import has just replaced the open one', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest
+      .mocked(assertSelected)
+      .mockRejectedValueOnce(new Error('your records were just replaced'));
+    const { result } = setup();
+
+    await act(async () => result.current.migration.migrate('password'));
+
+    expect(createOtherModeDatabase).not.toHaveBeenCalled();
+    expect(commitDatabase).not.toHaveBeenCalled();
+    expect(result.current.migration.error).not.toBe('');
+  });
 
   it.each([false, true])(
     'resumes queued jobs on the intact source after failure (source encrypted: %s)',

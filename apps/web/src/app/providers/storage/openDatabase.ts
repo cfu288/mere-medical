@@ -31,6 +31,7 @@ import {
 } from './encryptedRowsStorage';
 import { committed, deleteIdb, idbExists, openExisting } from './idb';
 import {
+  deleteLegacyLokiFile,
   deleteLegacyPlain,
   LEGACY_DEXIE_INTERNAL_IDB,
   legacyLokiFileExists,
@@ -64,6 +65,8 @@ addRxPlugin(RxDBRerunFailedQueryPlugin);
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 const MAX_ATTEMPTS = 2;
+const LEGACY_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+const LEGACY_KEPT_STARTS = 5;
 export const START_LOCK = 'mere-start';
 
 export type AppDatabase = RxDatabase<DatabaseCollections>;
@@ -362,9 +365,32 @@ export function openAppDatabase(
   password: string | undefined,
   hooks: OpenHooks = {},
 ): Promise<AppDatabase> {
-  return navigator.locks.request(START_LOCK, () =>
-    start(password, hooks),
-  ) as unknown as Promise<AppDatabase>;
+  return navigator.locks.request(START_LOCK, async () => {
+    const db = await start(password, hooks);
+    await retireLegacy(db).catch(console.error);
+    return db;
+  }) as unknown as Promise<AppDatabase>;
+}
+
+async function retireLegacy(db: AppDatabase): Promise<void> {
+  const state = await readAppState();
+  const legacy = state?.legacy;
+  if (!legacy?.movedAt || state?.phase !== 'ready' || state.cleanup.length)
+    return;
+  if (damagedRecords(db) > 0 || !(await hasDocuments(db))) return;
+
+  const starts = (legacy.starts ?? 0) + 1;
+  if (starts <= LEGACY_KEPT_STARTS) {
+    await writeAppState({ ...state, legacy: { ...legacy, starts } });
+  }
+  if (starts < LEGACY_KEPT_STARTS) return;
+  if (Date.now() - legacy.movedAt < LEGACY_KEPT_MS) return;
+  if (await oldTabsMayBeOpen()) return;
+  if ((await legacyFingerprint(legacy.mode)) !== legacy.fingerprint) return;
+
+  await writeAppState({ ...state, legacy: undefined });
+  if (legacy.mode === 'plain') await deleteLegacyPlain();
+  else await deleteLegacyLokiFile();
 }
 
 async function start(
@@ -496,7 +522,7 @@ async function copyLegacy(
       slot,
       phase: 'ready',
       attempts: 0,
-      legacy: { mode, fingerprint },
+      legacy: { mode, fingerprint, movedAt: Date.now() },
       cleanup: [],
     });
     console.debug(`storage: copied and verified ${copied} records`);
@@ -524,9 +550,17 @@ export async function createOtherModeDatabase(
   return openOrCreateCopy(copy, password);
 }
 
+export async function assertSelected(db: AppDatabase): Promise<void> {
+  const state = await readAppState();
+  if (state && nameOf(activeCopy(state)) !== db.name) {
+    throw new Error('your records were just replaced, reload Mere first');
+  }
+}
+
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
+  await assertSelected(current);
   const from = copyNamed(current.name);
   if (!from) throw new Error(`${current.name} is not a stored copy`);
   const copy: Copy = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };

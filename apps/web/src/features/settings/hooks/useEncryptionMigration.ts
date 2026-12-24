@@ -9,6 +9,7 @@ import {
   type CopyBatch,
 } from '../../../app/providers/storage/copyInto';
 import {
+  assertSelected,
   closeDatabase,
   collectionCounts,
   commitDatabase,
@@ -97,6 +98,7 @@ export function useEncryptionMigration(onSuccess: () => void) {
         if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
         await withExclusive(async () => {
           resumeSyncJobs = await pauseSyncJobs();
+          await assertSelected(db);
           if (encrypted && (await legacyStatus()).changed) {
             throw new UnsafeChange('diverged');
           }

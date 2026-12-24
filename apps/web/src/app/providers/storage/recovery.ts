@@ -36,6 +36,8 @@ export async function startFresh(mode: Mode): Promise<void> {
 }
 
 export async function deleteLegacy(): Promise<void> {
+  const state = await readAppState();
+  if (state?.legacy) await writeAppState({ ...state, legacy: undefined });
   await deleteLegacyPlain();
   await deleteLegacyLokiFile();
 }
@@ -43,6 +45,7 @@ export async function deleteLegacy(): Promise<void> {
 export type LegacyStatus = {
   exists: boolean;
   changed: boolean;
+  expires: boolean;
   canRestore: boolean;
 };
 
@@ -52,7 +55,12 @@ export async function legacyStatus(): Promise<LegacyStatus> {
     !!state &&
     ((await legacyExists('plain')) || (await legacyExists('encrypted')));
   if (!state || !exists) {
-    return { exists: false, changed: false, canRestore: false };
+    return {
+      exists: false,
+      changed: false,
+      expires: false,
+      canRestore: false,
+    };
   }
   const changed =
     !!state.legacy &&
@@ -60,6 +68,7 @@ export async function legacyStatus(): Promise<LegacyStatus> {
   return {
     exists,
     changed,
+    expires: !!state.legacy && !changed,
     canRestore: await legacyExists(state.mode),
   };
 }

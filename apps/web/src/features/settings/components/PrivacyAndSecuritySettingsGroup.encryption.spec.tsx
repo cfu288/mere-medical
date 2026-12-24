@@ -70,9 +70,12 @@ describe('encryption toggle', () => {
     jest.mocked(useUpdateLocalConfig).mockReturnValue(updateConfig);
     jest.mocked(withExclusive).mockImplementation((fn) => fn());
     jest.mocked(damagedRecords).mockReturnValue(0);
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: true, changed: false, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: false,
+      canRestore: true,
+    });
     jest.mocked(syncDatabase).mockImplementation(async () => {
       events.push('sync');
     });
@@ -184,9 +187,12 @@ describe('encryption toggle', () => {
   });
 
   it('refuses to encrypt while the old copy holds changes made after the update', async () => {
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: true, changed: true, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: true,
+      expires: false,
+      canRestore: true,
+    });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(

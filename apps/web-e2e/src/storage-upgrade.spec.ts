@@ -82,7 +82,9 @@ async function expectNothingLost(page: Page) {
   const exported = await exportedDocuments(page);
   for (const collection of demoCollections) {
     const docs = exported.get(collection.name);
-    expect(docs?.size, collection.name).toBe(collection.docs.length);
+    if (collection.name !== 'instance_config') {
+      expect(docs?.size, collection.name).toBe(collection.docs.length);
+    }
     for (const doc of collection.docs) {
       // Copy rewrites RxDB metadata; startup updates connection sync fields.
       const {

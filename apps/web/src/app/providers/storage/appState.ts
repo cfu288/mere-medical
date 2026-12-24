@@ -19,7 +19,12 @@ export type AppState = {
   phase: 'copying' | 'ready';
   attempts: number;
   /** Original pre-upgrade mode and fingerprint; stays unchanged across mode switches. */
-  legacy?: { mode: Mode; fingerprint: string };
+  legacy?: {
+    mode: Mode;
+    fingerprint: string;
+    movedAt?: number;
+    starts?: number;
+  };
   cleanup: Cleanup[];
   /** Expected doc counts per collection; verified on next start before deleting cleanup. */
   verify?: Record<string, number>;

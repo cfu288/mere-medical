@@ -6,7 +6,7 @@ import {
 } from '../../../test-utils/legacyStorageFixtures';
 import { readAppState, writeAppState } from './appState';
 import { idbExists } from './idb';
-import { legacyDexieIdb } from './legacy/names';
+import { legacyDexieIdb, legacyLokiFileExists } from './legacy/names';
 import { LegacyPasswordError } from './legacy/reader';
 import { legacyWritesSince, oldTabsMayBeOpen } from './oldTabs';
 import { legacyStatus } from './recovery';
@@ -96,6 +96,7 @@ describe('opening the app database', () => {
     expect(await legacyStatus()).toEqual({
       exists: true,
       changed: false,
+      expires: true,
       canRestore: false,
     });
   });
@@ -201,6 +202,82 @@ describe('opening the app database', () => {
     });
   });
 
+  describe('the copy from before the upgrade, later on', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const old = legacyDexieIdb('user_documents', 0);
+
+    async function startTimes(count: number, password?: string) {
+      for (let i = 0; i < count; i++) await close(await start(password));
+    }
+    function daysPass(days: number) {
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockReturnValue(now + days * DAY);
+    }
+
+    beforeEach(() =>
+      legacyPlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
+    );
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.mocked(oldTabsMayBeOpen).mockResolvedValue(false);
+    });
+
+    it('is deleted after 30 days and five starts; the records stay', async () => {
+      await startTimes(5);
+      expect(await idbExists(old)).toBe(true);
+
+      daysPass(31);
+      expect(await names(await start())).toEqual(['Ada (migrated)']);
+
+      expect(await idbExists(old)).toBe(false);
+      expect((await readAppState())?.legacy).toBeUndefined();
+    });
+
+    it('stays for someone who opens the app again after months, until the fifth start', async () => {
+      await startTimes(1);
+      daysPass(200);
+
+      await startTimes(3);
+      expect(await idbExists(old)).toBe(true);
+      await startTimes(1);
+      expect(await idbExists(old)).toBe(false);
+    });
+
+    it('stays when the previous release wrote to it', async () => {
+      await startTimes(5);
+      await legacyPlainCollection('user_documents', 0, [
+        { id: 'b', name: 'only here' },
+      ]);
+
+      daysPass(31);
+      await startTimes(2);
+
+      expect(await idbExists(old)).toBe(true);
+    });
+
+    it('stays while a tab of the previous release may be open', async () => {
+      await startTimes(5);
+      jest.mocked(oldTabsMayBeOpen).mockResolvedValue(true);
+
+      daysPass(31);
+      await startTimes(1);
+
+      expect(await idbExists(old)).toBe(true);
+    });
+
+    it('stays when the new records are gone', async () => {
+      const db = await start();
+      await db.user_documents.find().remove();
+      await close(db);
+      await startTimes(4);
+
+      daysPass(31);
+      await startTimes(1);
+
+      expect(await idbExists(old)).toBe(true);
+    });
+  });
+
   describe('with encrypted data from before the upgrade', () => {
     beforeEach(() =>
       legacyEncryptedFile('correct horse', {
@@ -226,6 +303,19 @@ describe('opening the app database', () => {
       expect(await names(await start('correct horse'))).toEqual([
         'Ada (migrated)',
       ]);
+    });
+
+    it('deletes the old file after 30 days and five starts', async () => {
+      for (let i = 0; i < 5; i++) await close(await start('correct horse'));
+      expect(await legacyLokiFileExists()).toBe(true);
+      const later = Date.now() + 31 * 24 * 60 * 60 * 1000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
+
+      const db = await start('correct horse');
+      clock.mockRestore();
+
+      expect(await names(db)).toEqual(['Ada (migrated)']);
+      expect(await legacyLokiFileExists()).toBe(false);
     });
   });
 
@@ -271,6 +361,21 @@ describe('opening the app database', () => {
       await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
 
       expect(await names(await start())).toEqual(['before the import']);
+    });
+
+    it('refuses a second import from the page the first one replaced', async () => {
+      const db = await start();
+      const replacement: any = await createReplacementDatabase(db);
+      await replacement.user_documents.insert({ id: 'new', name: 'import' });
+      await commitDatabase(replacement, { user_documents: 1 });
+      await replacement.close();
+
+      await expect(createReplacementDatabase(db)).rejects.toThrow(
+        /just replaced/,
+      );
+
+      await close(db);
+      expect(await names(await start())).toEqual(['import']);
     });
 
     it('goes back and forth between the two names over several imports', async () => {

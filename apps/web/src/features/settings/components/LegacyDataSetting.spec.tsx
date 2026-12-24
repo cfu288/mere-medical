@@ -17,9 +17,12 @@ describe('LegacyDataSetting', () => {
   afterEach(() => jest.resetAllMocks());
 
   it('shows nothing when no old copy exists', async () => {
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: false, changed: false, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: false,
+      changed: false,
+      expires: true,
+      canRestore: true,
+    });
     const { container } = render(<LegacyDataSetting />);
     await waitFor(() => expect(legacyStatus).toHaveBeenCalled());
 
@@ -27,9 +30,12 @@ describe('LegacyDataSetting', () => {
   });
 
   it('deletes the old copy only after a second, explicit click', async () => {
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: true, changed: false, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: true,
+      canRestore: true,
+    });
     render(<LegacyDataSetting />);
 
     fireEvent.click(
@@ -44,15 +50,34 @@ describe('LegacyDataSetting', () => {
     );
   });
 
+  it.each([true, false])(
+    'promises automatic deletion only when it will happen (%s)',
+    async (expires) => {
+      jest.mocked(legacyStatus).mockResolvedValue({
+        exists: true,
+        changed: false,
+        expires,
+        canRestore: true,
+      });
+      render(<LegacyDataSetting />);
+
+      await screen.findByText(/older copy of your records/);
+      expect(!!screen.queryByText(/deleted automatically/)).toBe(expires);
+    },
+  );
+
   it('says when the previous version changed the old copy, and offers it after a warning', async () => {
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: true, changed: true, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: true,
+      expires: false,
+      canRestore: true,
+    });
     render(<LegacyDataSetting />);
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Use the records from the previous version',
+        name: 'Use the records from the older version',
       }),
     );
     expect(copyLegacyAgain).not.toHaveBeenCalled();
@@ -62,9 +87,12 @@ describe('LegacyDataSetting', () => {
   });
 
   it('reports a failed delete and keeps the section', async () => {
-    jest
-      .mocked(legacyStatus)
-      .mockResolvedValue({ exists: true, changed: false, canRestore: true });
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: true,
+      canRestore: true,
+    });
     jest.mocked(deleteLegacy).mockRejectedValue(new Error('blocked'));
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     render(<LegacyDataSetting />);

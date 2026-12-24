@@ -139,24 +139,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
 
   // Never reset on success: toggling encryption updates localConfig before reload, and re-opening would run startup cleanup mid-migration.
   const opening = useRef(false);
+  const lockHeld = useRef<Promise<void>>(Promise.resolve());
 
-  const moved = useRef(0);
-  const hooks = {
-    onOldTabs: setOldTabs,
-    onCopied: (count: number) => {
-      moved.current = count;
-      setCopied(count);
-    },
-  };
-  const tellAboutTheMove = () => {
-    if (moved.current === 0) return;
-    notifyDispatch({
-      type: 'set_notification',
-      message:
-        'Your records were moved to a new storage format. The copy from before the update is kept on this device until you delete it in Settings.',
-      variant: 'success',
-    });
-  };
+  const hooks = { onOldTabs: setOldTabs, onCopied: setCopied };
 
   const failed = (err: unknown) => {
     console.error(err);
@@ -183,11 +168,11 @@ export function RxDbProvider(props: RxDbProviderProps) {
     if (opening.current) return;
     opening.current = true;
     setState({ status: 'opening' });
-    openAppDatabase(password, hooks)
+    lockHeld.current
+      .then(() => openAppDatabase(password, hooks))
       .then((db) => {
         setPassword('');
         setState({ status: 'ready', db });
-        tellAboutTheMove();
         const damaged = damagedRecords(db);
         if (damaged > 0) {
           notifyDispatch({
@@ -210,7 +195,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       });
       return;
     }
-    holdShared()
+    lockHeld.current = holdShared()
       .then(() => selectedMode(localConfig.use_encrypted_database === true))
       .then((mode) => {
         const durable = mode === 'encrypted';
@@ -218,8 +203,8 @@ export function RxDbProvider(props: RxDbProviderProps) {
           updateLocalConfig({ use_encrypted_database: durable });
         }
         setModeKnown(true);
-      })
-      .catch(failed);
+      });
+    lockHeld.current.catch(failed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -256,7 +241,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
       openAppDatabase(undefined, hooks)
         .then((db) => {
           setState(keepReady({ status: 'ready', db }));
-          tellAboutTheMove();
         })
         .catch(failed);
     }

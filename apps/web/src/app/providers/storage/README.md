@@ -28,7 +28,11 @@ state record with one durable write, and deletes the old copy only on the next
 start after re-checking the new one. Any interruption leaves a complete DB.
 
 - **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
-  data and leaves the original untouched so a rollback still finds it.
+  data and leaves the original untouched so a rollback still finds it. On a
+  start at least 30 days after the copy and from the fifth start on, it is
+  deleted automatically if unchanged, no previous-release tab is open, and the
+  new database opens with records and none damaged (see `retireLegacy` in
+  `openDatabase.ts`).
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
   copies records to the other mode's database, verifies, and commits.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):

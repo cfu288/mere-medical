@@ -91,7 +91,6 @@ export function UserDataSettingsGroup() {
       setBackupInProgress(true);
       try {
         const message = await handleImport(fields, db);
-        setBackupInProgress(false);
         notifyDispatch({
           type: 'set_notification',
           message: `${message}, this webpage will be reloaded automatically`,
