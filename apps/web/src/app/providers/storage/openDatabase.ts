@@ -456,6 +456,12 @@ async function copyLegacy(
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
   await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
+  const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
+  if (state && !(await legacyHolds(mode)) && (await legacyHolds(other))) {
+    await deleteCopy(into);
+    await writeAppState({ mode: other, phase: 'copying', attempts: 0 });
+    throw new ModeChangedError();
+  }
   const source: LegacySource =
     password === undefined
       ? { encrypted: false }

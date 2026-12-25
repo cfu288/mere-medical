@@ -226,6 +226,47 @@ describe('opening the app database', () => {
     expect(await names(await start())).toEqual(['Ada']);
   });
 
+  it('starts over from the other old copy when the previous release changed the password setting during an unfinished copy', async () => {
+    await legacyPlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+    await writeAppState({
+      mode: 'encrypted',
+      phase: 'copying',
+      attempts: 1,
+    });
+
+    await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
+
+    expect(await selectedMode(true)).toBe('plain');
+    expect(await names(await start())).toEqual(['Ada (migrated)']);
+  });
+
+  it('leaves no half-made unprotected copy when it starts over with a password', async () => {
+    await writeAppState({
+      mode: 'plain',
+      phase: 'ready',
+      attempts: 0,
+    });
+    const partial = await start();
+    await partial.user_documents.insert({ id: 'a', name: 'Ada' });
+    await close(partial);
+    await writeAppState({
+      mode: 'plain',
+      phase: 'copying',
+      attempts: 1,
+    });
+    await legacyEncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'Ada' }],
+    });
+
+    await expect(start()).rejects.toBeInstanceOf(ModeChangedError);
+    expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
+
+    const left = (await indexedDB.databases()).map((d) => d.name);
+    expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
+  });
+
   it('offers the copy that was moved before an unrelated leftover', async () => {
     await legacyPlainCollection('user_documents', 0, [
       { id: 'x', name: 'Leftover' },
