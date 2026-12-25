@@ -23,7 +23,7 @@ describe('LegacyDataSetting', () => {
       expires: true,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     const { container } = render(<LegacyDataSetting />);
     await waitFor(() => expect(legacyStatus).toHaveBeenCalled());
@@ -38,7 +38,7 @@ describe('LegacyDataSetting', () => {
       expires: true,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     render(<LegacyDataSetting />);
 
@@ -63,7 +63,7 @@ describe('LegacyDataSetting', () => {
         expires,
         neverCopied: false,
         unprotected: false,
-        canRestore: true,
+        restoreMode: 'plain',
       });
       render(<LegacyDataSetting />);
 
@@ -79,7 +79,7 @@ describe('LegacyDataSetting', () => {
       expires: false,
       neverCopied: true,
       unprotected: true,
-      canRestore: false,
+      restoreMode: undefined,
     });
     render(<LegacyDataSetting />);
 
@@ -93,7 +93,7 @@ describe('LegacyDataSetting', () => {
       expires: false,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     render(<LegacyDataSetting />);
 
@@ -115,7 +115,7 @@ describe('LegacyDataSetting', () => {
       expires: true,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     jest.mocked(deleteLegacy).mockRejectedValue(new Error('blocked'));
     jest.spyOn(console, 'error').mockImplementation(() => undefined);

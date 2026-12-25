@@ -16,7 +16,6 @@ export function LegacyDataSetting() {
     expires: false,
     neverCopied: false,
     unprotected: false,
-    canRestore: false,
   });
   const [confirming, setConfirming] = useState<
     'delete' | 'restore' | undefined
@@ -71,7 +70,7 @@ export function LegacyDataSetting() {
           >
             An older version of Mere changed this copy after the update. Those
             changes are not in the records you see now.{' '}
-            {status.canRestore && (
+            {status.restoreMode && (
               <button
                 type="button"
                 className="underline"
@@ -89,6 +88,9 @@ export function LegacyDataSetting() {
           >
             This replaces the records in this version, including anything
             changed here since the update.{' '}
+            {status.restoreMode === 'encrypted'
+              ? 'Mere will then ask for the password you used in the older version.'
+              : 'Those records are not protected with a password.'}{' '}
             <button
               type="button"
               className="underline"

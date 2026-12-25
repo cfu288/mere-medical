@@ -543,8 +543,9 @@ async function copyLegacy(
   // Decrypt before mutating state or deleting into, so a wrong password changes nothing.
   const legacy = await streamLegacy(source, databaseCollections as any).catch(
     async (e) => {
-      if (previous && e?.name !== 'LegacyPasswordError')
-        await keepPrevious(previous);
+      if (state && previous && e?.name === 'LegacyPasswordError')
+        await writeAppState({ ...state, attempts: attempts + 1 });
+      else if (previous) await keepPrevious(previous);
       throw e;
     },
   );
@@ -582,6 +583,7 @@ async function copyLegacy(
       cleanup: [],
     });
     console.debug(`storage: copied and verified ${copied} records`);
+    if (previous) await deleteCopy(previous).catch(console.error);
     return db;
   } catch (e) {
     await closeDatabase(db);
@@ -633,6 +635,12 @@ export async function createReplacementDatabase(
   const rows = rowStores.get(current.name);
   if (!rows) throw new Error(`${current.name} is not open`);
   return overRowStore(await RowStore.createLike(rows.store, nameOf(copy)));
+}
+
+export function finishModeChange(password: string | undefined): Promise<void> {
+  return navigator.locks.request(START_LOCK, async () => {
+    await closeDatabase(await start(password, {}));
+  }) as unknown as Promise<void>;
 }
 
 export async function syncDatabase(db: AppDatabase) {

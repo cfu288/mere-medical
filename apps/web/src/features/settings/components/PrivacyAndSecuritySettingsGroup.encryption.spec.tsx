@@ -7,6 +7,7 @@ import {
   createOtherModeDatabase,
   damagedRecords,
   destroyDatabase,
+  finishModeChange,
   flushDatabase,
   syncDatabase,
 } from '../../../app/providers/storage/openDatabase';
@@ -76,7 +77,7 @@ describe('encryption toggle', () => {
       expires: false,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     jest.mocked(syncDatabase).mockImplementation(async () => {
       events.push('sync');
@@ -91,6 +92,9 @@ describe('encryption toggle', () => {
     });
     jest.mocked(commitDatabase).mockImplementation(async (selected) => {
       events.push(`commit-${(selected as unknown as typeof target).name}`);
+    });
+    jest.mocked(finishModeChange).mockImplementation(async () => {
+      events.push('finish');
     });
     jest
       .mocked(destroyDatabase)
@@ -143,17 +147,20 @@ describe('encryption toggle', () => {
       'flush',
       'commit-target',
       'config',
+      'finish',
     ]);
   });
 
-  it('leaves deleting the source to the next start, which first checks the copy', async () => {
+  it('has the copy checked and the source deleted before it reports success', async () => {
     await toggle(true);
     await waitFor(() => expect(updateConfig).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith(undefined);
     expect(updateConfig).toHaveBeenCalledWith({
       use_encrypted_database: false,
     });
-    expect(events[events.length - 2]).toBe('commit-target');
+    await waitFor(() =>
+      expect(events.slice(-3)).toEqual(['commit-target', 'config', 'finish']),
+    );
     expect(source.remove).not.toHaveBeenCalled();
   });
 
@@ -180,6 +187,29 @@ describe('encryption toggle', () => {
     },
   );
 
+  it('says so when the check undid the change', async () => {
+    const lost = Object.assign(new Error(), { name: 'ModeChangeLostError' });
+    jest.mocked(finishModeChange).mockRejectedValueOnce(lost);
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /Couldn.t turn on password protection/,
+    );
+    expect(updateConfig).toHaveBeenLastCalledWith({
+      use_encrypted_database: false,
+    });
+    expect(target.remove).not.toHaveBeenCalled();
+  });
+
+  it('warns about the unprotected copy when it could not be deleted', async () => {
+    jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
+    await toggle(false);
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /unprotected copy of your records may still be on this device/,
+    );
+  });
+
   it('refuses while the database has records it could not read', async () => {
     jest.mocked(damagedRecords).mockReturnValue(2);
     await toggle(true);
@@ -195,7 +225,7 @@ describe('encryption toggle', () => {
       expires: false,
       neverCopied: false,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
@@ -212,7 +242,7 @@ describe('encryption toggle', () => {
       expires: false,
       neverCopied: true,
       unprotected: false,
-      canRestore: true,
+      restoreMode: 'plain',
     });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());

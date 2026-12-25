@@ -31,7 +31,7 @@ jest.mock('../../../app/providers/storage/recovery', () => ({
     expires: false,
     neverCopied: false,
     unprotected: false,
-    canRestore: true,
+    restoreMode: 'plain',
   }),
 }));
 jest.mock('../../../app/providers/storage/tabLock', () => ({

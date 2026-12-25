@@ -16,6 +16,7 @@ import {
   createOtherModeDatabase,
   damagedRecords,
   destroyDatabase,
+  finishModeChange,
   flushDatabase,
   syncDatabase,
   type AppDatabase,
@@ -131,6 +132,8 @@ export function useEncryptionMigration(onSuccess: () => void) {
           await commitDatabase(target, await collectionCounts(target));
           committed = true;
           updateLocalConfig({ use_encrypted_database: encrypted });
+          await closeDatabase(target);
+          await finishModeChange(password);
           // Sync stays paused through the reload: queued jobs still hold the source.
         });
         onSuccess();
@@ -139,6 +142,11 @@ export function useEncryptionMigration(onSuccess: () => void) {
         setTimeout(() => window.location.reload(), 0);
       } catch (e) {
         console.error(e);
+        if ((e as Error)?.name === 'ModeChangeLostError') {
+          committed = false;
+          target = undefined;
+          updateLocalConfig({ use_encrypted_database: !encrypted });
+        }
         if (committed) {
           setState({
             status: 'failed',

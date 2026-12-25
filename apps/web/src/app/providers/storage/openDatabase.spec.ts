@@ -7,6 +7,7 @@ import {
 import { readAppState, writeAppState, type AppState } from './appState';
 import { deleteIdb, idbExists } from './idb';
 import {
+  deleteLegacyPlain,
   LEGACY_DEXIE_INTERNAL_IDB,
   legacyDexieIdb,
   legacyLokiFileExists,
@@ -21,6 +22,7 @@ import {
   createOtherModeDatabase,
   destroyDatabase,
   ENCRYPTED_DATABASE_NAME,
+  finishModeChange,
   flushDatabase,
   ModeChangedError,
   ModeChangeLostError,
@@ -104,7 +106,7 @@ describe('opening the app database', () => {
       expires: true,
       neverCopied: false,
       unprotected: false,
-      canRestore: false,
+      restoreMode: 'encrypted',
     });
   });
 
@@ -240,6 +242,41 @@ describe('opening the app database', () => {
       await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
 
       expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
+    });
+  });
+
+  describe('records the previous release encrypted after a rollback', () => {
+    beforeEach(async () => {
+      await legacyPlainCollection('user_documents', 0, [
+        { id: 'a', name: 'Ada' },
+      ]);
+      await close(await start());
+      await deleteLegacyPlain();
+      await legacyEncryptedFile('old password', {
+        'user_documents-0': [{ id: 'r', name: 'Rollback' }],
+      });
+      expect(await legacyStatus()).toMatchObject({
+        changed: true,
+        restoreMode: 'encrypted',
+      });
+      await copyLegacyAgain();
+    });
+
+    it('can be used, with the password they were given there', async () => {
+      const db = await start('old password');
+
+      expect(await names(db)).toEqual(['Rollback (migrated)']);
+      expect(await idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal')).toBe(
+        false,
+      );
+    });
+
+    it('lets a user who forgot that password return to the current records', async () => {
+      await expect(start('x')).rejects.toBeInstanceOf(LegacyPasswordError);
+      await expect(start('y')).rejects.toBeInstanceOf(LegacyPasswordError);
+      await expect(start('z')).rejects.toBeInstanceOf(ModeChangeLostError);
+
+      expect(await names(await start())).toEqual(['Ada (migrated)']);
     });
   });
 
@@ -484,6 +521,26 @@ describe('opening the app database', () => {
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
 
       expect(await names(await start())).toEqual(['Ada']);
+    });
+
+    it('leaves no plaintext behind once the change is finished, before any unlock', async () => {
+      await legacyPlainCollection('user_documents', 0, [
+        { id: 'a', name: 'Ada' },
+      ]);
+      const plain = await start();
+      const target: any = await createOtherModeDatabase('pw');
+      await target.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
+      await close(plain);
+      await commitDatabase(target, { user_documents: 1 });
+      await target.close();
+
+      await finishModeChange('pw');
+
+      const left = (await indexedDB.databases()).map((d) => d.name);
+      expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual(
+        [],
+      );
+      expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
     });
 
     it('keeps the new copy when it cannot be opened once', async () => {

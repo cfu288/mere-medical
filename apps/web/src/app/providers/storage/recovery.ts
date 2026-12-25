@@ -1,4 +1,9 @@
-import { readAppState, writeAppState, type Mode } from './appState';
+import {
+  readAppState,
+  writeAppState,
+  type AppState,
+  type Mode,
+} from './appState';
 import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
 import {
@@ -55,8 +60,15 @@ export type LegacyStatus = {
   expires: boolean;
   neverCopied: boolean;
   unprotected: boolean;
-  canRestore: boolean;
+  restoreMode?: Mode;
 };
+
+async function restorableMode(state: AppState): Promise<Mode | undefined> {
+  const held: Mode[] = [];
+  if (await legacyPlainHoldsRecords()) held.push('plain');
+  if (await legacyExists('encrypted')) held.push('encrypted');
+  return held.find((mode) => mode === state.legacy?.mode) ?? held[0];
+}
 
 export async function legacyStatus(): Promise<LegacyStatus> {
   const state = await readAppState();
@@ -69,7 +81,6 @@ export async function legacyStatus(): Promise<LegacyStatus> {
       expires: false,
       neverCopied: false,
       unprotected: false,
-      canRestore: false,
     };
   }
   const changed = !!state.legacy && !(await legacyIntact(state.legacy));
@@ -79,7 +90,7 @@ export async function legacyStatus(): Promise<LegacyStatus> {
     expires: !!state.legacy && !changed,
     neverCopied: plain && state.legacy?.mode !== 'plain',
     unprotected: plain && state.mode === 'encrypted',
-    canRestore: await legacyExists(state.mode),
+    restoreMode: await restorableMode(state),
   };
 }
 
@@ -87,11 +98,12 @@ export async function legacyStatus(): Promise<LegacyStatus> {
 // with the ones from before the update.
 export async function copyLegacyAgain(): Promise<void> {
   const state = await readAppState();
-  if (!state) return;
+  const mode = state && (await restorableMode(state));
+  if (!state || !mode) throw new Error('there is no older copy to use');
   await withExclusive(() =>
     writeAppState({
-      mode: state.mode,
-      slot: state.slot ? 0 : 1,
+      mode,
+      slot: mode === state.mode && !state.slot ? 1 : 0,
       phase: 'copying',
       attempts: 0,
       legacy: state.legacy,

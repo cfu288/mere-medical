@@ -52,6 +52,7 @@ async function turnEncryptionOn(page: Page) {
   await expect(page.getByText('Enter your encryption password')).toBeVisible({
     timeout: 60_000,
   });
+  expect(await countUnencryptedRecords(page)).toBe(0);
   await page.locator('input#password').fill(password);
   await page.keyboard.press('Enter');
 }
@@ -84,7 +85,7 @@ async function countUnencryptedRecords(page: Page): Promise<number> {
     const databases = await indexedDB.databases();
     const names = databases
       .map((database) => database.name ?? '')
-      .filter((name) => name.startsWith('rxdb-dexie-mere_db_v2'));
+      .filter((name) => name.startsWith('rxdb-dexie-mere_db'));
     const counts = await Promise.all(
       names.map(
         (name) =>
