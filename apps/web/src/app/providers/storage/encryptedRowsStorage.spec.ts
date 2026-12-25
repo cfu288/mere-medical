@@ -175,6 +175,21 @@ describe('encrypted rows storage', () => {
     expect(await texts(await openTab())).toEqual([]);
   });
 
+  it('can save again after a write that the disk refused', async () => {
+    const tab = await openTab();
+    jest
+      .spyOn(tab.store, 'write')
+      .mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await expect(
+      tab.db.notes.insert({ id: 'a', text: 'lost' }),
+    ).rejects.toThrow('quota exceeded');
+    expect(await texts(tab)).toEqual([]);
+    await tab.db.notes.insert({ id: 'b', text: 'saved' });
+
+    expect(await texts(tab)).toEqual(['saved']);
+  });
+
   it('refuses attachments', async () => {
     const tab = await openTab();
     const write = tab.db.notes.storageInstance.bulkWrite(

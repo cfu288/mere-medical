@@ -159,8 +159,8 @@ export function getRxStorageEncryptedRows(
             id: (r.document as any)[primaryPath],
             doc: r.document,
           }));
+          await store.write(winners);
           return failStop(async () => {
-            await store.write(winners);
             const result = await inner.bulkWrite(rows, context);
             if (result.error.length !== categorized.errors.length) {
               throw new Error('memory and disk disagree on conflicts');
