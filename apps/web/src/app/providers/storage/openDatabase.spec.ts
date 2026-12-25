@@ -241,6 +241,13 @@ describe('opening the app database', () => {
       expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
     });
 
+    it('keeps the current records when the older ones are gone', async () => {
+      await deleteLegacyPlain();
+      await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
+
+      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
+    });
+
     it('keeps the current records when the copy was interrupted twice', async () => {
       const state = await readAppState();
       await writeAppState({ ...(state as AppState), attempts: 2 });
@@ -285,8 +292,7 @@ describe('opening the app database', () => {
             throw new Error('stopped');
           return realDelete(name);
         });
-      jest.spyOn(console, 'error').mockImplementation(() => undefined);
-      await close(await start('old password'));
+      await expect(start('old password')).rejects.toThrow('stopped');
       expect((await readAppState())?.cleanup).toEqual(['plain:0']);
       spy.mockRestore();
 
@@ -346,6 +352,33 @@ describe('opening the app database', () => {
 
     expect(await selectedMode(true)).toBe('plain');
     expect(await names(await start())).toEqual(['Ada (migrated)']);
+  });
+
+  it('leaves no half-made unprotected copy when it starts over with a password', async () => {
+    await writeAppState({
+      mode: 'plain',
+      phase: 'ready',
+      attempts: 0,
+      cleanup: [],
+    });
+    const partial = await start();
+    await partial.user_documents.insert({ id: 'a', name: 'Ada' });
+    await close(partial);
+    await writeAppState({
+      mode: 'plain',
+      phase: 'copying',
+      attempts: 1,
+      cleanup: [],
+    });
+    await legacyEncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'Ada' }],
+    });
+
+    await expect(start()).rejects.toBeInstanceOf(ModeChangedError);
+    expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
+
+    const left = (await indexedDB.databases()).map((d) => d.name);
+    expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
   });
 
   it('offers the copy that was moved before an unrelated leftover', async () => {

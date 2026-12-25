@@ -545,9 +545,15 @@ async function copyLegacy(
     await keepPrevious(previous);
     throw new ModeChangeLostError();
   }
-  if (state && !previous && !(await legacyHolds(mode))) {
+  await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
+  if (state && !(await legacyHolds(mode))) {
+    if (previous) {
+      await keepPrevious(previous);
+      throw new ModeChangeLostError();
+    }
     const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
     if (await legacyHolds(other)) {
+      await deleteCopy(into);
       await writeAppState({
         mode: other,
         phase: 'copying',
@@ -557,7 +563,6 @@ async function copyLegacy(
       throw new ModeChangedError();
     }
   }
-  await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
   const source: LegacySource =
     password === undefined
       ? { encrypted: false }
@@ -596,22 +601,16 @@ async function copyLegacy(
     ) {
       throw new OldTabsOpenError();
     }
-    const ready: AppState = {
+    await writeAppState({
       mode,
       slot,
       phase: 'ready',
       attempts: 0,
       legacy: { mode, fingerprint, movedAt: Date.now() },
       cleanup: previous ? [copyId(previous)] : [],
-    };
-    await writeAppState(ready);
+    });
     console.debug(`storage: copied and verified ${copied} records`);
-    if (previous) {
-      await deleteCopy(previous)
-        .then(() => writeAppState({ ...ready, cleanup: [] }))
-        .catch(console.error);
-    }
-    return db;
+    if (!previous) return db;
   } catch (e) {
     await closeDatabase(db);
     if (e instanceof OldTabsOpenError) {
@@ -624,6 +623,15 @@ async function copyLegacy(
       throw e;
     }
     if (attempts + 1 >= MAX_ATTEMPTS) throw new UpdateFailedError(e);
+    throw e;
+  }
+  try {
+    await deleteCopy(previous);
+    const done = await readAppState();
+    if (done) await writeAppState({ ...done, cleanup: [] });
+    return db;
+  } catch (e) {
+    await closeDatabase(db);
     throw e;
   }
 }

@@ -18,7 +18,7 @@ export type AppState = {
   slot?: Slot;
   phase: 'copying' | 'ready';
   attempts: number;
-  /** Original pre-upgrade mode and fingerprint; stays unchanged across mode switches. */
+  /** Pre-upgrade mode and fingerprint; cleared once deleted, rewritten on older restore. */
   legacy?: {
     mode: Mode;
     fingerprint: string;

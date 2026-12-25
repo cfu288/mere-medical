@@ -18,8 +18,9 @@ the active `mode` (`plain` or `encrypted`), `slot`, and `phase` (`copying` or
 
 Each mode has two database names: slot `0` and slot `1` (suffix `_b`). Because
 IndexedDB cannot rename a database, a replacement is built in the inactive slot
-and activated by one durable app-state write. Backup imports use slots;
-encryption changes do not because the two modes already have different names.
+and activated by one durable app-state write. Backup imports and replacing
+current records with an older copy in the same mode use slots; encryption
+changes do not because the two modes already have different names.
 
 ## Changing databases
 

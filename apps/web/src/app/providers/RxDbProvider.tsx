@@ -168,18 +168,21 @@ export function RxDbProvider(props: RxDbProviderProps) {
   };
 
   const tellAboutRecords = async (locked: boolean, damaged = 0) => {
-    const older = await legacyStatus();
+    const older = await legacyStatus().catch((e) => {
+      console.error(e);
+      return undefined;
+    });
     const notes = [];
     if (damaged > 0) {
       notes.push(
         `${damaged} records could not be read. Sync your connections to fetch them again.`,
       );
     }
-    if (older.unprotected) {
+    if (older?.unprotected) {
       notes.push(
         'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
       );
-    } else if (older.changed) {
+    } else if (older?.changed) {
       notes.push(
         older.restoreMode === 'encrypted' && !locked
           ? 'You set a password in an older version of Mere, but the records shown here are not protected, and newer ones may be missing. See "Records from before the update" in Settings.'
