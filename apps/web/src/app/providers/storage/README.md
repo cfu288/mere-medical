@@ -10,28 +10,30 @@ and changes it safely (RxDB 13 to 17 update, encryption toggle, backup import).
   and each document is an AES-GCM encrypted row in IndexedDB (`rowStore.ts`
   holds the row format and keys; `encryptedRowsStorage.ts` wraps it for RxDB).
 
-## App state and slots
+## Storage state and slots
 
-`appState.ts` stores one durable record in IndexedDB (`mere_app_state`) with
-the active `mode` (`plain` or `encrypted`), `slot`, and `phase` (`copying` or
-`ready`). It is the single source of truth.
+`storageState.ts` stores one durable record in IndexedDB (`mere_app_state`)
+with the active `mode` (`plain` or `encrypted`), `slot`, and `phase`
+(`copying`, `unconfirmed`, or `ready`). `unconfirmed` also holds
+`expectedCounts` and `previous`. All updates go through `storageStateReducer`
+via `updateStorageState` in one transaction: disallowed transitions throw, and
+an unknown saved state stops startup with nothing deleted.
 
 Each mode has two database names: slot `0` and slot `1` (suffix `_b`). Because
 IndexedDB cannot rename a database, a replacement is built in the inactive slot
-and activated by one durable app-state write. Backup imports use slots;
-encryption changes do not because the two modes already have different names.
+and activated by one durable state write. Backup imports use slots; encryption
+changes do not because the two modes already have different names.
 
 ## Changing databases
 
 Every change builds the new copy beside the old one, verifies it, and flips the
-app state record with one durable write. After an encryption change, the app
-reopens and checks the new database and deletes every other Mere database before
+state record with one durable write. After an encryption change, the app reopens
+and checks the new database and deletes every other Mere database before
 reporting success (`finishModeChange`); only a backup import or an interrupted
-change leaves this cleanup to the next start. At each start, an unconfirmed
-change must open and hold the recorded record counts per collection; one
-failure of any kind except a wrong password reverts to the previous database.
-Every Mere database other than the active one is then deleted. Any
-interruption leaves a complete DB.
+change leaves this cleanup to the next start. At each start, an `unconfirmed`
+database must open and hold `expectedCounts` per collection; any failure except
+a wrong password reverts to `previous`. Every Mere database other than the
+active one is then deleted. Any interruption leaves a complete DB.
 
 - **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
   data and leaves the original untouched so a rollback still finds it.
@@ -60,7 +62,7 @@ previous-release tabs and has the user close them before their data is copied.
 ## Files
 
 - `openDatabase.ts` — entry point; opens the active DB and runs startup flow.
-- `appState.ts` — reads and durably writes the active-database state record.
+- `storageState.ts` — reads, validates, and durably transitions storage state.
 - `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.
 - `encryptedRowsStorage.ts` — RxDB storage over `rowStore.ts` and memory.
 - `copyInto.ts` — verified batch copy routine shared by all three flows.

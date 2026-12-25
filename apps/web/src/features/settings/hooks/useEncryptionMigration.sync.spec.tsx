@@ -27,7 +27,6 @@ jest.mock('../../../app/providers/storage/copyInto');
 jest.mock('../../../app/providers/storage/recovery', () => ({
   legacyStatus: async () => ({
     exists: false,
-    expires: false,
     unprotected: false,
   }),
 }));
@@ -56,6 +55,8 @@ jest.mock('../../../services/fhir/sync/resolveSyncContext', () => ({
 jest.mock('../../../services/fhir/Epic', () => ({
   sync: { syncAllRecords: jest.fn() },
 }));
+
+const withPassword = { mode: 'encrypted', password: 'password' } as const;
 
 function deferred() {
   let resolve!: () => void;
@@ -187,7 +188,7 @@ describe('encryption migration with background sync', () => {
       let migration!: Promise<void>;
       await act(async () => {
         migration = result.current.migration.migrate(
-          encrypted ? undefined : 'password',
+          encrypted ? { mode: 'plain' } : withPassword,
         );
       });
       await act(async () => {
@@ -211,7 +212,7 @@ describe('encryption migration with background sync', () => {
       let migration!: Promise<void>;
       await act(async () => {
         migration = result.current.migration.migrate(
-          encrypted ? undefined : 'password',
+          encrypted ? { mode: 'plain' } : withPassword,
         );
       });
       expect(target.importJSON).toHaveBeenCalledTimes(1);
@@ -237,7 +238,7 @@ describe('encryption migration with background sync', () => {
       .mockRejectedValueOnce(new Error('your records were just replaced'));
     const { result } = setup();
 
-    await act(async () => result.current.migration.migrate('password'));
+    await act(async () => result.current.migration.migrate(withPassword));
 
     expect(createOtherModeDatabase).not.toHaveBeenCalled();
     expect(commitDatabase).not.toHaveBeenCalled();
@@ -256,7 +257,7 @@ describe('encryption migration with background sync', () => {
       let migration!: Promise<void>;
       await act(async () => {
         migration = result.current.migration.migrate(
-          encrypted ? undefined : 'password',
+          encrypted ? { mode: 'plain' } : withPassword,
         );
       });
       await act(async () => {
@@ -296,7 +297,7 @@ describe('encryption migration with background sync', () => {
     });
     let migration!: Promise<void>;
     await act(async () => {
-      migration = result.current.migration.migrate('password');
+      migration = result.current.migration.migrate(withPassword);
     });
     expect(source.exportJSON).not.toHaveBeenCalled();
     await act(async () => {
@@ -322,7 +323,7 @@ describe('encryption migration with background sync', () => {
     });
     let migration!: Promise<void>;
     await act(async () => {
-      migration = result.current.migration.migrate('password');
+      migration = result.current.migration.migrate(withPassword);
       response.resolve();
     });
     expect(recordSyncError).toHaveBeenCalledTimes(1);
@@ -340,7 +341,7 @@ describe('encryption migration with background sync', () => {
     });
     const { result } = setup();
     await act(async () => {
-      await result.current.migration.migrate('password');
+      await result.current.migration.migrate(withPassword);
     });
     await act(async () => {
       result.current.dispatch(job());
@@ -364,8 +365,8 @@ describe('encryption migration with background sync', () => {
       const { result } = setup();
       const { migrate } = result.current.migration;
       await act(async () => {
-        await migrate('password');
-        await migrate('password');
+        await migrate(withPassword);
+        await migrate(withPassword);
       });
       expect(result.current.migration.needsReload).toBe(true);
       expect(createOtherModeDatabase).toHaveBeenCalledTimes(1);
@@ -379,8 +380,8 @@ describe('encryption migration with background sync', () => {
     const { result } = setup();
     const { migrate } = result.current.migration;
     await act(async () => {
-      await migrate('password');
-      await migrate('password');
+      await migrate(withPassword);
+      await migrate(withPassword);
     });
     expect(createOtherModeDatabase).toHaveBeenCalledTimes(1);
     expect(commitDatabase).toHaveBeenCalledTimes(1);
@@ -392,8 +393,8 @@ describe('encryption migration with background sync', () => {
     const { result } = setup();
     const { migrate } = result.current.migration;
     await act(async () => {
-      await migrate('password');
-      await migrate('password');
+      await migrate(withPassword);
+      await migrate(withPassword);
     });
     expect(result.current.migration.error).toBe('');
     expect(createOtherModeDatabase).toHaveBeenCalledTimes(2);
@@ -408,7 +409,7 @@ describe('encryption migration with background sync', () => {
     source.exportJSON.mockRejectedValue(new Error('Export failed'));
     let migration!: Promise<void>;
     await act(async () => {
-      migration = result.current.migration.migrate('password');
+      migration = result.current.migration.migrate(withPassword);
       result.current.dispatch(job());
     });
     await act(async () => {
@@ -499,7 +500,7 @@ describe('encryption migration with background sync', () => {
         let migration!: Promise<void>;
         await act(async () => {
           migration = result.current.migration.migrate(
-            encrypted ? undefined : 'password',
+            encrypted ? { mode: 'plain' } : withPassword,
           );
         });
         await act(async () => {

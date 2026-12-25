@@ -119,7 +119,7 @@ describe('backups', () => {
     installFakeBrowserStorage();
     await legacyPlainCollection('user_documents', 1, [{ id: 'a' }]);
 
-    const blob = await exportLegacyBackup({ encrypted: false }, specs);
+    const blob = await exportLegacyBackup({ mode: 'plain' }, specs);
     const text = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);

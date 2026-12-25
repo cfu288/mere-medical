@@ -10,7 +10,7 @@ import {
   damagedRecords,
   openAppDatabase,
   selectedMode,
-  type OpenHooks,
+  type OpeningStep,
 } from './storage/openDatabase';
 import { legacyStatus } from './storage/recovery';
 import { holdShared } from './storage/tabLock';
@@ -63,21 +63,19 @@ describe('RxDbProvider', () => {
     jest.mocked(selectedMode).mockResolvedValue('plain');
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: false,
-      expires: false,
       unprotected: false,
     });
   });
 
   it.each([
     ['unprotected', /not protected by your password/],
-    ['changed', /saved records on this device that are not shown/],
+    ['uncopiedMode', /saved records on this device that are not shown/],
   ])('tells the user about an older copy that is %s', async (what, text) => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: false,
       unprotected: false,
-      [what]: what === 'changed' ? 'plain' : true,
+      [what]: what === 'uncopiedMode' ? 'plain' : true,
     });
 
     renderApp();
@@ -91,7 +89,6 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: false,
       unprotected: true,
     });
     renderApp();
@@ -191,20 +188,20 @@ describe('RxDbProvider', () => {
   });
 
   it('asks the user to close tabs that still run the previous version', async () => {
-    let hooks: OpenHooks = {};
-    jest.mocked(openAppDatabase).mockImplementation((_password, given) => {
-      hooks = given ?? {};
+    let progress: (step: OpeningStep) => void = () => undefined;
+    jest.mocked(openAppDatabase).mockImplementation((_access, onProgress) => {
+      progress = onProgress ?? progress;
       return new Promise(() => undefined);
     });
     renderApp();
     await act(async () => undefined);
 
-    act(() => hooks.onOldTabs?.(2));
+    act(() => progress({ name: 'waiting-for-tabs', tabs: 2 }));
     expect(screen.getByRole('status').textContent).toContain(
       'Close the other Mere tabs (2)',
     );
 
-    act(() => hooks.onOldTabs?.(0));
+    act(() => progress({ name: 'starting' }));
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -219,6 +216,38 @@ describe('RxDbProvider', () => {
     await screen.findByText('The update could not finish on this device');
     screen.getByRole('button', { name: 'Try again' });
     screen.getByRole('button', { name: 'Download my records' });
+  });
+
+  it('keeps recovery on screen while the password is edited', async () => {
+    useEncryptedMode();
+    jest
+      .mocked(openAppDatabase)
+      .mockRejectedValue(
+        Object.assign(new Error('failed'), { name: 'UpdateFailedError' }),
+      );
+    renderApp();
+    const password = await screen.findByPlaceholderText('Password');
+    fireEvent.change(password, { target: { value: 'wrogn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    await screen.findByRole('button', { name: 'Download my records' });
+
+    fireEvent.change(password, { target: { value: 'wrong' } });
+
+    screen.getByRole('button', { name: 'Download my records' });
+  });
+
+  it('offers a reload when the saved storage state cannot be read', async () => {
+    jest.mocked(selectedMode).mockRejectedValue(
+      Object.assign(new Error('unknown'), {
+        name: 'UnknownStorageStateError',
+      }),
+    );
+    renderApp();
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'does not recognize how your records are stored',
+    );
+    expect(openAppDatabase).not.toHaveBeenCalled();
   });
 
   it('says that it needs HTTPS on an insecure address', async () => {

@@ -6,9 +6,9 @@ import {
   primaryOf,
   streamLegacy,
   type CollectionSpec,
-  type LegacySource,
 } from './legacy/reader';
 import hashVersions from './schemaHashVersions.json';
+import type { Access } from './storageState';
 
 // RxDB dumps identify schemas by hash, not version; add each shipped schema
 // hash to schemaHashVersions.json so older backups can still migrate.
@@ -118,10 +118,10 @@ export async function replaceWithBackup(
 }
 
 export async function exportLegacyBackup(
-  source: LegacySource,
+  access: Access,
   specs: Record<string, CollectionSpec>,
 ): Promise<Blob> {
-  const stream = await streamLegacy(source, specs);
+  const stream = await streamLegacy(access, specs);
   const collections = new Map<string, any[]>();
   for await (const { collection, docs } of stream.batches) {
     collections.set(collection, [

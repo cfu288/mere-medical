@@ -4,6 +4,7 @@
 // password), runs Mere's schema migration strategies to the current version, and never writes.
 
 import { idbExists, openExisting } from '../idb';
+import type { Access } from '../storageState';
 import {
   LEGACY_DEXIE_INTERNAL_IDB,
   legacyDexieIdb,
@@ -15,9 +16,6 @@ export type CollectionSpec = {
   schema: { version: number; primaryKey: any };
   migrationStrategies: Record<number, (doc: any) => any>;
 };
-export type LegacySource =
-  | { encrypted: false }
-  | { encrypted: true; password: string };
 export type LegacyBatch = { collection: string; docs: any[] };
 export type LegacyStream = {
   batches: AsyncGenerator<LegacyBatch>;
@@ -171,15 +169,16 @@ async function listedVersions(loki: any | undefined) {
 }
 
 export async function streamLegacy(
-  source: LegacySource,
+  access: Access,
   specs: Record<string, CollectionSpec>,
   batchSize = 500,
 ): Promise<LegacyStream> {
-  const file = source.encrypted
-    ? await decryptLokiFile(source.password)
-    : undefined;
+  const file =
+    access.mode === 'encrypted'
+      ? await decryptLokiFile(access.password)
+      : undefined;
   const loki = file?.loki;
-  if (source.encrypted && !loki)
+  if (access.mode === 'encrypted' && !loki)
     throw new Error('no encrypted data from before the upgrade');
   const listed = await listedVersions(loki);
   const plan: { name: string; spec: CollectionSpec; version: number }[] = [];

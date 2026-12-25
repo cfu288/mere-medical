@@ -1,19 +1,14 @@
 import { useState } from 'react';
-import type { Mode } from './storage/appState';
 import { downloadLegacy, retryUpdate, startFresh } from './storage/recovery';
+import type { Access } from './storage/storageState';
 
 type UpdateRecoveryProps = {
-  mode: Mode;
-  password?: string;
+  access: Access;
   /** Diagnostic text for clipboard; must not include record content. */
   details: string;
 };
 
-export function UpdateRecovery({
-  mode,
-  password,
-  details,
-}: UpdateRecoveryProps) {
+export function UpdateRecovery({ access, details }: UpdateRecoveryProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const run = (action: () => Promise<void>) => async () => {
@@ -57,9 +52,7 @@ export function UpdateRecovery({
         type="button"
         disabled={busy}
         className={button}
-        onClick={run(() =>
-          downloadLegacy(mode === 'encrypted' ? password : undefined),
-        )}
+        onClick={run(() => downloadLegacy(access))}
       >
         Download my records
       </button>
@@ -71,7 +64,7 @@ export function UpdateRecovery({
         disabled={busy}
         className={button}
         onClick={run(async () => {
-          await startFresh(mode);
+          await startFresh(access.mode);
           window.location.reload();
         })}
       >

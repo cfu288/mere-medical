@@ -19,7 +19,6 @@ describe('LegacyDataSetting', () => {
   it('shows nothing when no old copy exists', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: false,
-      expires: true,
       unprotected: false,
     });
     const { container } = render(<LegacyDataSetting />);
@@ -31,7 +30,6 @@ describe('LegacyDataSetting', () => {
   it('deletes the old copy only after a second, explicit click', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: true,
       unprotected: false,
     });
     render(<LegacyDataSetting />);
@@ -48,25 +46,26 @@ describe('LegacyDataSetting', () => {
     );
   });
 
-  it.each([true, false])(
-    'promises automatic deletion only when it will happen (%s)',
-    async (expires) => {
+  it.each([undefined, 'plain'] as const)(
+    'promises automatic deletion only when it will happen (records not copied: %s)',
+    async (uncopiedMode) => {
       jest.mocked(legacyStatus).mockResolvedValue({
         exists: true,
-        expires,
+        uncopiedMode,
         unprotected: false,
       });
       render(<LegacyDataSetting />);
 
       await screen.findByText(/older copy of your records/);
-      expect(!!screen.queryByText(/deletes it the next time/)).toBe(expires);
+      expect(!!screen.queryByText(/deletes it the next time/)).toBe(
+        !uncopiedMode,
+      );
     },
   );
 
   it('warns when the older copy is readable although a password is set', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: false,
       unprotected: true,
     });
     render(<LegacyDataSetting />);
@@ -75,39 +74,35 @@ describe('LegacyDataSetting', () => {
   });
 
   it.each([
-    ['plain', undefined],
-    ['encrypted', 'old password'],
+    { mode: 'plain' },
+    { mode: 'encrypted', password: 'old password' },
   ] as const)(
-    'offers to download records the previous version changed (%s)',
-    async (changed, password) => {
+    'offers to download records the previous version changed ($mode)',
+    async (access) => {
       jest.mocked(legacyStatus).mockResolvedValue({
         exists: true,
-        changed,
-        expires: false,
+        uncopiedMode: access.mode,
         unprotected: false,
       });
       render(<LegacyDataSetting />);
       const button = await screen.findByRole('button', {
         name: 'Download older records',
       });
-      if (password) {
+      if (access.mode === 'encrypted') {
         fireEvent.change(
           screen.getByLabelText('Password from the older version'),
-          { target: { value: password } },
+          { target: { value: access.password } },
         );
       }
       fireEvent.click(button);
 
-      await waitFor(() =>
-        expect(downloadLegacy).toHaveBeenCalledWith(password),
-      );
+      await waitFor(() => expect(downloadLegacy).toHaveBeenCalledWith(access));
     },
   );
 
   it('reports a failed delete and keeps the section', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: true,
       unprotected: false,
     });
     jest.mocked(deleteLegacy).mockRejectedValue(new Error('blocked'));

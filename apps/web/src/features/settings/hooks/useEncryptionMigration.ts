@@ -11,7 +11,6 @@ import {
 import {
   assertSelected,
   closeDatabase,
-  collectionCounts,
   commitDatabase,
   createOtherModeDatabase,
   damagedRecords,
@@ -22,6 +21,7 @@ import {
   type AppDatabase,
 } from '../../../app/providers/storage/openDatabase';
 import { legacyStatus } from '../../../app/providers/storage/recovery';
+import type { Access } from '../../../app/providers/storage/storageState';
 import { withExclusive } from '../../../app/providers/storage/tabLock';
 
 const BATCH_SIZE = 500;
@@ -76,48 +76,144 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
 
 type MigrationState =
   | { status: 'idle' }
-  | { status: 'processing' }
-  | { status: 'failed'; error: string; needsReload: boolean };
+  | {
+      status: 'processing';
+      encrypting: boolean;
+      step: 'checking' | 'copying' | 'source-closed' | 'switched';
+    }
+  | { status: 'failed'; error: string; needsReload: boolean }
+  | { status: 'done' };
+
+type MigrationAction =
+  | { type: 'START'; encrypting: boolean }
+  | { type: 'COPYING' }
+  | { type: 'SOURCE_CLOSED' }
+  | { type: 'SWITCHED' }
+  | { type: 'SWITCH_UNDONE' }
+  | { type: 'SUCCEEDED' }
+  | { type: 'FAILED'; error: unknown; cleanupFailed: boolean };
+
+const canStart = (state: MigrationState) =>
+  state.status === 'idle' || (state.status === 'failed' && !state.needsReload);
+
+function failureMessage(
+  encrypting: boolean,
+  error: unknown,
+  needsReload: boolean,
+) {
+  if (error instanceof UnsafeChange) return error.message;
+  if ((error as Error)?.name === 'OtherTabsOpenError')
+    return "Close other Mere tabs, then try again. Your records weren't changed.";
+  return (
+    `Couldn't ${encrypting ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
+    (needsReload ? 'Reload Mere before you try again.' : 'Please try again.')
+  );
+}
+
+/**
+ * Tracks how far an encryption change got, because that decides what a failure
+ * needs (before source-closed: try again; source-closed: reload; switched:
+ * reload to finish). Steps move only forward except SWITCH_UNDONE.
+ */
+export function encryptionMigrationReducer(
+  state: MigrationState,
+  action: MigrationAction,
+): MigrationState {
+  if (action.type === 'START') {
+    if (!canStart(state)) return state;
+    return {
+      status: 'processing',
+      encrypting: action.encrypting,
+      step: 'checking',
+    };
+  }
+  if (state.status !== 'processing') return state;
+
+  switch (action.type) {
+    case 'COPYING':
+      return state.step === 'checking' ? { ...state, step: 'copying' } : state;
+
+    case 'SOURCE_CLOSED':
+      return state.step === 'copying'
+        ? { ...state, step: 'source-closed' }
+        : state;
+
+    case 'SWITCHED':
+      return state.step === 'source-closed'
+        ? { ...state, step: 'switched' }
+        : state;
+
+    case 'SWITCH_UNDONE':
+      return state.step === 'switched'
+        ? { ...state, step: 'source-closed' }
+        : state;
+
+    case 'SUCCEEDED':
+      return state.step === 'switched' ? { status: 'done' } : state;
+
+    case 'FAILED': {
+      if (state.step === 'switched') {
+        return {
+          status: 'failed',
+          error: state.encrypting
+            ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere to finish.'
+            : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere to finish.',
+          needsReload: true,
+        };
+      }
+      const needsReload =
+        state.step === 'source-closed' || action.cleanupFailed;
+      return {
+        status: 'failed',
+        error: failureMessage(state.encrypting, action.error, needsReload),
+        needsReload,
+      };
+    }
+  }
+}
 
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const pauseSyncJobs = usePauseSyncJobs();
   const updateLocalConfig = useUpdateLocalConfig();
-  const running = useRef(false);
-  const [state, setState] = useState<MigrationState>({ status: 'idle' });
-  const needsReload = state.status === 'failed' && state.needsReload;
+  // Holds the state between renders so a second call before React re-renders sees the current one.
+  const latest = useRef<MigrationState>({ status: 'idle' });
+  const [state, setState] = useState(latest.current);
+  const dispatch = useCallback((action: MigrationAction) => {
+    latest.current = encryptionMigrationReducer(latest.current, action);
+    setState(latest.current);
+  }, []);
 
   const migrate = useCallback(
-    async (password?: string) => {
-      if (running.current || needsReload) return;
-      running.current = true;
-      setState({ status: 'processing' });
-      const encrypted = password !== undefined;
-      let target: AppDatabase | undefined;
+    async (access: Access) => {
+      if (!canStart(latest.current)) return;
+      const encrypting = access.mode === 'encrypted';
+      dispatch({ type: 'START', encrypting });
+      let uncommitted: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
-      let committed = false;
-      let sourceClosed = false;
 
       try {
         if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
         await withExclusive(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertSelected(db);
-          if (encrypted && (await legacyStatus()).changed) {
+          if (encrypting && (await legacyStatus()).uncopiedMode) {
             throw new UnsafeChange('diverged');
           }
           // Pull writes another tab committed right before releasing the shared lock.
           await syncDatabase(db);
           // syncDatabase may have encountered newly unreadable rows.
           if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
-          target = await createOtherModeDatabase(password);
+          dispatch({ type: 'COPYING' });
+          const target = await createOtherModeDatabase(access);
+          uncommitted = target;
           await copyInto(target, allDocuments(db));
           await flushDatabase(target);
           // withExclusive only blocks other tabs; closeDatabase drains in-flight local writes and blocks new ones.
           let lateWrites = 0;
           const changes = db.$.subscribe(() => lateWrites++);
           await assertSameContent(db, target);
-          sourceClosed = true;
+          dispatch({ type: 'SOURCE_CLOSED' });
           await closeDatabase(db);
           changes.unsubscribe();
           if (lateWrites > 0) {
@@ -125,71 +221,48 @@ export function useEncryptionMigration(onSuccess: () => void) {
               'records changed while encryption was being changed',
             );
           }
-          await commitDatabase(target, await collectionCounts(target));
-          committed = true;
-          updateLocalConfig({ use_encrypted_database: encrypted });
+          await commitDatabase(target);
+          dispatch({ type: 'SWITCHED' });
+          uncommitted = undefined;
+          // Sync stays paused through the reload: queued jobs still hold the source.
+          resumeSyncJobs = undefined;
+          updateLocalConfig({ use_encrypted_database: encrypting });
           await closeDatabase(target);
-          await finishModeChange(password);
+          await finishModeChange(access);
           if ((await legacyStatus()).unprotected) {
             throw new Error('the copy from before the update is still there');
           }
-          // Sync stays paused through the reload: queued jobs still hold the source.
         });
         onSuccess();
-        setState({ status: 'idle' });
+        dispatch({ type: 'SUCCEEDED' });
         // The page has to reload now, so don't allow another migration.
         setTimeout(() => window.location.reload(), 0);
-      } catch (e) {
-        console.error(e);
-        if ((e as Error)?.name === 'ModeChangeLostError') {
-          committed = false;
-          target = undefined;
-          updateLocalConfig({ use_encrypted_database: !encrypted });
-        }
-        if (committed) {
-          setState({
-            status: 'failed',
-            error: encrypted
-              ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere to finish.'
-              : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere to finish.',
-            needsReload: true,
-          });
-          return;
+      } catch (error) {
+        console.error(error);
+        if ((error as Error)?.name === 'ModeChangeLostError') {
+          dispatch({ type: 'SWITCH_UNDONE' });
+          updateLocalConfig({ use_encrypted_database: !encrypting });
         }
         let cleanupFailed = false;
-        if (target) {
+        if (uncommitted) {
           try {
-            await destroyDatabase(target);
+            await destroyDatabase(uncommitted);
           } catch (e) {
             console.error(e);
             cleanupFailed = true;
           }
         }
         resumeSyncJobs?.();
-        const mustReload = cleanupFailed || sourceClosed;
-        setState({
-          status: 'failed',
-          error:
-            e instanceof UnsafeChange
-              ? e.message
-              : (e as Error)?.name === 'OtherTabsOpenError'
-                ? "Close other Mere tabs, then try again. Your records weren't changed."
-                : `Couldn't ${encrypted ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
-                  (mustReload
-                    ? 'Reload Mere before you try again.'
-                    : 'Please try again.'),
-          needsReload: mustReload,
-        });
-        running.current = mustReload;
+        dispatch({ type: 'FAILED', error, cleanupFailed });
       }
     },
-    [db, needsReload, onSuccess, pauseSyncJobs, updateLocalConfig],
+    [db, dispatch, onSuccess, pauseSyncJobs, updateLocalConfig],
   );
 
   return {
     migrate,
     isProcessing: state.status === 'processing',
     error: state.status === 'failed' ? state.error : '',
-    needsReload,
+    needsReload: state.status === 'failed' && state.needsReload,
   };
 }

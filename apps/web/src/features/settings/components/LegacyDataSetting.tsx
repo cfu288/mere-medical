@@ -7,15 +7,15 @@ import {
 } from '../../../app/providers/storage/recovery';
 
 const button =
-  'relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
+  'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
 export function LegacyDataSetting() {
   const [status, setStatus] = useState<LegacyStatus>({
     exists: false,
-    expires: false,
     unprotected: false,
   });
   const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
@@ -27,6 +27,7 @@ export function LegacyDataSetting() {
 
   const run = (action: () => Promise<void>) => async () => {
     setError('');
+    setBusy(true);
     try {
       await action();
     } catch (e) {
@@ -37,6 +38,7 @@ export function LegacyDataSetting() {
           : 'That did not work. Nothing was changed.',
       );
     }
+    setBusy(false);
     setConfirming(false);
   };
 
@@ -48,9 +50,9 @@ export function LegacyDataSetting() {
         </h2>
         <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
           An update to Mere left an older copy of your records on this device.{' '}
-          {status.expires
-            ? 'Mere deletes it the next time it opens, or you can delete it now.'
-            : 'You can delete it to free up space.'}{' '}
+          {status.uncopiedMode
+            ? 'You can delete it to free up space.'
+            : 'Mere deletes it the next time it opens, or you can delete it now.'}{' '}
           Only an older version of Mere needs it.
         </p>
         {status.unprotected && (
@@ -62,14 +64,14 @@ export function LegacyDataSetting() {
             the files on this device can read it until it is deleted.
           </p>
         )}
-        {status.changed && (
+        {status.uncopiedMode && (
           <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
             <p role="status">
               This copy holds records from an older version of Mere that are not
               in the records you see now. To use them, download them and import
               the file as a backup. Importing replaces the records you see now.
             </p>
-            {status.changed === 'encrypted' && (
+            {status.uncopiedMode === 'encrypted' && (
               <input
                 type="password"
                 autoComplete="off"
@@ -82,10 +84,13 @@ export function LegacyDataSetting() {
             )}
             <button
               type="button"
-              className="mt-2 underline"
+              disabled={busy}
+              className="mt-2 underline disabled:opacity-50"
               onClick={run(() =>
                 downloadLegacy(
-                  status.changed === 'encrypted' ? password : undefined,
+                  status.uncopiedMode === 'encrypted'
+                    ? { mode: 'encrypted', password }
+                    : { mode: 'plain' },
                 ),
               )}
             >
@@ -106,6 +111,7 @@ export function LegacyDataSetting() {
       {confirming ? (
         <button
           type="button"
+          disabled={busy}
           className={`${button} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
           onClick={run(async () => {
             await deleteLegacy();
@@ -117,6 +123,7 @@ export function LegacyDataSetting() {
       ) : (
         <button
           type="button"
+          disabled={busy}
           className={`${button} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
           onClick={() => setConfirming(true)}
         >

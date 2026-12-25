@@ -3,6 +3,7 @@ import React, {
   PropsWithChildren,
   useContext,
   useEffect,
+  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -13,6 +14,7 @@ import { AppLoadingSkeleton } from './AppLoadingSkeleton';
 import logo from '../../assets/img/white-logo.svg';
 import { useLocalConfig, useUpdateLocalConfig } from './LocalConfigProvider';
 import { DatabaseCollections } from './DatabaseCollections';
+import { openErrorMessage, startupReducer } from './startupReducer';
 import { UpdateRecovery } from './UpdateRecovery';
 import {
   prepareBackup,
@@ -24,7 +26,6 @@ import type { CollectionSpec } from './storage/legacy/reader';
 import { watchOldTabs } from './storage/oldTabs';
 import {
   closeDatabase,
-  collectionCounts,
   commitDatabase,
   createReplacementDatabase,
   damagedRecords,
@@ -35,6 +36,7 @@ import {
   selectedMode,
 } from './storage/openDatabase';
 import { legacyStatus } from './storage/recovery';
+import type { Access, Mode } from './storage/storageState';
 import { holdShared, listenForReload, withExclusive } from './storage/tabLock';
 
 export { databaseCollections };
@@ -78,7 +80,7 @@ export async function handleJSONDataImport(
       try {
         const written = await writeBackup(replacement, prepared);
         await flushDatabase(replacement);
-        await commitDatabase(replacement, await collectionCounts(replacement));
+        await commitDatabase(replacement);
         await closeDatabase(db);
         return written;
       } catch (e) {
@@ -95,27 +97,6 @@ export async function handleJSONDataImport(
   }
 }
 
-function openErrorMessage(err: unknown, encrypted: boolean): string {
-  const text = `${(err as Error)?.name} ${(err as Error)?.message}`;
-  switch ((err as Error)?.name) {
-    case 'WrongPasswordError':
-    case 'LegacyPasswordError':
-      return 'That password is not correct.';
-    case 'DamagedDatabaseError':
-      return 'Your password is correct, but the database is damaged and cannot be opened.';
-    case 'OldTabsOpenError':
-    case 'OtherTabsOpenError':
-      return 'Close other Mere tabs, then reload this page.';
-    default:
-      if (/quota/i.test(text)) {
-        return 'Your device is out of storage for Mere. Free some space and try again. Nothing was changed.';
-      }
-      return encrypted
-        ? 'There was an error decrypting your records with the provided password.'
-        : 'There was an error initializing the database. Please try again.';
-  }
-}
-
 async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
   const data = await fetch('/assets/demo.json');
   const json = await data.json();
@@ -123,49 +104,23 @@ async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
   return message;
 }
 
-type DbState =
-  | { status: 'idle' }
-  | { status: 'opening' }
-  | { status: 'ready'; db: RxDatabase<DatabaseCollections> }
-  | { status: 'error'; message: string; recover?: boolean };
-
 export function RxDbProvider(props: RxDbProviderProps) {
-  const [state, setState] = useState<DbState>({ status: 'idle' });
+  const [state, dispatch] = useReducer(
+    startupReducer,
+    IS_DEMO === 'enabled'
+      ? { status: 'opening', step: { name: 'starting' } }
+      : { status: 'finding-mode' },
+  );
   const notifyDispatch = useNotificationDispatch();
   const [password, setPassword] = useState<string>('');
   const localConfig = useLocalConfig();
   const updateLocalConfig = useUpdateLocalConfig();
-  const [modeKnown, setModeKnown] = useState(IS_DEMO === 'enabled');
-  const [oldTabs, setOldTabs] = useState(0);
-  const [copied, setCopied] = useState(0);
-  const encrypted = localConfig.use_encrypted_database === true;
+  const mode: Mode =
+    localConfig.use_encrypted_database === true ? 'encrypted' : 'plain';
 
-  // Never reset on success: toggling encryption updates localConfig before reload, and re-opening would run startup cleanup mid-migration.
-  const opening = useRef(false);
-  const lockHeld = useRef<Promise<void>>(Promise.resolve());
-
-  const hooks = { onOldTabs: setOldTabs, onCopied: setCopied };
-
-  const failed = (err: unknown) => {
-    console.error(err);
-    opening.current = false;
-    if (
-      ['ModeChangeLostError', 'ModeChangedError'].includes((err as Error)?.name)
-    ) {
-      window.location.reload();
-      return;
-    }
-    setState((current) =>
-      // Keep the app on screen if the user changes the encryption setting.
-      current.status === 'ready'
-        ? current
-        : {
-            status: 'error',
-            message: openErrorMessage(err, encrypted),
-            recover: (err as Error)?.name === 'UpdateFailedError',
-          },
-    );
-  };
+  // Stops a double click from opening the database twice before React re-renders.
+  const openStarted = useRef(false);
+  const startupReady = useRef<Promise<void>>(Promise.resolve());
 
   const tellAboutRecords = async (damaged = 0) => {
     const older = await legacyStatus().catch((e) => {
@@ -182,7 +137,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       notes.push(
         'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
       );
-    } else if (older?.changed) {
+    } else if (older?.uncopiedMode) {
       notes.push(
         'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
       );
@@ -195,119 +150,123 @@ export function RxDbProvider(props: RxDbProviderProps) {
     });
   };
 
-  const submitPassword = (password: string) => {
-    if (opening.current) return;
-    opening.current = true;
-    setState({ status: 'opening' });
-    lockHeld.current
-      .then(() => openAppDatabase(password, hooks))
+  const open = (access: Access) => {
+    if (openStarted.current) return;
+    openStarted.current = true;
+    dispatch({ type: 'OPEN' });
+    startupReady.current
+      .then(() =>
+        openAppDatabase(access, (step) => dispatch({ type: 'PROGRESS', step })),
+      )
       .then((db) => {
         setPassword('');
-        setState({ status: 'ready', db });
+        dispatch({ type: 'OPENED', db });
         tellAboutRecords(damagedRecords(db)).catch(console.error);
       })
-      .catch(failed);
+      .catch((error) => {
+        console.error(error);
+        openStarted.current = false;
+        if (
+          ['ModeChangeLostError', 'ModeChangedError'].includes(
+            (error as Error)?.name,
+          )
+        ) {
+          window.location.reload();
+          return;
+        }
+        dispatch({ type: 'OPEN_FAILED', mode: access.mode, error });
+      });
   };
 
   useEffect(() => {
-    if (IS_DEMO === 'enabled') return;
-    if (window.isSecureContext === false) {
-      setState({
-        status: 'error',
-        message:
-          'Mere needs a secure address (https://, or localhost) to store your records. Open it over HTTPS.',
-      });
-      return;
-    }
-    lockHeld.current = holdShared()
-      .then(() => selectedMode(localConfig.use_encrypted_database === true))
-      .then((mode) => {
-        const durable = mode === 'encrypted';
-        if (durable !== (localConfig.use_encrypted_database === true)) {
-          updateLocalConfig({ use_encrypted_database: durable });
-        }
-        setModeKnown(true);
-      });
-    lockHeld.current.catch(failed);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const keepReady = (next: DbState) => (current: DbState) =>
-      current.status === 'ready' ? current : next;
     if (IS_DEMO === 'enabled') {
-      // If this is a demo instance, load the demo data
-      setState(keepReady({ status: 'opening' }));
-      openDemoDatabase().then((db) => {
-        loadDemoData(db)
-          .then(() => {
+      openDemoDatabase()
+        .then(async (db) => {
+          try {
+            await loadDemoData(db);
             notifyDispatch({
               type: 'set_notification',
               message: `Welcome to the Mere Medical demo! We have added some test data for you. Some features are disabled while in demo mode.`,
               variant: 'success',
             });
-            setState({ status: 'ready', db });
-          })
-          .catch((error) => {
+          } catch (error) {
             notifyDispatch({
               type: 'set_notification',
               message: (error as Error).message,
               variant: 'error',
             });
-            setState({ status: 'ready', db });
-          });
-      }, failed);
-    } else if (modeKnown && localConfig.use_encrypted_database === false) {
-      // If not demo and not encrypted, load unencrypted db
-      if (opening.current) return;
-      opening.current = true;
-      setState(keepReady({ status: 'opening' }));
-      openAppDatabase(undefined, hooks)
-        .then((db) => {
-          setState(keepReady({ status: 'ready', db }));
-          tellAboutRecords().catch(console.error);
+          }
+          dispatch({ type: 'OPENED', db });
         })
-        .catch(failed);
+        .catch((error) => {
+          console.error(error);
+          dispatch({ type: 'OPEN_FAILED', mode: 'plain', error });
+        });
+      return;
     }
-    // Encrypted db is not automatically loaded, handled in submitPassword
+    if (window.isSecureContext === false) {
+      dispatch({
+        type: 'CANNOT_START',
+        message:
+          'Mere needs a secure address (https://, or localhost) to store your records. Open it over HTTPS.',
+      });
+      return;
+    }
+    startupReady.current = holdShared()
+      .then(() => selectedMode(mode === 'encrypted'))
+      .then((durable) => {
+        if (durable !== mode) {
+          updateLocalConfig({
+            use_encrypted_database: durable === 'encrypted',
+          });
+        }
+        dispatch({ type: 'MODE_FOUND', mode: durable });
+        if (durable === 'plain') open({ mode: 'plain' });
+      });
+    startupReady.current.catch((error) => {
+      console.error(error);
+      dispatch({
+        type: 'CANNOT_START',
+        message: openErrorMessage(error, mode),
+      });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localConfig.use_encrypted_database, notifyDispatch, modeKnown]);
+  }, []);
 
-  const recovery = state.status === 'error' && state.recover && (
+  const recovery = state.status === 'needs-recovery' && (
     <UpdateRecovery
-      mode={encrypted ? 'encrypted' : 'plain'}
-      password={password}
+      access={mode === 'encrypted' ? { mode, password } : { mode }}
       details={`Mere ${MERE_APP_VERSION}; ${navigator.userAgent}; storage update failed twice; ${
-        encrypted ? 'encrypted' : 'unencrypted'
+        mode === 'encrypted' ? 'encrypted' : 'unencrypted'
       }`}
     />
   );
 
   return (
     <>
-      {state.status === 'opening' && (oldTabs > 0 || copied > 0) && (
+      {state.status === 'opening' && state.step.name !== 'starting' && (
         <div
           role="status"
           className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/70 p-6"
         >
           <div className="max-w-md rounded-lg bg-white dark:bg-gray-900 p-6 text-center text-gray-800 dark:text-gray-200 shadow-xl">
-            {oldTabs > 0 ? (
+            {state.step.name === 'waiting-for-tabs' ? (
               <>
                 <p className="text-lg font-semibold">Mere was updated</p>
                 <p className="mt-2">
                   Close the other Mere{' '}
-                  {oldTabs === 1 ? 'tab' : `tabs (${oldTabs})`} still running
-                  the previous version, so your records can be updated. If you
-                  just changed something there, wait a few seconds first. This
-                  page continues by itself.
+                  {state.step.tabs === 1 ? 'tab' : `tabs (${state.step.tabs})`}{' '}
+                  still running the previous version, so your records can be
+                  updated. If you just changed something there, wait a few
+                  seconds first. This page continues by itself.
                 </p>
               </>
             ) : (
               <>
                 <p className="text-lg font-semibold">Updating your records</p>
                 <p className="mt-2">
-                  This happens once. {copied.toLocaleString()} records moved so
-                  far.
+                  This happens once. {state.step.copied.toLocaleString()}{' '}
+                  records moved so far.
                 </p>
               </>
             )}
@@ -326,7 +285,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
         leaveFrom="opacity-100"
         leaveTo="opacity-[.99]"
       >
-        {localConfig.use_encrypted_database === true ? (
+        {mode === 'encrypted' && state.status !== 'failed' ? (
           <>
             {state.status === 'ready' ? (
               <AppLoadingSkeleton ready />
@@ -348,7 +307,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
                       className="space-y-6"
                       onSubmit={(e) => {
                         e.preventDefault();
-                        submitPassword(password);
+                        open({ mode: 'encrypted', password });
                       }}
                     >
                       <div>
@@ -369,8 +328,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
                             value={password}
                             onChange={(e) => {
                               setPassword(e.target.value);
-                              state.status === 'error' &&
-                                setState({ status: 'idle' });
+                              dispatch({ type: 'PASSWORD_EDITED' });
                             }}
                             className={`focus:ring-primary-600 block w-full rounded-md border-0 bg-gray-100 dark:bg-gray-800 py-3 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600 placeholder:text-gray-700 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-inset ${
                               password === '' ? 'italic' : ''
@@ -387,9 +345,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
                         </button>
                       </div>
                       {/* error message */}
-                      {state.status === 'error' && !state.recover && (
+                      {state.status === 'locked' && state.error && (
                         <div className="text-center text-red-500 dark:text-red-400">
-                          {state.message}
+                          {state.error}
                         </div>
                       )}
                     </form>
@@ -403,7 +361,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
           <div className="mobile-full-height flex flex-1 flex-col justify-center">
             {recovery}
           </div>
-        ) : state.status === 'error' ? (
+        ) : state.status === 'failed' ? (
           <div
             role="alert"
             className="mobile-full-height flex flex-1 flex-col items-center justify-center p-4 text-center text-red-500 dark:text-red-400"

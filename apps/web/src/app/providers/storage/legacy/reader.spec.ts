@@ -8,8 +8,8 @@ import {
   LegacyPasswordError,
   streamLegacy,
   type CollectionSpec,
-  type LegacySource,
 } from './reader';
+import type { Access } from '../storageState';
 
 type Doc = Record<string, unknown>;
 
@@ -23,8 +23,8 @@ const specs: Record<string, CollectionSpec> = {
   },
 };
 
-async function read(source: LegacySource = { encrypted: false }) {
-  const stream = await streamLegacy(source, specs, 2);
+async function read(access: Access = { mode: 'plain' }) {
+  const stream = await streamLegacy(access, specs, 2);
   const docs: Doc[] = [];
   for await (const batch of stream.batches) docs.push(...batch.docs);
   return docs;
@@ -90,7 +90,7 @@ describe('reading data from before the upgrade', () => {
   });
 
   describe('encrypted', () => {
-    const source = { encrypted: true as const, password: 'correct horse' };
+    const source = { mode: 'encrypted' as const, password: 'correct horse' };
 
     beforeEach(() =>
       legacyEncryptedFile('correct horse', {
@@ -112,7 +112,7 @@ describe('reading data from before the upgrade', () => {
       'rejects the password %p before returning anything',
       async (password) => {
         await expect(
-          streamLegacy({ encrypted: true, password }, specs),
+          streamLegacy({ mode: 'encrypted', password }, specs),
         ).rejects.toBeInstanceOf(LegacyPasswordError);
       },
     );

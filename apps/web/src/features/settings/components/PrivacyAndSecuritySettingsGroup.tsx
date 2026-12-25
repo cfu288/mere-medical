@@ -189,7 +189,7 @@ function PasswordPromptModal({
           type="button"
           className=" bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 ml-4 inline-flex justify-center rounded-md border border-transparent px-4 py-2 align-middle text-sm font-medium text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:bg-gray-300 dark:disabled:bg-gray-600 disabled:text-gray-800 dark:disabled:text-gray-200"
           disabled={isProcessing || needsReload}
-          onClick={() => migrate()}
+          onClick={() => migrate({ mode: 'plain' })}
         >
           <p className={`${isProcessing ? 'mr-2' : ''}`}>Remove Password</p>
           {isProcessing && <ButtonLoadingSpinner />}
@@ -228,7 +228,7 @@ function DatabasePasswordModal({
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          await migrate(password);
+          await migrate({ mode: 'encrypted', password });
         }}
         className="w-full"
       >

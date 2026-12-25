@@ -73,7 +73,6 @@ describe('encryption toggle', () => {
     jest.mocked(damagedRecords).mockReturnValue(0);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      expires: false,
       unprotected: false,
     });
     jest.mocked(syncDatabase).mockImplementation(async () => {
@@ -136,7 +135,10 @@ describe('encryption toggle', () => {
   it("reads other tabs' last writes first, and selects the copy only after it is flushed (#449.3)", async () => {
     await toggle(false);
     await waitFor(() => expect(updateConfig).toHaveBeenCalled());
-    expect(createOtherModeDatabase).toHaveBeenCalledWith('test-password');
+    expect(createOtherModeDatabase).toHaveBeenCalledWith({
+      mode: 'encrypted',
+      password: 'test-password',
+    });
     expect(events).toEqual([
       'sync',
       'create',
@@ -151,7 +153,7 @@ describe('encryption toggle', () => {
   it('has the copy checked and the source deleted before it reports success', async () => {
     await toggle(true);
     await waitFor(() => expect(updateConfig).toHaveBeenCalled());
-    expect(createOtherModeDatabase).toHaveBeenCalledWith(undefined);
+    expect(createOtherModeDatabase).toHaveBeenCalledWith({ mode: 'plain' });
     expect(updateConfig).toHaveBeenCalledWith({
       use_encrypted_database: false,
     });
@@ -213,13 +215,16 @@ describe('encryption toggle', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(/could not be read/);
     expect(withExclusive).not.toHaveBeenCalled();
+
+    jest.mocked(damagedRecords).mockReturnValue(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Password' }));
+    await waitFor(() => expect(commitDatabase).toHaveBeenCalledTimes(1));
   });
 
   it('refuses to encrypt while the old copy holds changes made after the update', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      changed: 'plain',
-      expires: false,
+      uncopiedMode: 'plain',
       unprotected: false,
     });
     await toggle(false);
@@ -231,7 +236,7 @@ describe('encryption toggle', () => {
   });
 
   it('does not report success while the old copy is still readable', async () => {
-    const status = { exists: true, changed: false, expires: false };
+    const status = { exists: true };
     jest
       .mocked(legacyStatus)
       .mockResolvedValueOnce({ ...status, unprotected: false })

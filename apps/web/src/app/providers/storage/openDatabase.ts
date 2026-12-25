@@ -14,13 +14,6 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { RxDBUpdatePlugin } from 'rxdb/plugins/update';
 import { DatabaseCollections } from '../DatabaseCollections';
 import { RxDBRerunFailedQueryPlugin } from '../RxDBRerunFailedQueryPlugin';
-import {
-  readAppState,
-  writeAppState,
-  type AppState,
-  type Mode,
-  type Slot,
-} from './appState';
 import { databaseCollections } from './collections';
 import { copyInto } from './copyInto';
 import {
@@ -36,7 +29,7 @@ import {
   legacyPlainDatabases,
   legacyPlainHoldsRecords,
 } from './legacy/names';
-import { streamLegacy, type LegacySource } from './legacy/reader';
+import { streamLegacy } from './legacy/reader';
 import {
   OldTabsOpenError,
   oldTabsMayBeOpen,
@@ -48,6 +41,15 @@ import {
   rowStoreIdbName,
   WrongPasswordError,
 } from './rowStore';
+import {
+  readStorageState,
+  updateStorageState,
+  type Access,
+  type Copy,
+  type Mode,
+  type Slot,
+  type StorageState,
+} from './storageState';
 
 if (process.env.NODE_ENV === 'development') {
   addRxPlugin(RxDBDevModePlugin);
@@ -65,7 +67,6 @@ const MAX_ATTEMPTS = 2;
 export const START_LOCK = 'mere-start';
 
 export type AppDatabase = RxDatabase<DatabaseCollections>;
-type Copy = { mode: Mode; slot: Slot };
 
 const ALL_COPIES: Copy[] = [
   { mode: 'plain', slot: 0 },
@@ -80,10 +81,6 @@ const nameOf = (copy: Copy) =>
 const copyNamed = (name: string) =>
   ALL_COPIES.find((copy) => nameOf(copy) === name);
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
-const activeCopy = (state: AppState): Copy => ({
-  mode: state.mode,
-  slot: state.slot ?? 0,
-});
 
 export class UpdateFailedError extends Error {
   constructor(public readonly reason?: unknown) {
@@ -108,10 +105,12 @@ export class ModeChangeLostError extends Error {
   }
 }
 
-export type OpenHooks = {
-  onOldTabs?: (count: number) => void;
-  onCopied?: (count: number) => void;
-};
+export type OpeningStep =
+  | { name: 'starting' }
+  | { name: 'waiting-for-tabs'; tabs: number }
+  | { name: 'copying'; copied: number };
+
+type OnProgress = (step: OpeningStep) => void;
 
 const rowStores = new Map<
   string,
@@ -166,22 +165,21 @@ async function overRowStore(store: RowStore) {
 }
 
 async function openCopy(
-  copy: Copy,
-  password: string | undefined,
+  slot: Slot,
+  access: Access,
   createNew: boolean,
 ): Promise<AppDatabase | undefined> {
-  if (copy.mode === 'plain') {
-    return create(nameOf(copy), getRxStorageDexie(), true);
-  }
-  const store = await RowStore.open(nameOf(copy), password ?? '', {
+  const name = nameOf({ mode: access.mode, slot });
+  if (access.mode === 'plain') return create(name, getRxStorageDexie(), true);
+  const store = await RowStore.open(name, access.password, {
     create: createNew,
   });
   return store && overRowStore(store);
 }
 
-async function openOrCreateCopy(copy: Copy, password: string | undefined) {
-  const db = await openCopy(copy, password, true);
-  if (!db) throw new Error(`could not create ${nameOf(copy)}`);
+async function openOrCreateCopy(slot: Slot, access: Access) {
+  const db = await openCopy(slot, access, true);
+  if (!db) throw new Error(`could not create the ${access.mode} database`);
   return db;
 }
 
@@ -274,7 +272,7 @@ async function hasDocuments(db: AppDatabase) {
   return counts.some((n) => n > 0);
 }
 
-export async function collectionCounts(
+async function collectionCounts(
   db: AppDatabase,
 ): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
@@ -343,9 +341,10 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
   return parts.join('|') || 'none';
 }
 
-export async function legacyIntact(
-  legacy: NonNullable<AppState['legacy']>,
-): Promise<boolean> {
+export async function legacyIntact(legacy: {
+  mode: Mode;
+  fingerprint: string;
+}): Promise<boolean> {
   const current = await legacyFingerprint(legacy.mode);
   if (current === legacy.fingerprint) return true;
   if (legacy.mode !== 'plain' || current === 'none') return false;
@@ -357,7 +356,8 @@ export async function legacyIntact(
 
 export async function selectedMode(previousSetting: boolean): Promise<Mode> {
   return (
-    (await readAppState())?.mode ?? (previousSetting ? 'encrypted' : 'plain')
+    (await readStorageState())?.mode ??
+    (previousSetting ? 'encrypted' : 'plain')
   );
 }
 
@@ -365,11 +365,11 @@ export async function selectedMode(previousSetting: boolean): Promise<Mode> {
 // Finishes or undoes any interrupted change before opening, and copies
 // RxDB 13 records on the first start after an update.
 export function openAppDatabase(
-  password: string | undefined,
-  hooks: OpenHooks = {},
+  access: Access,
+  onProgress: OnProgress = () => undefined,
 ): Promise<AppDatabase> {
   return navigator.locks.request(START_LOCK, () =>
-    start(password, hooks),
+    start(access, onProgress),
   ) as unknown as Promise<AppDatabase>;
 }
 
@@ -378,9 +378,9 @@ export function openAppDatabase(
 // Keeps it, with no time limit, whenever it might hold records the new database
 // lacks.
 async function retireLegacy(db: AppDatabase): Promise<void> {
-  const state = await readAppState();
-  const legacy = state?.legacy;
-  if (!state || !legacy) return;
+  const state = await readStorageState();
+  if (state?.phase !== 'ready' || !state.legacy) return;
+  const { legacy } = state;
   if (damagedRecords(db) > 0 || !(await hasDocuments(db))) return;
 
   if (await oldTabsMayBeOpen()) return;
@@ -388,53 +388,59 @@ async function retireLegacy(db: AppDatabase): Promise<void> {
 
   if (legacy.mode === 'plain') await deleteLegacyPlain();
   else await deleteLegacyLokiFile();
-  await writeAppState({ ...state, legacy: undefined });
+  await updateStorageState({ type: 'LEGACY_DELETED' });
 }
 
 async function start(
-  password: string | undefined,
-  hooks: OpenHooks,
+  access: Access,
+  onProgress: OnProgress,
 ): Promise<AppDatabase> {
-  const mode: Mode = password === undefined ? 'plain' : 'encrypted';
-  const state = await readAppState();
+  const { mode } = access;
+  const state = await readStorageState();
   if (state && state.mode !== mode) throw new ModeChangedError();
-  const active: Copy = state ? activeCopy(state) : { mode, slot: 0 };
 
-  if (state?.phase === 'ready') {
-    const verified = state.verify && (await openVerified(state, password));
-    try {
-      for (const copy of ALL_COPIES) {
-        if (!sameCopy(copy, active) && (await copyExists(copy)))
-          await deleteCopy(copy);
-      }
-    } catch (e) {
-      if (verified) await closeDatabase(verified);
-      throw e;
+  switch (state?.phase) {
+    case undefined: {
+      if (await legacyHolds(mode)) return copyLegacy(access, state, onProgress);
+      const db = await openOrCreateCopy(0, access);
+      await updateStorageState({ type: 'STARTED_EMPTY', mode });
+      return db;
     }
-    const db = verified || (await openOrCreateCopy(active, password));
-    await retireLegacy(db).catch(console.error);
-    return db;
+
+    case 'copying':
+      return copyLegacy(access, state, onProgress);
+
+    case 'unconfirmed':
+    case 'ready': {
+      const verified =
+        state.phase === 'unconfirmed' && (await openVerified(state, access));
+      try {
+        for (const copy of ALL_COPIES) {
+          if (!sameCopy(copy, state) && (await copyExists(copy)))
+            await deleteCopy(copy);
+        }
+      } catch (e) {
+        if (verified) await closeDatabase(verified);
+        throw e;
+      }
+      const db = verified || (await openOrCreateCopy(state.slot, access));
+      await retireLegacy(db).catch(console.error);
+      return db;
+    }
   }
-  if (!state && !(await legacyHolds(mode))) {
-    const db = await openOrCreateCopy(active, password);
-    await writeAppState({ mode, phase: 'ready', attempts: 0 });
-    return db;
-  }
-  return copyLegacy(active, password, state, hooks);
 }
 
 // Opens a just-changed database, checks its record counts, and goes back to the previous one if that fails.
 async function openVerified(
-  state: AppState,
-  password: string | undefined,
+  state: Extract<StorageState, { phase: 'unconfirmed' }>,
+  access: Access,
 ): Promise<AppDatabase> {
-  const { verify = {}, previous, ...confirmed } = state;
   let db: AppDatabase | undefined;
   try {
-    db = await openCopy(activeCopy(state), password, false);
-    if (db && (await holdsCounts(db, verify))) {
-      // Clear verify/previous durably before deleting the old copy so a mid-delete crash cannot roll back to a half-deleted copy.
-      await writeAppState(confirmed);
+    db = await openCopy(state.slot, access, false);
+    if (db && (await holdsCounts(db, state.expectedCounts))) {
+      // Confirm durably before deleting the old copy so a mid-delete crash cannot roll back to a half-deleted copy.
+      await updateStorageState({ type: 'SWITCH_CONFIRMED' });
       return db;
     }
   } catch (e) {
@@ -442,55 +448,49 @@ async function openVerified(
     console.error(e);
   }
   if (db) await closeDatabase(db);
-  await writeAppState({ ...confirmed, ...previous });
+  await updateStorageState({ type: 'SWITCH_UNDONE' });
   throw new ModeChangeLostError();
 }
 
 async function copyLegacy(
-  into: Copy,
-  password: string | undefined,
-  state: AppState | undefined,
-  hooks: OpenHooks,
+  access: Access,
+  state: Extract<StorageState, { phase: 'copying' }> | undefined,
+  onProgress: OnProgress,
 ): Promise<AppDatabase> {
-  const { mode, slot } = into;
+  const { mode } = access;
+  const into: Copy = { mode, slot: state?.slot ?? 0 };
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
-  await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
+  await waitForNoOldTabs((tabs) =>
+    onProgress(
+      tabs > 0 ? { name: 'waiting-for-tabs', tabs } : { name: 'starting' },
+    ),
+  );
+  onProgress({ name: 'starting' });
   const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
   if (state && !(await legacyHolds(mode)) && (await legacyHolds(other))) {
     await deleteCopy(into);
-    await writeAppState({ mode: other, phase: 'copying', attempts: 0 });
+    await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: other });
     throw new ModeChangedError();
   }
-  const source: LegacySource =
-    password === undefined
-      ? { encrypted: false }
-      : { encrypted: true, password };
   // Decrypt before mutating state or deleting into, so a wrong password changes nothing.
-  const legacy = await streamLegacy(source, databaseCollections as any);
+  const legacy = await streamLegacy(access, databaseCollections as any);
   console.debug('storage: copying the records from before the update');
   // Use legacy.signature from the decrypted file so a save made since then is still detected.
   const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
-  const copying: AppState = {
-    mode,
-    slot,
-    phase: 'copying',
-    attempts,
-  };
-  await writeAppState({ ...copying, attempts: attempts + 1 });
+  await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteCopy(into);
-  const db = await openOrCreateCopy(into, password);
+  const db = await openOrCreateCopy(into.slot, access);
   try {
-    const copied = await copyInto(db, legacy.batches, hooks.onCopied);
+    const copied = await copyInto(db, legacy.batches, (copied) =>
+      onProgress({ name: 'copying', copied }),
+    );
     await flushDatabase(db);
     if ((await legacyFingerprint(mode)) !== fingerprint) {
       throw new OldTabsOpenError();
     }
-    await writeAppState({
-      mode,
-      slot,
-      phase: 'ready',
-      attempts: 0,
+    await updateStorageState({
+      type: 'COPY_FINISHED',
       legacy: { mode, fingerprint },
     });
     console.debug(`storage: copied and verified ${copied} records`);
@@ -499,7 +499,7 @@ async function copyLegacy(
     await closeDatabase(db);
     if (e instanceof OldTabsOpenError) {
       // Revert attempts increment; open old tabs are not a device failure.
-      await writeAppState(copying);
+      await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }
     if (attempts + 1 >= MAX_ATTEMPTS) throw new UpdateFailedError(e);
@@ -512,19 +512,15 @@ async function copyLegacy(
 // finishModeChange (or next start for backups or interrupted changes)
 // checks it and deletes the old one.
 export async function createOtherModeDatabase(
-  password: string | undefined,
+  access: Access,
 ): Promise<AppDatabase> {
-  const copy: Copy = {
-    mode: password === undefined ? 'plain' : 'encrypted',
-    slot: 0,
-  };
-  await deleteCopy(copy);
-  return openOrCreateCopy(copy, password);
+  await deleteCopy({ mode: access.mode, slot: 0 });
+  return openOrCreateCopy(0, access);
 }
 
 export async function assertSelected(db: AppDatabase): Promise<void> {
-  const state = await readAppState();
-  if (state && nameOf(activeCopy(state)) !== db.name) {
+  const state = await readStorageState();
+  if (state && nameOf(state) !== db.name) {
     throw new Error('your records were just replaced, reload Mere first');
   }
 }
@@ -537,15 +533,16 @@ export async function createReplacementDatabase(
   if (!from) throw new Error(`${current.name} is not a stored copy`);
   const copy: Copy = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
   await deleteCopy(copy);
-  if (copy.mode === 'plain') return openOrCreateCopy(copy, undefined);
+  if (copy.mode === 'plain')
+    return openOrCreateCopy(copy.slot, { mode: 'plain' });
   const rows = rowStores.get(current.name);
   if (!rows) throw new Error(`${current.name} is not open`);
   return overRowStore(await RowStore.createLike(rows.store, nameOf(copy)));
 }
 
-export function finishModeChange(password: string | undefined): Promise<void> {
+export function finishModeChange(access: Access): Promise<void> {
   return navigator.locks.request(START_LOCK, async () => {
-    await closeDatabase(await start(password, {}));
+    await closeDatabase(await start(access, () => undefined));
   }) as unknown as Promise<void>;
 }
 
@@ -554,23 +551,12 @@ export async function syncDatabase(db: AppDatabase) {
   await rowStores.get(db.name)?.storage.sync();
 }
 
-export async function commitDatabase(
-  target: AppDatabase,
-  counts: Record<string, number>,
-): Promise<void> {
-  const copy = copyNamed(target.name);
-  if (!copy) throw new Error(`${target.name} is not a stored copy`);
-  const state = await readAppState();
-  const previous: Copy = state
-    ? activeCopy(state)
-    : { mode: copy.mode === 'plain' ? 'encrypted' : 'plain', slot: 0 };
-  await writeAppState({
-    mode: copy.mode,
-    slot: copy.slot,
-    phase: 'ready',
-    attempts: 0,
-    legacy: state?.legacy,
-    verify: counts,
-    previous,
+export async function commitDatabase(target: AppDatabase): Promise<void> {
+  const to = copyNamed(target.name);
+  if (!to) throw new Error(`${target.name} is not a stored copy`);
+  await updateStorageState({
+    type: 'SWITCHED',
+    to,
+    expectedCounts: await collectionCounts(target),
   });
 }

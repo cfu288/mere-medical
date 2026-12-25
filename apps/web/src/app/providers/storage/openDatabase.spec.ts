@@ -4,7 +4,7 @@ import {
   legacyEncryptedFile,
   legacyPlainCollection,
 } from '../../../test-utils/legacyStorageFixtures';
-import { readAppState, writeAppState } from './appState';
+import { saveStorageState } from '../../../test-utils/storageState';
 import { deleteIdb, idbExists } from './idb';
 import {
   LEGACY_DEXIE_INTERNAL_IDB,
@@ -28,6 +28,7 @@ import {
   openAppDatabase,
   selectedMode,
   UpdateFailedError,
+  type OpeningStep,
 } from './openDatabase';
 import {
   DamagedDatabaseError,
@@ -35,6 +36,11 @@ import {
   rowStoreIdbName,
   WrongPasswordError,
 } from './rowStore';
+import {
+  readStorageState,
+  UnknownStorageStateError,
+  type Access,
+} from './storageState';
 
 jest.mock('./collections', () => ({
   databaseCollections: {
@@ -62,8 +68,10 @@ jest.mock('./oldTabs', () => ({
 }));
 
 let open: any[] = [];
+const access = (password?: string): Access =>
+  password === undefined ? { mode: 'plain' } : { mode: 'encrypted', password };
 async function start(password?: string) {
-  const db = await openAppDatabase(password);
+  const db = await openAppDatabase(access(password));
   open.push(db);
   return db as any;
 }
@@ -90,9 +98,9 @@ describe('opening the app database', () => {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
     const encrypted = await start('correct horse');
-    const plain: any = await createOtherModeDatabase(undefined);
+    const plain: any = await createOtherModeDatabase({ mode: 'plain' });
     await plain.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
-    await commitDatabase(plain, { user_documents: 1 });
+    await commitDatabase(plain);
     await close(encrypted);
     await plain.close();
     await close(await start());
@@ -116,18 +124,34 @@ describe('opening the app database', () => {
     const db = await start();
 
     expect(await names(db)).toEqual([]);
-    expect(await readAppState()).toMatchObject({
+    expect(await readStorageState()).toMatchObject({
       mode: 'plain',
       phase: 'ready',
     });
   });
 
+  it('deletes nothing when it does not know the saved state', async () => {
+    const db = await start();
+    await db.user_documents.insert({ id: 'a', name: 'Ada' });
+    await close(db);
+    await saveStorageState({
+      mode: 'plain',
+      slot: 0,
+      phase: 'from the future',
+    });
+
+    await expect(start()).rejects.toBeInstanceOf(UnknownStorageStateError);
+
+    await saveStorageState({ mode: 'plain', slot: 0, phase: 'ready' });
+    expect(await names(await start())).toEqual(['Ada']);
+  });
+
   it('takes the mode from the durable record, else from the previous setting', async () => {
     expect(await selectedMode(true)).toBe('encrypted');
-    await writeAppState({
+    await saveStorageState({
       mode: 'plain',
+      slot: 0,
       phase: 'ready',
-      attempts: 0,
     });
     expect(await selectedMode(true)).toBe('plain');
   });
@@ -155,22 +179,23 @@ describe('opening the app database', () => {
       const first = await start();
       await first.user_documents.insert({ id: 'stray', name: 'half copied' });
       await close(first);
-      await writeAppState({
+      await saveStorageState({
         mode: 'plain',
+        slot: 0,
         phase: 'copying',
         attempts: 1,
       });
 
       expect(await names(await start())).toEqual(['Ada (migrated)']);
-      expect(await readAppState()).toMatchObject({
+      expect(await readStorageState()).toMatchObject({
         phase: 'ready',
-        attempts: 0,
       });
     });
 
     it('stops copying after two failed attempts, until the user chooses', async () => {
-      await writeAppState({
+      await saveStorageState({
         mode: 'plain',
+        slot: 0,
         phase: 'copying',
         attempts: 2,
       });
@@ -179,15 +204,17 @@ describe('opening the app database', () => {
     });
 
     it('cancels the copy when a previous-version tab wrote during it', async () => {
-      const onCopied = () =>
-        void legacyPlainCollection('user_documents', 0, [
-          { id: 'b', name: 'Bob' },
-        ]);
+      const onProgress = ({ name }: OpeningStep) => {
+        if (name === 'copying')
+          void legacyPlainCollection('user_documents', 0, [
+            { id: 'b', name: 'Bob' },
+          ]);
+      };
 
       await expect(
-        openAppDatabase(undefined, { onCopied }),
+        openAppDatabase({ mode: 'plain' }, onProgress),
       ).rejects.toMatchObject({ name: 'OldTabsOpenError' });
-      expect(await readAppState()).toMatchObject({
+      expect(await readStorageState()).toMatchObject({
         phase: 'copying',
         attempts: 0,
       });
@@ -204,16 +231,21 @@ describe('opening the app database', () => {
       { id: 'patient-123', name: 'Ada', _meta: { lwt: 1 } },
     ]);
     const plain = await start();
-    expect(JSON.stringify(await readAppState())).not.toContain('patient-123');
-    const target: any = await createOtherModeDatabase('pw');
+    expect(JSON.stringify(await readStorageState())).not.toContain(
+      'patient-123',
+    );
+    const target: any = await createOtherModeDatabase({
+      mode: 'encrypted',
+      password: 'pw',
+    });
     await target.user_documents.insert({ id: 'patient-123' });
     await close(plain);
-    await commitDatabase(target, { user_documents: 1 });
+    await commitDatabase(target);
     await target.close();
 
-    await finishModeChange('pw');
+    await finishModeChange({ mode: 'encrypted', password: 'pw' });
 
-    expect((await readAppState())?.legacy).toBeUndefined();
+    expect(await readStorageState()).toMatchObject({ legacy: undefined });
   });
 
   it('ignores "start with no records" from a recovery screen that is out of date', async () => {
@@ -230,8 +262,9 @@ describe('opening the app database', () => {
     await legacyPlainCollection('user_documents', 0, [
       { id: 'a', name: 'Ada' },
     ]);
-    await writeAppState({
+    await saveStorageState({
       mode: 'encrypted',
+      slot: 0,
       phase: 'copying',
       attempts: 1,
     });
@@ -243,16 +276,17 @@ describe('opening the app database', () => {
   });
 
   it('leaves no half-made unprotected copy when it starts over with a password', async () => {
-    await writeAppState({
+    await saveStorageState({
       mode: 'plain',
+      slot: 0,
       phase: 'ready',
-      attempts: 0,
     });
     const partial = await start();
     await partial.user_documents.insert({ id: 'a', name: 'Ada' });
     await close(partial);
-    await writeAppState({
+    await saveStorageState({
       mode: 'plain',
+      slot: 0,
       phase: 'copying',
       attempts: 1,
     });
@@ -274,14 +308,14 @@ describe('opening the app database', () => {
     await legacyEncryptedFile('pw', {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
-    await writeAppState({
+    await saveStorageState({
       mode: 'encrypted',
+      slot: 0,
       phase: 'ready',
-      attempts: 0,
       legacy: { mode: 'encrypted', fingerprint: 'before the rollback' },
     });
 
-    expect((await legacyStatus()).changed).toBe('encrypted');
+    expect((await legacyStatus()).uncopiedMode).toBe('encrypted');
   });
 
   it('offers records the previous release saved after the old copy was deleted', async () => {
@@ -290,7 +324,7 @@ describe('opening the app database', () => {
       { id: 'r', name: 'Rollback' },
     ]);
 
-    expect(await legacyStatus()).toMatchObject({ changed: 'plain' });
+    expect(await legacyStatus()).toMatchObject({ uncopiedMode: 'plain' });
   });
 
   describe('the copy from before the upgrade, later on', () => {
@@ -345,7 +379,7 @@ describe('opening the app database', () => {
     it('creates nothing for a wrong password', async () => {
       await expect(start('wrong')).rejects.toBeInstanceOf(LegacyPasswordError);
 
-      expect(await readAppState()).toBeUndefined();
+      expect(await readStorageState()).toBeUndefined();
       expect(await idbExists(rowStoreIdbName(ENCRYPTED_DATABASE_NAME))).toBe(
         false,
       );
@@ -377,11 +411,10 @@ describe('opening the app database', () => {
     async function replaceWith(
       current: any,
       docs: { id: string; name: string }[],
-      expected = docs.length,
     ) {
       const replacement: any = await createReplacementDatabase(current);
       await replacement.user_documents.bulkInsert(docs);
-      await commitDatabase(replacement, { user_documents: expected });
+      await commitDatabase(replacement);
       await close(current);
       await replacement.close();
     }
@@ -398,7 +431,7 @@ describe('opening the app database', () => {
         await replaceWith(db, [{ id: 'new', name: 'from the backup' }]);
 
         expect(await names(await start(password))).toEqual(['from the backup']);
-        expect(await readAppState()).toMatchObject({ slot: 1 });
+        expect(await readStorageState()).toMatchObject({ slot: 1 });
         const [plain0, rows0] = await Promise.all([
           idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal'),
           idbExists(rowStoreIdbName(ENCRYPTED_DATABASE_NAME)),
@@ -410,7 +443,12 @@ describe('opening the app database', () => {
     it('keeps the old records when the replacement did not survive', async () => {
       const db = await start();
       await db.user_documents.insert({ id: 'old', name: 'before the import' });
-      await replaceWith(db, [{ id: 'new', name: 'from the backup' }], 2);
+      const replacement: any = await createReplacementDatabase(db);
+      await replacement.user_documents.insert({ id: 'new', name: 'backup' });
+      await commitDatabase(replacement);
+      await replacement.user_documents.find().remove();
+      await close(db);
+      await replacement.close();
 
       await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
 
@@ -421,7 +459,7 @@ describe('opening the app database', () => {
       const db = await start();
       const replacement: any = await createReplacementDatabase(db);
       await replacement.user_documents.insert({ id: 'new', name: 'import' });
-      await commitDatabase(replacement, { user_documents: 1 });
+      await commitDatabase(replacement);
       await replacement.close();
 
       await expect(createReplacementDatabase(db)).rejects.toThrow(
@@ -439,42 +477,46 @@ describe('opening the app database', () => {
       await replaceWith(db, [{ id: 'b', name: 'second import' }]);
 
       expect(await names(await start())).toEqual(['second import']);
-      expect(await readAppState()).toMatchObject({ slot: 0 });
+      expect(await readStorageState()).toMatchObject({ slot: 0 });
     });
   });
 
   describe('changing the mode', () => {
-    async function changeToEncrypted(copied: { id: string; name: string }[]) {
+    async function changeToEncrypted({ loseRecords = false } = {}) {
       const plain = await start();
       await plain.user_documents.insert({ id: 'a', name: 'Ada' });
-      const target: any = await createOtherModeDatabase('pw');
-      await target.user_documents.bulkInsert(copied);
-      await commitDatabase(target, { user_documents: 1 });
+      const target: any = await createOtherModeDatabase({
+        mode: 'encrypted',
+        password: 'pw',
+      });
+      await target.user_documents.insert({ id: 'a', name: 'Ada' });
+      await commitDatabase(target);
+      if (loseRecords) await target.user_documents.find().remove();
       await close(plain);
       await target.close();
     }
 
     it('deletes the old copy at the next start, once the new one is seen to be complete', async () => {
-      await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
-      expect(await readAppState()).toMatchObject({
+      await changeToEncrypted();
+      expect(await readStorageState()).toMatchObject({
         mode: 'encrypted',
-        verify: { user_documents: 1 },
+        phase: 'unconfirmed',
+        expectedCounts: { user_documents: 1 },
       });
 
       expect(await names(await start('pw'))).toEqual(['Ada']);
-      expect(await readAppState()).toMatchObject({
+      expect(await readStorageState()).toMatchObject({
         mode: 'encrypted',
         slot: 0,
         phase: 'ready',
       });
-      expect((await readAppState())?.verify).toBeUndefined();
       expect(await idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal')).toBe(
         false,
       );
     });
 
     it('goes back to the old copy when a crash lost part of the new one', async () => {
-      await changeToEncrypted([]);
+      await changeToEncrypted({ loseRecords: true });
 
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
 
@@ -486,7 +528,7 @@ describe('opening the app database', () => {
     });
 
     it('goes back to the old copy when the new one cannot be opened at all', async () => {
-      await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
+      await changeToEncrypted();
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       jest
         .spyOn(RowStore, 'open')
@@ -502,13 +544,16 @@ describe('opening the app database', () => {
         { id: 'a', name: 'Ada' },
       ]);
       const plain = await start();
-      const target: any = await createOtherModeDatabase('pw');
+      const target: any = await createOtherModeDatabase({
+        mode: 'encrypted',
+        password: 'pw',
+      });
       await target.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
       await close(plain);
-      await commitDatabase(target, { user_documents: 1 });
+      await commitDatabase(target);
       await target.close();
 
-      await finishModeChange('pw');
+      await finishModeChange({ mode: 'encrypted', password: 'pw' });
 
       const left = (await indexedDB.databases()).map((d) => d.name);
       expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual(
@@ -518,7 +563,7 @@ describe('opening the app database', () => {
     });
 
     it('does not act for a tab that still asks for the mode another tab just left', async () => {
-      await changeToEncrypted([]);
+      await changeToEncrypted({ loseRecords: true });
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
 
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
@@ -529,9 +574,12 @@ describe('opening the app database', () => {
     describe('with unencrypted data from before the upgrade still on the device', () => {
       async function encryptAfterUpgrade() {
         const plain = await start();
-        const target: any = await createOtherModeDatabase('pw');
+        const target: any = await createOtherModeDatabase({
+          mode: 'encrypted',
+          password: 'pw',
+        });
         await target.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
-        await commitDatabase(target, { user_documents: 1 });
+        await commitDatabase(target);
         await close(plain);
         await target.close();
       }
@@ -622,10 +670,10 @@ describe('opening the app database', () => {
         ]);
         await encryptAfterUpgrade();
         await deleteIdb(LEGACY_DEXIE_INTERNAL_IDB);
-        await writeAppState({
+        await saveStorageState({
           mode: 'encrypted',
+          slot: 0,
           phase: 'ready',
-          attempts: 0,
         });
 
         expect(await legacyStatus()).toMatchObject({
@@ -636,10 +684,10 @@ describe('opening the app database', () => {
 
       it('ignores the empty databases the previous release leaves after encrypting', async () => {
         await legacyPlainCollection('user_documents', 0, []);
-        await writeAppState({
+        await saveStorageState({
           mode: 'encrypted',
+          slot: 0,
           phase: 'ready',
-          attempts: 0,
         });
 
         expect(await legacyStatus()).toMatchObject({
@@ -652,17 +700,20 @@ describe('opening the app database', () => {
         await legacyPlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
-        await writeAppState({
+        await saveStorageState({
           mode: 'plain',
+          slot: 0,
           phase: 'ready',
-          attempts: 0,
         });
         const plain = await start();
         expect(await legacyStatus()).toMatchObject({
           unprotected: false,
         });
-        const target: any = await createOtherModeDatabase('pw');
-        await commitDatabase(target, { user_documents: 0 });
+        const target: any = await createOtherModeDatabase({
+          mode: 'encrypted',
+          password: 'pw',
+        });
+        await commitDatabase(target);
         await close(plain);
         await target.close();
 
@@ -674,7 +725,7 @@ describe('opening the app database', () => {
     });
 
     it('cannot go back to the old copy once it has started deleting it', async () => {
-      await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
+      await changeToEncrypted();
       const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
       jest.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
         throw new Error('stopped');
@@ -682,16 +733,16 @@ describe('opening the app database', () => {
       await expect(start('pw')).rejects.toThrow('stopped');
       jest.mocked(indexedDB.deleteDatabase).mockImplementation(realDelete);
 
-      const state = await readAppState();
-      expect(state).toMatchObject({ mode: 'encrypted' });
-      expect(state?.verify).toBeUndefined();
-      expect(state?.previous).toBeUndefined();
+      expect(await readStorageState()).toMatchObject({
+        mode: 'encrypted',
+        phase: 'ready',
+      });
     });
 
     it('removes a copy in the other mode that an interrupted change never selected', async () => {
       const encrypted = await start('pw');
       await encrypted.user_documents.insert({ id: 'a', name: 'Ada' });
-      const leftover: any = await createOtherModeDatabase(undefined);
+      const leftover: any = await createOtherModeDatabase({ mode: 'plain' });
       await leftover.user_documents.insert({ id: 'a', name: 'Ada' });
       await leftover.close();
       await close(encrypted);
@@ -704,11 +755,17 @@ describe('opening the app database', () => {
 
     it('starts the other mode clean after an interrupted change', async () => {
       const plain = await start();
-      const leftover: any = await createOtherModeDatabase('old password');
+      const leftover: any = await createOtherModeDatabase({
+        mode: 'encrypted',
+        password: 'old password',
+      });
       await leftover.user_documents.insert({ id: 'stale', name: 'partial' });
       await leftover.close();
 
-      const target: any = await createOtherModeDatabase('new password');
+      const target: any = await createOtherModeDatabase({
+        mode: 'encrypted',
+        password: 'new password',
+      });
 
       expect(await names(target)).toEqual([]);
       await destroyDatabase(target);
