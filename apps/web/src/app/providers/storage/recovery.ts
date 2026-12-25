@@ -1,9 +1,4 @@
-import {
-  readAppState,
-  writeAppState,
-  type AppState,
-  type Mode,
-} from './appState';
+import { readAppState, writeAppState, type Mode } from './appState';
 import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
 import {
@@ -41,6 +36,7 @@ export function downloadLegacy(password?: string): Promise<Blob> {
 // the records from before the update stay.
 export async function startFresh(mode: Mode): Promise<void> {
   await withExclusive(async () => {
+    if ((await readAppState())?.phase === 'ready') return;
     await deleteCopiesOf(mode);
     await writeAppState({ mode, phase: 'ready', attempts: 0, cleanup: [] });
   });
@@ -48,49 +44,38 @@ export async function startFresh(mode: Mode): Promise<void> {
 
 // Permanently deletes the records from before the update.
 export async function deleteLegacy(): Promise<void> {
-  const state = await readAppState();
-  if (state?.legacy) await writeAppState({ ...state, legacy: undefined });
   await deleteLegacyPlain();
   await deleteLegacyLokiFile();
+  const state = await readAppState();
+  if (state?.legacy) await writeAppState({ ...state, legacy: undefined });
 }
 
 export type LegacyStatus = {
   exists: boolean;
   changed: boolean;
   expires: boolean;
-  neverCopied: boolean;
   unprotected: boolean;
   restoreMode?: Mode;
 };
 
-async function restorableMode(state: AppState): Promise<Mode | undefined> {
-  const held: Mode[] = [];
-  if (await legacyPlainHoldsRecords()) held.push('plain');
-  if (await legacyExists('encrypted')) held.push('encrypted');
-  return held.find((mode) => mode === state.legacy?.mode) ?? held[0];
-}
-
 export async function legacyStatus(): Promise<LegacyStatus> {
   const state = await readAppState();
-  const plain = !!state && (await legacyPlainHoldsRecords());
-  const exists = plain || (!!state && (await legacyExists('encrypted')));
-  if (!state || !exists) {
-    return {
-      exists: false,
-      changed: false,
-      expires: false,
-      neverCopied: false,
-      unprotected: false,
-    };
-  }
-  const changed = !!state.legacy && !(await legacyIntact(state.legacy));
+  const held: Mode[] = [];
+  if (state && (await legacyPlainHoldsRecords())) held.push('plain');
+  if (state && (await legacyExists('encrypted'))) held.push('encrypted');
+  const copied =
+    state?.legacy &&
+    held.includes(state.legacy.mode) &&
+    (await legacyIntact(state.legacy))
+      ? state.legacy.mode
+      : undefined;
+  const uncopied = held.filter((mode) => mode !== copied);
   return {
-    exists,
-    changed,
-    expires: !!state.legacy && !changed,
-    neverCopied: plain && state.legacy?.mode !== 'plain',
-    unprotected: plain && state.mode === 'encrypted',
-    restoreMode: await restorableMode(state),
+    exists: held.length > 0,
+    changed: uncopied.length > 0,
+    expires: held.length > 0 && uncopied.length === 0,
+    unprotected: state?.mode === 'encrypted' && held.includes('plain'),
+    restoreMode: uncopied[0],
   };
 }
 
@@ -98,7 +83,7 @@ export async function legacyStatus(): Promise<LegacyStatus> {
 // with the ones from before the update.
 export async function copyLegacyAgain(): Promise<void> {
   const state = await readAppState();
-  const mode = state && (await restorableMode(state));
+  const mode = (await legacyStatus()).restoreMode;
   if (!state || !mode) throw new Error('there is no older copy to use');
   await withExclusive(() =>
     writeAppState({

@@ -17,6 +17,7 @@ import {
   requestPersistentStorage,
 } from '../../../shared/utils/storagePermissionUtils';
 import React from 'react';
+import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
 
 export type ImportFields = {
   backup?: FileList;
@@ -79,6 +80,7 @@ export function UserDataSettingsGroup() {
   const db = useRxDb(),
     [fileDownloadLink, setFileDownloadLink] = useState(''),
     notifyDispatch = useNotificationDispatch(),
+    pauseSyncJobs = usePauseSyncJobs(),
     [backupInProgress, setBackupInProgress] = useState(false),
     [quotaDetails, setQuotaDetails] = useState({} as StorageEstimate),
     [hasPersistentStorageEnabled, setHasPersistentStorageEnabled] =
@@ -89,7 +91,9 @@ export function UserDataSettingsGroup() {
   const importData: SubmitHandler<ImportFields> = useCallback(
     async (fields) => {
       setBackupInProgress(true);
+      let resumeSyncJobs: (() => void) | undefined;
       try {
+        resumeSyncJobs = await pauseSyncJobs();
         const message = await handleImport(fields, db);
         notifyDispatch({
           type: 'set_notification',
@@ -98,6 +102,7 @@ export function UserDataSettingsGroup() {
         });
         setTimeout(() => window.location.reload(), 2000);
       } catch (e) {
+        resumeSyncJobs?.();
         setBackupInProgress(false);
         notifyDispatch({
           type: 'set_notification',
@@ -106,7 +111,7 @@ export function UserDataSettingsGroup() {
         });
       }
     },
-    [db, notifyDispatch],
+    [db, notifyDispatch, pauseSyncJobs],
   );
 
   const {

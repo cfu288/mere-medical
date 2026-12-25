@@ -65,11 +65,14 @@ export function UpdateRecovery({
           link.href = URL.createObjectURL(blob);
           link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
           link.click();
-          URL.revokeObjectURL(link.href);
+          setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
         })}
       >
         Download my records
       </button>
+      <p className="text-sm">
+        The downloaded file is not protected with a password.
+      </p>
       <button
         type="button"
         disabled={busy}

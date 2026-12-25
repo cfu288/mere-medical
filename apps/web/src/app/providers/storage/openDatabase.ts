@@ -334,7 +334,7 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
             stores
               .map(
                 (_, i) =>
-                  `${counts[i].result}@${JSON.stringify(newest[i]?.result?.key ?? null)}`,
+                  `${counts[i].result}@${(newest[i]?.result?.key as unknown[] | undefined)?.[0] ?? null}`,
               )
               .join(','),
           );
@@ -472,7 +472,10 @@ async function start(
             postponed.push(what);
             continue;
           }
-          if (await legacyUnchanged(state)) await deleteLegacyPlain();
+          if (await legacyUnchanged(state)) {
+            await deleteLegacyPlain();
+            state = { ...state, legacy: undefined };
+          }
           continue;
         }
         const copy = ALL_COPIES.find((c) => copyId(c) === what);

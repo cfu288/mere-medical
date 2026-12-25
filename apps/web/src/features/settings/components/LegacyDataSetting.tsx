@@ -14,7 +14,6 @@ export function LegacyDataSetting() {
     exists: false,
     changed: false,
     expires: false,
-    neverCopied: false,
     unprotected: false,
   });
   const [confirming, setConfirming] = useState<
@@ -68,8 +67,8 @@ export function LegacyDataSetting() {
             role="status"
             className="pt-2 text-sm text-gray-800 dark:text-gray-200"
           >
-            An older version of Mere changed this copy after the update. Those
-            changes are not in the records you see now.{' '}
+            This copy holds records from an older version of Mere that are not
+            in the records you see now.{' '}
             {status.restoreMode && (
               <button
                 type="button"

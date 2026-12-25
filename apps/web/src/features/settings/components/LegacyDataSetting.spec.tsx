@@ -21,7 +21,6 @@ describe('LegacyDataSetting', () => {
       exists: false,
       changed: false,
       expires: true,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });
@@ -36,7 +35,6 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: false,
       expires: true,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });
@@ -61,7 +59,6 @@ describe('LegacyDataSetting', () => {
         exists: true,
         changed: false,
         expires,
-        neverCopied: false,
         unprotected: false,
         restoreMode: 'plain',
       });
@@ -77,7 +74,6 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: false,
       expires: false,
-      neverCopied: true,
       unprotected: true,
       restoreMode: undefined,
     });
@@ -91,7 +87,6 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: true,
       expires: false,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });
@@ -113,7 +108,6 @@ describe('LegacyDataSetting', () => {
       exists: true,
       changed: false,
       expires: true,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });

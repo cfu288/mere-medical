@@ -15,7 +15,7 @@ import {
 } from './legacy/names';
 import { LegacyPasswordError } from './legacy/reader';
 import { legacyWritesSince, oldTabsMayBeOpen } from './oldTabs';
-import { copyLegacyAgain, legacyStatus } from './recovery';
+import { copyLegacyAgain, legacyStatus, startFresh } from './recovery';
 import {
   commitDatabase,
   createReplacementDatabase,
@@ -104,9 +104,8 @@ describe('opening the app database', () => {
       exists: true,
       changed: false,
       expires: true,
-      neverCopied: false,
       unprotected: false,
-      restoreMode: 'encrypted',
+      restoreMode: undefined,
     });
   });
 
@@ -219,11 +218,17 @@ describe('opening the app database', () => {
       const db = await start();
       await db.user_documents.insert({ id: 'n', name: 'New' });
       await close(db);
+      await legacyPlainCollection('user_documents', 0, [
+        { id: 'r', name: 'Rollback' },
+      ]);
       await copyLegacyAgain();
     });
 
     it('uses the old records once they are copied', async () => {
-      expect(await names(await start())).toEqual(['Ada (migrated)']);
+      expect(await names(await start())).toEqual([
+        'Ada (migrated)',
+        'Rollback (migrated)',
+      ]);
       expect(await readAppState()).toMatchObject({ phase: 'ready', slot: 1 });
     });
 
@@ -277,6 +282,44 @@ describe('opening the app database', () => {
       await expect(start('z')).rejects.toBeInstanceOf(ModeChangeLostError);
 
       expect(await names(await start())).toEqual(['Ada (migrated)']);
+    });
+  });
+
+  it('keeps no record id outside the encrypted rows once encryption is on', async () => {
+    await legacyPlainCollection('user_documents', 0, [
+      { id: 'patient-123', name: 'Ada', _meta: { lwt: 1 } },
+    ]);
+    const plain = await start();
+    expect(JSON.stringify(await readAppState())).not.toContain('patient-123');
+    const target: any = await createOtherModeDatabase('pw');
+    await close(plain);
+    await commitDatabase(target, { user_documents: 0 });
+    await target.close();
+
+    await finishModeChange('pw');
+
+    expect((await readAppState())?.legacy).toBeUndefined();
+  });
+
+  it('ignores "start with no records" from a recovery screen that is out of date', async () => {
+    const db = await start();
+    await db.user_documents.insert({ id: 'a', name: 'Ada' });
+    await close(db);
+
+    await startFresh('plain');
+
+    expect(await names(await start())).toEqual(['Ada']);
+  });
+
+  it('offers records the previous release saved after the old copy was deleted', async () => {
+    await close(await start());
+    await legacyPlainCollection('user_documents', 0, [
+      { id: 'r', name: 'Rollback' },
+    ]);
+
+    expect(await legacyStatus()).toMatchObject({
+      changed: true,
+      restoreMode: 'plain',
     });
   });
 
@@ -696,7 +739,6 @@ describe('opening the app database', () => {
 
         expect(await legacyStatus()).toMatchObject({
           exists: false,
-          neverCopied: false,
           unprotected: false,
         });
       });
@@ -713,7 +755,6 @@ describe('opening the app database', () => {
         });
         const plain = await start();
         expect(await legacyStatus()).toMatchObject({
-          neverCopied: true,
           unprotected: false,
         });
         const target: any = await createOtherModeDatabase('pw');

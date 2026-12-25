@@ -13,7 +13,7 @@ export const clinicalDocumentSchemaLiteral = {
     id: {
       type: 'string',
       // Composite keys (connection|user|FHIR url) are routinely ~250 chars.
-      maxLength: 2048,
+      maxLength: 512,
       description:
         "The document's unique identifier, generated from connection_record_id, user_id, and metadata.id",
     },

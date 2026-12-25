@@ -23,6 +23,7 @@ import { databaseCollections } from './storage/collections';
 import type { CollectionSpec } from './storage/legacy/reader';
 import { watchOldTabs } from './storage/oldTabs';
 import {
+  closeDatabase,
   collectionCounts,
   commitDatabase,
   createReplacementDatabase,
@@ -33,6 +34,7 @@ import {
   openDemoDatabase,
   selectedMode,
 } from './storage/openDatabase';
+import { legacyStatus } from './storage/recovery';
 import { holdShared, listenForReload, withExclusive } from './storage/tabLock';
 
 export { databaseCollections };
@@ -63,7 +65,7 @@ export async function handleJSONDataImport(
     );
   }
   try {
-    if (db.storage.name === 'memory') {
+    if (db.storage.name.endsWith('memory')) {
       const count = await replaceWithBackup(
         db,
         prepared,
@@ -77,6 +79,7 @@ export async function handleJSONDataImport(
         const written = await writeBackup(replacement, prepared);
         await flushDatabase(replacement);
         await commitDatabase(replacement, await collectionCounts(replacement));
+        await closeDatabase(db);
         return written;
       } catch (e) {
         await destroyDatabase(replacement).catch(console.error);
@@ -164,6 +167,18 @@ export function RxDbProvider(props: RxDbProviderProps) {
     );
   };
 
+  const tellAboutOlderCopy = async () => {
+    const older = await legacyStatus();
+    if (!older.unprotected && !older.changed) return;
+    notifyDispatch({
+      type: 'set_notification',
+      message: older.unprotected
+        ? 'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.'
+        : 'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
+      variant: 'error',
+    });
+  };
+
   const submitPassword = (password: string) => {
     if (opening.current) return;
     opening.current = true;
@@ -180,7 +195,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
             message: `${damaged} records could not be read. Sync your connections to fetch them again.`,
             variant: 'error',
           });
-        }
+        } else tellAboutOlderCopy().catch(console.error);
       })
       .catch(failed);
   };
@@ -241,6 +256,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       openAppDatabase(undefined, hooks)
         .then((db) => {
           setState(keepReady({ status: 'ready', db }));
+          tellAboutOlderCopy().catch(console.error);
         })
         .catch(failed);
     }

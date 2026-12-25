@@ -11,6 +11,7 @@ import {
   selectedMode,
   type OpenHooks,
 } from './storage/openDatabase';
+import { legacyStatus } from './storage/recovery';
 import { holdShared } from './storage/tabLock';
 
 jest.mock('./storage/openDatabase', () => ({
@@ -24,6 +25,7 @@ jest.mock('./storage/tabLock', () => ({
   listenForReload: jest.fn(),
   withExclusive: jest.fn((fn: () => unknown) => fn()),
 }));
+jest.mock('./storage/recovery', () => ({ legacyStatus: jest.fn() }));
 jest.mock('./storage/oldTabs', () => ({ watchOldTabs: jest.fn() }));
 
 const database = {} as Awaited<ReturnType<typeof openAppDatabase>>;
@@ -58,6 +60,29 @@ describe('RxDbProvider', () => {
     });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.mocked(selectedMode).mockResolvedValue('plain');
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: false,
+      changed: false,
+      expires: false,
+      unprotected: false,
+    });
+  });
+
+  it.each([
+    ['unprotected', /not protected by your password/],
+    ['changed', /saved records on this device that are not shown/],
+  ])('tells the user about an older copy that is %s', async (what, text) => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: false,
+      unprotected: false,
+      [what]: true,
+    });
+    renderApp();
+
+    await screen.findByText(text);
   });
 
   afterEach(() => {

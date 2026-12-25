@@ -30,9 +30,7 @@ const UNSAFE = {
   damaged:
     'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.',
   diverged:
-    'The previous version of Mere changed the copy of your records from before the update. Decide what to do with it under "Records from before the update" first. Your records were not changed.',
-  leftover:
-    'An older copy of your records is still on this device, and a password would not protect it. Delete it under "Records from before the update" first. Your records were not changed.',
+    'Records from an older version of Mere are still on this device and are not part of the records you see now. Decide what to do with them under "Records from before the update" first. Your records were not changed.',
 };
 
 class UnsafeChange extends Error {
@@ -105,10 +103,8 @@ export function useEncryptionMigration(onSuccess: () => void) {
         await withExclusive(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertSelected(db);
-          if (encrypted) {
-            const legacy = await legacyStatus();
-            if (legacy.changed) throw new UnsafeChange('diverged');
-            if (legacy.neverCopied) throw new UnsafeChange('leftover');
+          if (encrypted && (await legacyStatus()).changed) {
+            throw new UnsafeChange('diverged');
           }
           // Pull writes another tab committed right before releasing the shared lock.
           await syncDatabase(db);
@@ -134,6 +130,9 @@ export function useEncryptionMigration(onSuccess: () => void) {
           updateLocalConfig({ use_encrypted_database: encrypted });
           await closeDatabase(target);
           await finishModeChange(password);
+          if ((await legacyStatus()).unprotected) {
+            throw new Error('the copy from before the update is still there');
+          }
           // Sync stays paused through the reload: queued jobs still hold the source.
         });
         onSuccess();

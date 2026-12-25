@@ -75,7 +75,6 @@ describe('encryption toggle', () => {
       exists: true,
       changed: false,
       expires: false,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });
@@ -223,7 +222,6 @@ describe('encryption toggle', () => {
       exists: true,
       changed: true,
       expires: false,
-      neverCopied: false,
       unprotected: false,
       restoreMode: 'plain',
     });
@@ -235,21 +233,17 @@ describe('encryption toggle', () => {
     expect(createOtherModeDatabase).not.toHaveBeenCalled();
   });
 
-  it('refuses to encrypt while an older copy that was never moved is still readable', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
-      exists: true,
-      changed: false,
-      expires: false,
-      neverCopied: true,
-      unprotected: false,
-      restoreMode: 'plain',
-    });
+  it('does not report success while the old copy is still readable', async () => {
+    const status = { exists: true, changed: false, expires: false };
+    jest
+      .mocked(legacyStatus)
+      .mockResolvedValueOnce({ ...status, unprotected: false })
+      .mockResolvedValue({ ...status, unprotected: true });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
-      /a password would not protect it/,
+      /unprotected copy of your records may still be on this device/,
     );
-    expect(createOtherModeDatabase).not.toHaveBeenCalled();
   });
 
   it('gives up when a record changes in this tab while the copy is compared', async () => {

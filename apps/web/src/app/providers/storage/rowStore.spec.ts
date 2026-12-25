@@ -130,6 +130,23 @@ describe('RowStore', () => {
     expect(second.seq).toBe(first.seq);
   });
 
+  it('does not move past a row from another tab that it cannot read', async () => {
+    const first = await create();
+    const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    await first.write([{ ns: NS, id: 'a', doc: { id: 'a' } }]);
+    const flip = () =>
+      editRows('rows', (rows, os) => {
+        rows[0].v[20] ^= 1;
+        os.put(rows[0]);
+      });
+    await flip();
+
+    await expect(second.readSince()).rejects.toThrow(/could not be read/);
+
+    await flip();
+    expect(await second.readSince()).toHaveLength(1);
+  });
+
   it('deletes rows and removes everything on destroy', async () => {
     const store = await create();
     await store.write([{ ns: NS, id: 'a', doc: { id: 'a' } }]);
