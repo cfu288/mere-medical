@@ -163,7 +163,7 @@ test.describe('storage update from the previous release', () => {
           open.onsuccess = () => {
             const tx = open.result.transaction('state', 'readwrite');
             tx.objectStore('state').put(
-              { mode: 'plain', phase: 'copying', attempts: 2, cleanup: [] },
+              { mode: 'plain', phase: 'copying', attempts: 2 },
               'app',
             );
             tx.oncomplete = () => {

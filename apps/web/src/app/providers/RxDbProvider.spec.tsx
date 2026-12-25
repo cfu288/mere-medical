@@ -63,7 +63,6 @@ describe('RxDbProvider', () => {
     jest.mocked(selectedMode).mockResolvedValue('plain');
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: false,
-      changed: false,
       expires: false,
       unprotected: false,
     });
@@ -76,29 +75,14 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      changed: false,
       expires: false,
       unprotected: false,
-      [what]: true,
+      [what]: what === 'changed' ? 'plain' : true,
     });
 
     renderApp();
 
     await screen.findByText(text);
-  });
-
-  it('says the records are not protected when a password was set in the older version', async () => {
-    jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(legacyStatus).mockResolvedValue({
-      exists: true,
-      changed: true,
-      expires: false,
-      unprotected: false,
-      restoreMode: 'encrypted',
-    });
-    renderApp();
-
-    await screen.findByText(/the records shown here are not protected/);
   });
 
   it('reports damaged records and an unprotected older copy together', async () => {
@@ -107,7 +91,6 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
-      changed: false,
       expires: false,
       unprotected: true,
     });
@@ -128,21 +111,6 @@ describe('RxDbProvider', () => {
     jest.restoreAllMocks();
     jest.mocked(openAppDatabase).mockReset();
     localStorage.clear();
-  });
-
-  it('does not blame the password when an older copy could not be deleted', async () => {
-    useEncryptedMode();
-    const left = Object.assign(new Error('quota'), {
-      name: 'OldCopyLeftError',
-    });
-    jest.mocked(openAppDatabase).mockRejectedValue(left);
-    renderApp();
-    fireEvent.change(await screen.findByPlaceholderText('Password'), {
-      target: { value: 'pw' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-
-    await screen.findByText(/may still be readable on this device/);
   });
 
   it('shows an error with a reload button when the database cannot be opened', async () => {

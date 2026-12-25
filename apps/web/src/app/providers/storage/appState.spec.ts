@@ -13,20 +13,17 @@ describe('app state record', () => {
       mode: 'plain',
       phase: 'copying',
       attempts: 1,
-      cleanup: [],
     });
     await writeAppState({
       mode: 'encrypted',
       phase: 'ready',
       attempts: 0,
-      cleanup: ['plain:0'],
     });
 
     expect(await readAppState()).toEqual({
       mode: 'encrypted',
       phase: 'ready',
       attempts: 0,
-      cleanup: ['plain:0'],
     });
   });
 });

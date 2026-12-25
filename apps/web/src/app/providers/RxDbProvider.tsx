@@ -103,8 +103,6 @@ function openErrorMessage(err: unknown, encrypted: boolean): string {
       return 'That password is not correct.';
     case 'DamagedDatabaseError':
       return 'Your password is correct, but the database is damaged and cannot be opened.';
-    case 'OldCopyLeftError':
-      return 'Your records are safe, but an older copy could not be deleted and may still be readable on this device. Reload this page to try again.';
     case 'OldTabsOpenError':
     case 'OtherTabsOpenError':
       return 'Close other Mere tabs, then reload this page.';
@@ -169,7 +167,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     );
   };
 
-  const tellAboutRecords = async (locked: boolean, damaged = 0) => {
+  const tellAboutRecords = async (damaged = 0) => {
     const older = await legacyStatus().catch((e) => {
       console.error(e);
       return undefined;
@@ -186,9 +184,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } else if (older?.changed) {
       notes.push(
-        older.restoreMode === 'encrypted' && !locked
-          ? 'You set a password in an older version of Mere, but the records shown here are not protected, and newer ones may be missing. See "Records from before the update" in Settings.'
-          : 'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
+        'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
       );
     }
     if (!notes.length) return;
@@ -208,7 +204,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       .then((db) => {
         setPassword('');
         setState({ status: 'ready', db });
-        tellAboutRecords(true, damagedRecords(db)).catch(console.error);
+        tellAboutRecords(damagedRecords(db)).catch(console.error);
       })
       .catch(failed);
   };
@@ -269,7 +265,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       openAppDatabase(undefined, hooks)
         .then((db) => {
           setState(keepReady({ status: 'ready', db }));
-          tellAboutRecords(false).catch(console.error);
+          tellAboutRecords().catch(console.error);
         })
         .catch(failed);
     }

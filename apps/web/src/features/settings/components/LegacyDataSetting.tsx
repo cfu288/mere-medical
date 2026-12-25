@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  copyLegacyAgain,
   deleteLegacy,
+  downloadLegacy,
   legacyStatus,
   type LegacyStatus,
 } from '../../../app/providers/storage/recovery';
@@ -12,13 +12,11 @@ const button =
 export function LegacyDataSetting() {
   const [status, setStatus] = useState<LegacyStatus>({
     exists: false,
-    changed: false,
     expires: false,
     unprotected: false,
   });
-  const [confirming, setConfirming] = useState<
-    'delete' | 'restore' | undefined
-  >();
+  const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -27,17 +25,19 @@ export function LegacyDataSetting() {
 
   if (!status.exists) return null;
 
-  const run = (action: () => Promise<void>, reload: boolean) => async () => {
+  const run = (action: () => Promise<void>) => async () => {
     setError('');
     try {
       await action();
-      if (reload) window.location.reload();
-      else setStatus((current) => ({ ...current, exists: false }));
     } catch (e) {
       console.error(e);
-      setError('That did not work. Nothing was changed.');
+      setError(
+        (e as Error)?.name === 'LegacyPasswordError'
+          ? 'That password is not correct.'
+          : 'That did not work. Nothing was changed.',
+      );
     }
-    setConfirming(undefined);
+    setConfirming(false);
   };
 
   return (
@@ -63,41 +63,36 @@ export function LegacyDataSetting() {
           </p>
         )}
         {status.changed && (
-          <p
-            role="status"
-            className="pt-2 text-sm text-gray-800 dark:text-gray-200"
-          >
-            This copy holds records from an older version of Mere that are not
-            in the records you see now.{' '}
-            {status.restoreMode && (
-              <button
-                type="button"
-                className="underline"
-                onClick={() => setConfirming('restore')}
-              >
-                Use the records from the older version
-              </button>
+          <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
+            <p role="status">
+              This copy holds records from an older version of Mere that are not
+              in the records you see now. To use them, download them and import
+              the file as a backup. Importing replaces the records you see now.
+            </p>
+            {status.changed === 'encrypted' && (
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label="Password from the older version"
+                placeholder="Password from the older version"
+                className="mt-2 block w-full rounded-md border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-900"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             )}
-          </p>
-        )}
-        {confirming === 'restore' && (
-          <p
-            role="alert"
-            className="pt-2 text-sm text-red-500 dark:text-red-400"
-          >
-            This replaces the records in this version, including anything
-            changed here since the update.{' '}
-            {status.restoreMode === 'encrypted'
-              ? 'Mere will then ask for the password you used in the older version.'
-              : 'Those records are not protected with a password.'}{' '}
             <button
               type="button"
-              className="underline"
-              onClick={run(copyLegacyAgain, true)}
+              className="mt-2 underline"
+              onClick={run(() =>
+                downloadLegacy(
+                  status.changed === 'encrypted' ? password : undefined,
+                ),
+              )}
             >
-              Replace my records
+              Download older records
             </button>
-          </p>
+            <p>The downloaded file is not protected with a password.</p>
+          </div>
         )}
         {error && (
           <p
@@ -108,11 +103,14 @@ export function LegacyDataSetting() {
           </p>
         )}
       </div>
-      {confirming === 'delete' ? (
+      {confirming ? (
         <button
           type="button"
           className={`${button} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
-          onClick={run(deleteLegacy, false)}
+          onClick={run(async () => {
+            await deleteLegacy();
+            setStatus((current) => ({ ...current, exists: false }));
+          })}
         >
           Delete permanently
         </button>
@@ -120,7 +118,7 @@ export function LegacyDataSetting() {
         <button
           type="button"
           className={`${button} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
-          onClick={() => setConfirming('delete')}
+          onClick={() => setConfirming(true)}
         >
           Delete old copy
         </button>

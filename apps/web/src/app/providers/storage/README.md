@@ -18,29 +18,30 @@ the active `mode` (`plain` or `encrypted`), `slot`, and `phase` (`copying` or
 
 Each mode has two database names: slot `0` and slot `1` (suffix `_b`). Because
 IndexedDB cannot rename a database, a replacement is built in the inactive slot
-and activated by one durable app-state write. Backup imports and replacing
-current records with an older copy in the same mode use slots; encryption
-changes do not because the two modes already have different names.
+and activated by one durable app-state write. Backup imports use slots;
+encryption changes do not because the two modes already have different names.
 
 ## Changing databases
 
 Every change builds the new copy beside the old one, verifies it, and flips the
 app state record with one durable write. After an encryption change, the app
-reopens and checks the new database and deletes the old one before reporting
-success (`finishModeChange`); only a backup import or an interrupted change
-leaves this cleanup to the next start. If the new database cannot be opened,
-later starts retry and only go back to the old one if it is missing, damaged,
-incomplete, or fails three times. Any interruption leaves a complete DB.
+reopens and checks the new database and deletes every other Mere database before
+reporting success (`finishModeChange`); only a backup import or an interrupted
+change leaves this cleanup to the next start. At each start, an unconfirmed
+change must open and hold the recorded record counts per collection; one
+failure of any kind except a wrong password reverts to the previous database.
+Every Mere database other than the active one is then deleted. Any
+interruption leaves a complete DB.
 
 - **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
-  data and leaves the original untouched so a rollback still finds it. On a
-  start at least 30 days after the copy and from the fifth start on, it is
-  deleted automatically if unchanged, no previous-release tab is open, and the
-  new database opens with records and none damaged (see `retireLegacy` in
-  `openDatabase.ts`). At startup the app tells the user when an older copy
-  holds records not shown or is not protected by the password, and replacing
-  current records with an older version's keeps the current ones until the copy
-  succeeds.
+  data and leaves the original untouched so a rollback still finds it.
+  `retireLegacy` (`openDatabase.ts`) deletes it after 30 days, or straight away
+  when encryption is on and that copy is unencrypted, if unchanged, no
+  previous-release tab is open, and the new database opens with records and
+  none damaged. After the update, the new database is always the one used. If
+  an older version changed the old copy during a rollback, it is kept, the app
+  tells the user at startup (and also warns when an old copy is not protected
+  by the password), and Settings can download it as a backup file to import.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
   copies records to the other mode's database, verifies, commits, and finishes
   via `finishModeChange`.
@@ -64,7 +65,7 @@ previous-release tabs and has the user close them before their data is copied.
 - `backup.ts` — backup validation, migration, write, and legacy export.
 - `recovery.ts` — recovery-screen actions on failed copy and legacy cleanup.
 - `tabLock.ts` — shared/exclusive Web Lock and reload broadcast across tabs.
-- `oldTabs.ts` — detects previous-release tabs and writes during the update.
+- `oldTabs.ts` — detects previous-release tabs through the service worker.
 - `collections.ts` — RxDB collection schemas and migration strategies.
 - `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
 - `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.

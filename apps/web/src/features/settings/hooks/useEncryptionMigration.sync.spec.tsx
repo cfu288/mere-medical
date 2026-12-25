@@ -27,10 +27,8 @@ jest.mock('../../../app/providers/storage/copyInto');
 jest.mock('../../../app/providers/storage/recovery', () => ({
   legacyStatus: async () => ({
     exists: false,
-    changed: false,
     expires: false,
     unprotected: false,
-    restoreMode: 'plain',
   }),
 }));
 jest.mock('../../../app/providers/storage/tabLock', () => ({

@@ -4,18 +4,17 @@ import {
   legacyEncryptedFile,
   legacyPlainCollection,
 } from '../../../test-utils/legacyStorageFixtures';
-import { readAppState, writeAppState, type AppState } from './appState';
+import { readAppState, writeAppState } from './appState';
 import { deleteIdb, idbExists } from './idb';
 import {
-  deleteLegacyPlain,
   LEGACY_DEXIE_INTERNAL_IDB,
   legacyDexieIdb,
   legacyLokiFileExists,
   legacyPlainDatabases,
 } from './legacy/names';
 import { LegacyPasswordError } from './legacy/reader';
-import { legacyWritesSince, oldTabsMayBeOpen } from './oldTabs';
-import { copyLegacyAgain, legacyStatus, startFresh } from './recovery';
+import { oldTabsMayBeOpen } from './oldTabs';
+import { legacyStatus, startFresh } from './recovery';
 import {
   commitDatabase,
   createReplacementDatabase,
@@ -26,7 +25,6 @@ import {
   flushDatabase,
   ModeChangedError,
   ModeChangeLostError,
-  OldCopyLeftError,
   openAppDatabase,
   selectedMode,
   UpdateFailedError,
@@ -60,7 +58,6 @@ jest.mock('./collections', () => ({
 jest.mock('./oldTabs', () => ({
   ...jest.requireActual('./oldTabs'),
   waitForNoOldTabs: jest.fn().mockResolvedValue(undefined),
-  legacyWritesSince: jest.fn(() => false),
   oldTabsMayBeOpen: jest.fn(async () => false),
 }));
 
@@ -81,7 +78,6 @@ describe('opening the app database', () => {
   beforeEach(() => {
     installFakeBrowserStorage();
     jest.spyOn(console, 'debug').mockImplementation(() => undefined);
-    jest.mocked(legacyWritesSince).mockReturnValue(false);
   });
 
   afterEach(async () => {
@@ -103,10 +99,8 @@ describe('opening the app database', () => {
 
     expect(await legacyStatus()).toEqual({
       exists: true,
-      changed: false,
       expires: true,
       unprotected: false,
-      restoreMode: undefined,
     });
   });
 
@@ -135,7 +129,6 @@ describe('opening the app database', () => {
       mode: 'plain',
       phase: 'ready',
       attempts: 0,
-      cleanup: [],
     });
     expect(await selectedMode(true)).toBe('plain');
   });
@@ -165,7 +158,6 @@ describe('opening the app database', () => {
         mode: 'plain',
         phase: 'copying',
         attempts: 1,
-        cleanup: [],
       });
 
       expect(await names(await start())).toEqual(['Ada (migrated)']);
@@ -180,158 +172,29 @@ describe('opening the app database', () => {
         mode: 'plain',
         phase: 'copying',
         attempts: 2,
-        cleanup: [],
       });
 
       await expect(start()).rejects.toBeInstanceOf(UpdateFailedError);
     });
 
     it('cancels the copy when a previous-version tab wrote during it', async () => {
-      jest.mocked(legacyWritesSince).mockReturnValue(true);
+      const onCopied = () =>
+        void legacyPlainCollection('user_documents', 0, [
+          { id: 'b', name: 'Bob' },
+        ]);
 
-      await expect(start()).rejects.toMatchObject({ name: 'OldTabsOpenError' });
+      await expect(
+        openAppDatabase(undefined, { onCopied }),
+      ).rejects.toMatchObject({ name: 'OldTabsOpenError' });
       expect(await readAppState()).toMatchObject({
         phase: 'copying',
         attempts: 0,
       });
 
-      jest.mocked(legacyWritesSince).mockReturnValue(false);
-      expect(await names(await start())).toEqual(['Ada (migrated)']);
-    });
-
-    it('keeps documents it finds without a record instead of copying over them', async () => {
-      const first = await start();
-      await (
-        await first.user_documents.findOne('a').exec()
-      ).incrementalPatch({ name: 'kept' });
-      await close(first);
-      indexedDB.deleteDatabase('mere_app_state');
-
-      expect(await names(await start())).toEqual(['kept']);
-    });
-  });
-
-  describe('replacing the records with the ones from before the upgrade', () => {
-    beforeEach(async () => {
-      await legacyPlainCollection('user_documents', 0, [
-        { id: 'a', name: 'Ada' },
-      ]);
-      const db = await start();
-      await db.user_documents.insert({ id: 'n', name: 'New' });
-      await close(db);
-      await legacyPlainCollection('user_documents', 0, [
-        { id: 'r', name: 'Rollback' },
-      ]);
-      await copyLegacyAgain();
-    });
-
-    it('uses the old records once they are copied', async () => {
       expect(await names(await start())).toEqual([
         'Ada (migrated)',
-        'Rollback (migrated)',
+        'Bob (migrated)',
       ]);
-      expect(await readAppState()).toMatchObject({ phase: 'ready', slot: 1 });
-    });
-
-    it('keeps the current records when the copy fails', async () => {
-      jest.mocked(legacyWritesSince).mockImplementationOnce(() => {
-        throw new Error('disk full');
-      });
-      await expect(start()).rejects.toThrow('disk full');
-
-      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
-    });
-
-    it('keeps the current records when the older copy holds only deleted ones', async () => {
-      await deleteLegacyPlain();
-      await legacyEncryptedFile('pw', {
-        'user_documents-0': [{ id: 'a', name: 'Ada', _deleted: true }],
-      });
-      const state = (await readAppState()) as AppState;
-      await writeAppState({ ...state, mode: 'encrypted', slot: 0 });
-      await expect(start('pw')).rejects.toThrow(/holds no records/);
-
-      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
-    });
-
-    it('keeps the current records in reach when it is asked for twice', async () => {
-      await copyLegacyAgain();
-
-      expect((await readAppState())?.previous).toEqual({
-        mode: 'plain',
-        slot: 0,
-      });
-    });
-
-    it('keeps the current records when the older ones are gone', async () => {
-      await deleteLegacyPlain();
-      await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
-
-      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
-    });
-
-    it('keeps the current records when the copy was interrupted twice', async () => {
-      const state = await readAppState();
-      await writeAppState({ ...(state as AppState), attempts: 2 });
-      await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
-
-      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
-    });
-  });
-
-  describe('records the previous release encrypted after a rollback', () => {
-    beforeEach(async () => {
-      await legacyPlainCollection('user_documents', 0, [
-        { id: 'a', name: 'Ada' },
-      ]);
-      await close(await start());
-      await deleteLegacyPlain();
-      await legacyEncryptedFile('old password', {
-        'user_documents-0': [{ id: 'r', name: 'Rollback' }],
-      });
-      expect(await legacyStatus()).toMatchObject({
-        changed: true,
-        restoreMode: 'encrypted',
-      });
-      await copyLegacyAgain();
-    });
-
-    it('can be used, with the password they were given there', async () => {
-      const db = await start('old password');
-
-      expect(await names(db)).toEqual(['Rollback (migrated)']);
-      expect(await idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal')).toBe(
-        false,
-      );
-    });
-
-    it('deletes the unprotected records on the next start when that was interrupted', async () => {
-      const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
-      const spy = jest
-        .spyOn(indexedDB, 'deleteDatabase')
-        .mockImplementation((name) => {
-          if (name.endsWith('mere_db_v2--0--_rxdb_internal'))
-            throw new Error('stopped');
-          return realDelete(name);
-        });
-      await expect(start('old password')).rejects.toBeInstanceOf(
-        OldCopyLeftError,
-      );
-      expect((await readAppState())?.cleanup).toEqual(['plain:0']);
-      spy.mockRestore();
-
-      await start('old password');
-
-      const left = (await indexedDB.databases()).map((d) => d.name);
-      expect(left.filter((name) => name?.includes('mere_db_v2--'))).toEqual([]);
-    });
-
-    it('lets a user who forgot that password return to the current records', async () => {
-      await expect(start('x')).rejects.toBeInstanceOf(LegacyPasswordError);
-      await expect(start('y')).rejects.toBeInstanceOf(LegacyPasswordError);
-      await expect(start('z')).rejects.toBeInstanceOf(ModeChangeLostError);
-
-      expect(await names(await start())).toEqual(['Ada (migrated)']);
     });
   });
 
@@ -342,8 +205,9 @@ describe('opening the app database', () => {
     const plain = await start();
     expect(JSON.stringify(await readAppState())).not.toContain('patient-123');
     const target: any = await createOtherModeDatabase('pw');
+    await target.user_documents.insert({ id: 'patient-123' });
     await close(plain);
-    await commitDatabase(target, { user_documents: 0 });
+    await commitDatabase(target, { user_documents: 1 });
     await target.close();
 
     await finishModeChange('pw');
@@ -361,50 +225,6 @@ describe('opening the app database', () => {
     expect(await names(await start())).toEqual(['Ada']);
   });
 
-  it('starts over from the other old copy when the previous release changed the password setting during an unfinished copy', async () => {
-    await legacyPlainCollection('user_documents', 0, [
-      { id: 'a', name: 'Ada' },
-    ]);
-    await writeAppState({
-      mode: 'encrypted',
-      phase: 'copying',
-      attempts: 1,
-      cleanup: [],
-    });
-
-    await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
-
-    expect(await selectedMode(true)).toBe('plain');
-    expect(await names(await start())).toEqual(['Ada (migrated)']);
-  });
-
-  it('leaves no half-made unprotected copy when it starts over with a password', async () => {
-    await writeAppState({
-      mode: 'plain',
-      phase: 'ready',
-      attempts: 0,
-      cleanup: [],
-    });
-    const partial = await start();
-    await partial.user_documents.insert({ id: 'a', name: 'Ada' });
-    await close(partial);
-    await writeAppState({
-      mode: 'plain',
-      phase: 'copying',
-      attempts: 1,
-      cleanup: [],
-    });
-    await legacyEncryptedFile('pw', {
-      'user_documents-0': [{ id: 'a', name: 'Ada' }],
-    });
-
-    await expect(start()).rejects.toBeInstanceOf(ModeChangedError);
-    expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
-
-    const left = (await indexedDB.databases()).map((d) => d.name);
-    expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
-  });
-
   it('offers the copy that was moved before an unrelated leftover', async () => {
     await legacyPlainCollection('user_documents', 0, [
       { id: 'x', name: 'Leftover' },
@@ -417,10 +237,9 @@ describe('opening the app database', () => {
       phase: 'ready',
       attempts: 0,
       legacy: { mode: 'encrypted', fingerprint: 'before the rollback' },
-      cleanup: [],
     });
 
-    expect((await legacyStatus()).restoreMode).toBe('encrypted');
+    expect((await legacyStatus()).changed).toBe('encrypted');
   });
 
   it('offers records the previous release saved after the old copy was deleted', async () => {
@@ -429,10 +248,7 @@ describe('opening the app database', () => {
       { id: 'r', name: 'Rollback' },
     ]);
 
-    expect(await legacyStatus()).toMatchObject({
-      changed: true,
-      restoreMode: 'plain',
-    });
+    expect(await legacyStatus()).toMatchObject({ changed: 'plain' });
   });
 
   describe('the copy from before the upgrade, later on', () => {
@@ -455,7 +271,7 @@ describe('opening the app database', () => {
       jest.mocked(oldTabsMayBeOpen).mockResolvedValue(false);
     });
 
-    it('is deleted after 30 days and five starts; the records stay', async () => {
+    it('is deleted after 30 days; the records stay', async () => {
       await startTimes(5);
       expect(await idbExists(old)).toBe(true);
 
@@ -464,16 +280,6 @@ describe('opening the app database', () => {
 
       expect(await idbExists(old)).toBe(false);
       expect((await readAppState())?.legacy).toBeUndefined();
-    });
-
-    it('stays for someone who opens the app again after months, until the fifth start', async () => {
-      await startTimes(1);
-      daysPass(200);
-
-      await startTimes(3);
-      expect(await idbExists(old)).toBe(true);
-      await startTimes(1);
-      expect(await idbExists(old)).toBe(false);
     });
 
     it('stays when the previous release wrote to it', async () => {
@@ -538,7 +344,7 @@ describe('opening the app database', () => {
       ]);
     });
 
-    it('deletes the old file after 30 days and five starts', async () => {
+    it('deletes the old file after 30 days', async () => {
       for (let i = 0; i < 5; i++) await close(await start('correct horse'));
       expect(await legacyLokiFileExists()).toBe(true);
       const later = Date.now() + 31 * 24 * 60 * 60 * 1000;
@@ -577,7 +383,7 @@ describe('opening the app database', () => {
         await replaceWith(db, [{ id: 'new', name: 'from the backup' }]);
 
         expect(await names(await start(password))).toEqual(['from the backup']);
-        expect(await readAppState()).toMatchObject({ slot: 1, cleanup: [] });
+        expect(await readAppState()).toMatchObject({ slot: 1 });
         const [plain0, rows0] = await Promise.all([
           idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal'),
           idbExists(rowStoreIdbName(ENCRYPTED_DATABASE_NAME)),
@@ -637,7 +443,6 @@ describe('opening the app database', () => {
       await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
       expect(await readAppState()).toMatchObject({
         mode: 'encrypted',
-        cleanup: ['plain:0'],
         verify: { user_documents: 1 },
       });
 
@@ -646,7 +451,6 @@ describe('opening the app database', () => {
         mode: 'encrypted',
         slot: 0,
         phase: 'ready',
-        cleanup: [],
       });
       expect((await readAppState())?.verify).toBeUndefined();
       expect(await idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal')).toBe(
@@ -698,30 +502,6 @@ describe('opening the app database', () => {
       expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
     });
 
-    it('keeps the new copy when it cannot be opened once', async () => {
-      await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
-      jest
-        .spyOn(RowStore, 'open')
-        .mockRejectedValueOnce(new Error('temporary failure'));
-
-      await expect(start('pw')).rejects.toThrow('temporary failure');
-
-      expect(await names(await start('pw'))).toEqual(['Ada']);
-    });
-
-    it('goes back to the old copy when the new one cannot be opened three times', async () => {
-      await changeToEncrypted([{ id: 'a', name: 'Ada' }]);
-      const open = jest
-        .spyOn(RowStore, 'open')
-        .mockRejectedValue(new Error('broken'));
-      await expect(start('pw')).rejects.toThrow('broken');
-      await expect(start('pw')).rejects.toThrow('broken');
-      await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
-      open.mockRestore();
-
-      expect(await names(await start())).toEqual(['Ada']);
-    });
-
     it('does not act for a tab that still asks for the mode another tab just left', async () => {
       await changeToEncrypted([]);
       await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
@@ -763,7 +543,6 @@ describe('opening the app database', () => {
 
         const db = await start('pw');
         expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
-        expect((await readAppState())?.cleanup).toEqual(['legacy-plain']);
         await close(db);
 
         await start('pw');
@@ -813,7 +592,8 @@ describe('opening the app database', () => {
               throw new Error('stopped');
             return realDelete(name);
           });
-        await expect(start('pw')).rejects.toThrow('stopped');
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        await close(await start('pw'));
         spy.mockRestore();
 
         await start('pw');
@@ -831,7 +611,6 @@ describe('opening the app database', () => {
           mode: 'encrypted',
           phase: 'ready',
           attempts: 0,
-          cleanup: [],
         });
 
         expect(await legacyStatus()).toMatchObject({
@@ -846,7 +625,6 @@ describe('opening the app database', () => {
           mode: 'encrypted',
           phase: 'ready',
           attempts: 0,
-          cleanup: [],
         });
 
         expect(await legacyStatus()).toMatchObject({
@@ -863,7 +641,6 @@ describe('opening the app database', () => {
           mode: 'plain',
           phase: 'ready',
           attempts: 0,
-          cleanup: [],
         });
         const plain = await start();
         expect(await legacyStatus()).toMatchObject({
@@ -891,7 +668,7 @@ describe('opening the app database', () => {
       jest.mocked(indexedDB.deleteDatabase).mockImplementation(realDelete);
 
       const state = await readAppState();
-      expect(state).toMatchObject({ mode: 'encrypted', cleanup: ['plain:0'] });
+      expect(state).toMatchObject({ mode: 'encrypted' });
       expect(state?.verify).toBeUndefined();
       expect(state?.previous).toBeUndefined();
     });

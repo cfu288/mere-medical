@@ -350,11 +350,10 @@ export class RowStore {
       request(tx.objectStore('meta').get('seq')) as Promise<number | undefined>,
     ]);
     const out: RowDoc[] = [];
-    if (await this.decryptInto([...internal, ...rows], out)) {
-      throw new Error(
-        'changes from another tab could not be read, reload Mere',
-      );
-    }
+    this.stats.damagedRecords += await this.decryptInto(
+      [...internal, ...rows],
+      out,
+    );
     this.seq = Math.max(this.seq, seq ?? 0);
     return out;
   }

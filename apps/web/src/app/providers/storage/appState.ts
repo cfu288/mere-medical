@@ -2,8 +2,6 @@ import { committed, request } from './idb';
 
 export type Mode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
-export type CopyId = `${Mode}:${Slot}`;
-export type Cleanup = CopyId | 'legacy-plain';
 
 /**
  * Names which database is active; README.md explains modes and slots.
@@ -18,15 +16,13 @@ export type AppState = {
   slot?: Slot;
   phase: 'copying' | 'ready';
   attempts: number;
-  /** Pre-upgrade mode and fingerprint; cleared once deleted, rewritten on older restore. */
+  /** Pre-upgrade mode and fingerprint; cleared once deleted. */
   legacy?: {
     mode: Mode;
     fingerprint: string;
     movedAt?: number;
-    starts?: number;
   };
-  cleanup: Cleanup[];
-  /** Expected doc counts per collection; verified on next start before deleting cleanup. */
+  /** Expected doc counts per collection; checked on the next open before deleting the previous database. */
   verify?: Record<string, number>;
   previous?: { mode: Mode; slot: Slot };
 };

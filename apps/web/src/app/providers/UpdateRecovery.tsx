@@ -57,16 +57,9 @@ export function UpdateRecovery({
         type="button"
         disabled={busy}
         className={button}
-        onClick={run(async () => {
-          const blob = await downloadLegacy(
-            mode === 'encrypted' ? password : undefined,
-          );
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(blob);
-          link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-        })}
+        onClick={run(() =>
+          downloadLegacy(mode === 'encrypted' ? password : undefined),
+        )}
       >
         Download my records
       </button>
