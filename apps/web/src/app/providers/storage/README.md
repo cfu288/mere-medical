@@ -35,13 +35,15 @@ interruption leaves a complete DB.
 
 - **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
   data and leaves the original untouched so a rollback still finds it.
-  `retireLegacy` (`openDatabase.ts`) deletes it after 30 days, or straight away
-  when encryption is on and that copy is unencrypted, if unchanged, no
-  previous-release tab is open, and the new database opens with records and
-  none damaged. After the update, the new database is always the one used. If
-  an older version changed the old copy during a rollback, it is kept, the app
-  tells the user at startup (and also warns when an old copy is not protected
-  by the password), and Settings can download it as a backup file to import.
+  `retireLegacy` (`openDatabase.ts`) deletes it on the first start after the
+  copy (or as part of an encryption change) if unchanged, no previous-release
+  tab is open, and the new database opens with records and none damaged. If a
+  condition fails, it is kept with no time limit until it passes or the user
+  deletes it in Settings. A rollback after that start finds no records. After
+  the update, the new database is always the one used. If an older version
+  changed the old copy during a rollback, it is kept, the app tells the user at
+  startup (and also warns when an old copy is not protected by the password),
+  and Settings can download it as a backup file to import.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
   copies records to the other mode's database, verifies, commits, and finishes
   via `finishModeChange`.

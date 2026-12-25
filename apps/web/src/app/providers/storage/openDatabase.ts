@@ -62,7 +62,6 @@ addRxPlugin(RxDBRerunFailedQueryPlugin);
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 const MAX_ATTEMPTS = 2;
-const LEGACY_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 export const START_LOCK = 'mere-start';
 
 export type AppDatabase = RxDatabase<DatabaseCollections>;
@@ -369,24 +368,21 @@ export function openAppDatabase(
   password: string | undefined,
   hooks: OpenHooks = {},
 ): Promise<AppDatabase> {
-  return navigator.locks.request(START_LOCK, async () => {
-    const db = await start(password, hooks);
-    await retireLegacy(db).catch(console.error);
-    return db;
-  }) as unknown as Promise<AppDatabase>;
+  return navigator.locks.request(START_LOCK, () =>
+    start(password, hooks),
+  ) as unknown as Promise<AppDatabase>;
 }
 
-// Deletes the RxDB 13 copy after 30 days, or straight away when encryption
-// is on and that copy is unencrypted.
-// Keeps it whenever it might hold records the new database lacks.
+// Deletes the RxDB 13 copy on the first start after the copy, once the new
+// database opens with records.
+// Keeps it, with no time limit, whenever it might hold records the new database
+// lacks.
 async function retireLegacy(db: AppDatabase): Promise<void> {
   const state = await readAppState();
   const legacy = state?.legacy;
-  if (!legacy?.movedAt || state?.phase !== 'ready') return;
+  if (!state || !legacy) return;
   if (damagedRecords(db) > 0 || !(await hasDocuments(db))) return;
 
-  const unprotected = state.mode === 'encrypted' && legacy.mode === 'plain';
-  if (!unprotected && Date.now() - legacy.movedAt < LEGACY_KEPT_MS) return;
   if (await oldTabsMayBeOpen()) return;
   if (!(await legacyIntact(legacy))) return;
 
@@ -415,7 +411,9 @@ async function start(
       if (verified) await closeDatabase(verified);
       throw e;
     }
-    return verified || openOrCreateCopy(active, password);
+    const db = verified || (await openOrCreateCopy(active, password));
+    await retireLegacy(db).catch(console.error);
+    return db;
   }
   if (!state && !(await legacyHolds(mode))) {
     const db = await openOrCreateCopy(active, password);
@@ -487,7 +485,7 @@ async function copyLegacy(
       slot,
       phase: 'ready',
       attempts: 0,
-      legacy: { mode, fingerprint, movedAt: Date.now() },
+      legacy: { mode, fingerprint },
     });
     console.debug(`storage: copied and verified ${copied} records`);
     return db;
@@ -541,12 +539,7 @@ export async function createReplacementDatabase(
 
 export function finishModeChange(password: string | undefined): Promise<void> {
   return navigator.locks.request(START_LOCK, async () => {
-    const db = await start(password, {});
-    try {
-      await retireLegacy(db);
-    } finally {
-      await closeDatabase(db);
-    }
+    await closeDatabase(await start(password, {}));
   }) as unknown as Promise<void>;
 }
 

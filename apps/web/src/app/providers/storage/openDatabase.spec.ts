@@ -97,9 +97,8 @@ describe('opening the app database', () => {
     await plain.close();
     await close(await start());
 
-    expect(await legacyStatus()).toEqual({
-      exists: true,
-      expires: true,
+    expect(await legacyStatus()).toMatchObject({
+      exists: false,
       unprotected: false,
     });
   });
@@ -138,16 +137,18 @@ describe('opening the app database', () => {
       legacyPlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
     );
 
-    it('copies and migrates it once, and leaves it where it was', async () => {
+    it('copies and migrates it once, and leaves it where it was until the next start', async () => {
+      const old = legacyDexieIdb('user_documents', 0);
       const db = await start();
       expect(await names(db)).toEqual(['Ada (migrated)']);
+      expect(await idbExists(old)).toBe(true);
       await (
         await db.user_documents.findOne('a').exec()
       ).incrementalPatch({ name: 'Ada L.' });
       await close(db);
 
       expect(await names(await start())).toEqual(['Ada L.']);
-      expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+      expect(await idbExists(old)).toBe(false);
     });
 
     it('replaces a partial copy left by an interrupted start', async () => {
@@ -252,16 +253,7 @@ describe('opening the app database', () => {
   });
 
   describe('the copy from before the upgrade, later on', () => {
-    const DAY = 24 * 60 * 60 * 1000;
     const old = legacyDexieIdb('user_documents', 0);
-
-    async function startTimes(count: number, password?: string) {
-      for (let i = 0; i < count; i++) await close(await start(password));
-    }
-    function daysPass(days: number) {
-      const now = Date.now();
-      jest.spyOn(Date, 'now').mockReturnValue(now + days * DAY);
-    }
 
     beforeEach(() =>
       legacyPlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
@@ -271,35 +263,22 @@ describe('opening the app database', () => {
       jest.mocked(oldTabsMayBeOpen).mockResolvedValue(false);
     });
 
-    it('is deleted after 30 days; the records stay', async () => {
-      await startTimes(5);
-      expect(await idbExists(old)).toBe(true);
-
-      daysPass(31);
-      expect(await names(await start())).toEqual(['Ada (migrated)']);
-
-      expect(await idbExists(old)).toBe(false);
-      expect((await readAppState())?.legacy).toBeUndefined();
-    });
-
     it('stays when the previous release wrote to it', async () => {
-      await startTimes(5);
+      await close(await start());
       await legacyPlainCollection('user_documents', 0, [
         { id: 'b', name: 'only here' },
       ]);
 
-      daysPass(31);
-      await startTimes(2);
+      await close(await start());
 
       expect(await idbExists(old)).toBe(true);
     });
 
     it('stays while a tab of the previous release may be open', async () => {
-      await startTimes(5);
+      await close(await start());
       jest.mocked(oldTabsMayBeOpen).mockResolvedValue(true);
 
-      daysPass(31);
-      await startTimes(1);
+      await close(await start());
 
       expect(await idbExists(old)).toBe(true);
     });
@@ -308,10 +287,8 @@ describe('opening the app database', () => {
       const db = await start();
       await db.user_documents.find().remove();
       await close(db);
-      await startTimes(4);
 
-      daysPass(31);
-      await startTimes(1);
+      await close(await start());
 
       expect(await idbExists(old)).toBe(true);
     });
@@ -344,16 +321,13 @@ describe('opening the app database', () => {
       ]);
     });
 
-    it('deletes the old file after 30 days', async () => {
-      for (let i = 0; i < 5; i++) await close(await start('correct horse'));
+    it('deletes the old file at the next start', async () => {
+      await close(await start('correct horse'));
       expect(await legacyLokiFileExists()).toBe(true);
-      const later = Date.now() + 31 * 24 * 60 * 60 * 1000;
-      const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
 
-      const db = await start('correct horse');
-      clock.mockRestore();
-
-      expect(await names(db)).toEqual(['Ada (migrated)']);
+      expect(await names(await start('correct horse'))).toEqual([
+        'Ada (migrated)',
+      ]);
       expect(await legacyLokiFileExists()).toBe(false);
     });
   });

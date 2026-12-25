@@ -59,7 +59,7 @@ describe('LegacyDataSetting', () => {
       render(<LegacyDataSetting />);
 
       await screen.findByText(/older copy of your records/);
-      expect(!!screen.queryByText(/deleted automatically/)).toBe(expires);
+      expect(!!screen.queryByText(/deletes it the next time/)).toBe(expires);
     },
   );
 

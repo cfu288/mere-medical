@@ -49,7 +49,7 @@ export function LegacyDataSetting() {
         <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
           An update to Mere left an older copy of your records on this device.{' '}
           {status.expires
-            ? 'It is deleted automatically about 30 days after the update, or you can delete it now to free up space.'
+            ? 'Mere deletes it the next time it opens, or you can delete it now.'
             : 'You can delete it to free up space.'}{' '}
           Only an older version of Mere needs it.
         </p>

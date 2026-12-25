@@ -20,7 +20,6 @@ export type AppState = {
   legacy?: {
     mode: Mode;
     fingerprint: string;
-    movedAt?: number;
   };
   /** Expected doc counts per collection; checked on the next open before deleting the previous database. */
   verify?: Record<string, number>;
