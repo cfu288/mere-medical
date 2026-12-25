@@ -90,7 +90,7 @@
     "autoprefixer": "10.4.16",
     "babel-jest": "30.5.2",
     "babel-plugin-transform-import-meta": "^2.3.3",
-    "billboard.js": "^3.10.3",
+    "billboard.js": "^4.2.1",
     "console-feed": "^3.8.0",
     "core-js": "^3.51.0",
     "css-loader": "^7.1.2",
