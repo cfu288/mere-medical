@@ -103,6 +103,8 @@ function openErrorMessage(err: unknown, encrypted: boolean): string {
       return 'That password is not correct.';
     case 'DamagedDatabaseError':
       return 'Your password is correct, but the database is damaged and cannot be opened.';
+    case 'OldCopyLeftError':
+      return 'Your records are safe, but an older copy could not be deleted and may still be readable on this device. Reload this page to try again.';
     case 'OldTabsOpenError':
     case 'OtherTabsOpenError':
       return 'Close other Mere tabs, then reload this page.';

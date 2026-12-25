@@ -117,6 +117,13 @@ export class ModeChangeLostError extends Error {
   }
 }
 
+export class OldCopyLeftError extends Error {
+  constructor(public readonly reason: unknown) {
+    super(`an old copy could not be deleted: ${(reason as Error)?.message}`);
+    this.name = 'OldCopyLeftError';
+  }
+}
+
 export type OpenHooks = {
   onOldTabs?: (count: number) => void;
   onCopied?: (count: number) => void;
@@ -490,7 +497,7 @@ async function start(
       }
     } catch (e) {
       if (verified) await closeDatabase(verified);
-      throw e;
+      throw new OldCopyLeftError(e);
     }
     state = { ...state, cleanup: postponed };
     await writeAppState(state);
@@ -594,6 +601,9 @@ async function copyLegacy(
   const db = await openOrCreateCopy(into, password);
   try {
     const copied = await copyInto(db, legacy.batches, hooks.onCopied);
+    if (previous && copied === 0) {
+      throw new Error('the older copy holds no records');
+    }
     await flushDatabase(db);
     if (
       legacyWritesSince(startedAt) ||
@@ -632,7 +642,7 @@ async function copyLegacy(
     return db;
   } catch (e) {
     await closeDatabase(db);
-    throw e;
+    throw new OldCopyLeftError(e);
   }
 }
 

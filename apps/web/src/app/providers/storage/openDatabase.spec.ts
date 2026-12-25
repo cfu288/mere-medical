@@ -26,6 +26,7 @@ import {
   flushDatabase,
   ModeChangedError,
   ModeChangeLostError,
+  OldCopyLeftError,
   openAppDatabase,
   selectedMode,
   UpdateFailedError,
@@ -241,6 +242,27 @@ describe('opening the app database', () => {
       expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
     });
 
+    it('keeps the current records when the older copy holds only deleted ones', async () => {
+      await deleteLegacyPlain();
+      await legacyEncryptedFile('pw', {
+        'user_documents-0': [{ id: 'a', name: 'Ada', _deleted: true }],
+      });
+      const state = (await readAppState()) as AppState;
+      await writeAppState({ ...state, mode: 'encrypted', slot: 0 });
+      await expect(start('pw')).rejects.toThrow(/holds no records/);
+
+      expect(await names(await start())).toEqual(['Ada (migrated)', 'New']);
+    });
+
+    it('keeps the current records in reach when it is asked for twice', async () => {
+      await copyLegacyAgain();
+
+      expect((await readAppState())?.previous).toEqual({
+        mode: 'plain',
+        slot: 0,
+      });
+    });
+
     it('keeps the current records when the older ones are gone', async () => {
       await deleteLegacyPlain();
       await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
@@ -292,7 +314,9 @@ describe('opening the app database', () => {
             throw new Error('stopped');
           return realDelete(name);
         });
-      await expect(start('old password')).rejects.toThrow('stopped');
+      await expect(start('old password')).rejects.toBeInstanceOf(
+        OldCopyLeftError,
+      );
       expect((await readAppState())?.cleanup).toEqual(['plain:0']);
       spy.mockRestore();
 

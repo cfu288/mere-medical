@@ -80,11 +80,12 @@ export async function legacyStatus(): Promise<LegacyStatus> {
 // Makes the next start replace the current records
 // with the ones from before the update.
 export async function copyLegacyAgain(): Promise<void> {
-  const state = await readAppState();
-  const mode = (await legacyStatus()).restoreMode;
-  if (!state || !mode) throw new Error('there is no older copy to use');
-  await withExclusive(() =>
-    writeAppState({
+  await withExclusive(async () => {
+    const state = await readAppState();
+    if (state?.phase === 'copying') return;
+    const mode = (await legacyStatus()).restoreMode;
+    if (!state || !mode) throw new Error('there is no older copy to use');
+    await writeAppState({
       mode,
       slot: mode === state.mode && !state.slot ? 1 : 0,
       phase: 'copying',
@@ -92,6 +93,6 @@ export async function copyLegacyAgain(): Promise<void> {
       legacy: state.legacy,
       cleanup: [],
       previous: { mode: state.mode, slot: state.slot ?? 0 },
-    }),
-  );
+    });
+  });
 }

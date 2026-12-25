@@ -130,6 +130,21 @@ describe('RxDbProvider', () => {
     localStorage.clear();
   });
 
+  it('does not blame the password when an older copy could not be deleted', async () => {
+    useEncryptedMode();
+    const left = Object.assign(new Error('quota'), {
+      name: 'OldCopyLeftError',
+    });
+    jest.mocked(openAppDatabase).mockRejectedValue(left);
+    renderApp();
+    fireEvent.change(await screen.findByPlaceholderText('Password'), {
+      target: { value: 'pw' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+
+    await screen.findByText(/may still be readable on this device/);
+  });
+
   it('shows an error with a reload button when the database cannot be opened', async () => {
     jest
       .mocked(openAppDatabase)
