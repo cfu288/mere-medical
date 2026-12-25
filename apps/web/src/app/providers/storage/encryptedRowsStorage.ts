@@ -43,6 +43,16 @@ export function getRxStorageEncryptedRows(
   const channel = new BroadcastChannel(`mere-rows:${store.name}`);
 
   async function catchUp() {
+    const applied = store.seq;
+    try {
+      await applyNewRows();
+    } catch (e) {
+      store.seq = applied;
+      throw e;
+    }
+  }
+
+  async function applyNewRows() {
     const byNs = new Map<string, RowDoc[]>();
     for (const row of await store.readSince()) {
       (byNs.get(row.ns) ?? byNs.set(row.ns, []).get(row.ns)!).push(row);

@@ -138,6 +138,21 @@ describe('encrypted rows storage', () => {
     );
   });
 
+  it('applies rows from another tab later when the first try fails', async () => {
+    const [one, two] = [await openTab(), await openTab()];
+    const read = two.store.readSince.bind(two.store);
+    jest.spyOn(two.store, 'readSince').mockImplementationOnce(async () => {
+      await read();
+      throw new Error('out of memory');
+    });
+    await one.db.notes.insert({ id: 'a', text: 'one' });
+
+    await two.storage.sync().catch(() => undefined);
+    await two.storage.sync();
+
+    expect(await texts(two)).toEqual(['one']);
+  });
+
   it('keeps a deleted document as a row, so a tab that catches up later still learns of it', async () => {
     const [first, second] = [await openTab(), await openTab()];
     await first.db.notes.insert({ id: 'a', text: 'one' });

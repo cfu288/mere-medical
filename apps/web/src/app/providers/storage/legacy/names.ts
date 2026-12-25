@@ -72,11 +72,12 @@ export async function deleteLegacyLokiFile(): Promise<void> {
 }
 
 export async function legacyPlainDatabases(): Promise<string[]> {
-  const candidates = [LEGACY_DEXIE_INTERNAL_IDB];
+  const candidates: string[] = [];
   for (const collection of LEGACY_COLLECTIONS) {
     for (let v = 0; v <= MAX_LEGACY_VERSION; v++)
       candidates.push(legacyDexieIdb(collection, v));
   }
+  candidates.push(LEGACY_DEXIE_INTERNAL_IDB);
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
     const names = new Set(listed.map((d) => d.name));
@@ -84,6 +85,25 @@ export async function legacyPlainDatabases(): Promise<string[]> {
   }
   const exists = await Promise.all(candidates.map(idbExists));
   return candidates.filter((_, i) => exists[i]);
+}
+
+export async function legacyPlainHoldsRecords(): Promise<boolean> {
+  for (const name of await legacyPlainDatabases()) {
+    if (name === LEGACY_DEXIE_INTERNAL_IDB) continue;
+    const db = await openExisting(name);
+    try {
+      for (const store of ['docs', 'deleted-docs']) {
+        if (!db.objectStoreNames.contains(store)) continue;
+        const count = await request(
+          db.transaction(store).objectStore(store).count(),
+        );
+        if (count > 0) return true;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return false;
 }
 
 export async function deleteLegacyPlain(): Promise<void> {

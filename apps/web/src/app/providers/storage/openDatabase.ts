@@ -46,6 +46,7 @@ import {
   waitForNoOldTabs,
 } from './oldTabs';
 import {
+  DamagedDatabaseError,
   deleteRowStore,
   RowStore,
   rowStoreIdbName,
@@ -65,6 +66,7 @@ addRxPlugin(RxDBRerunFailedQueryPlugin);
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 const MAX_ATTEMPTS = 2;
+const MAX_VERIFY_ATTEMPTS = 3;
 const LEGACY_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const LEGACY_KEPT_STARTS = 5;
 export const START_LOCK = 'mere-start';
@@ -197,7 +199,7 @@ export const damagedRecords = (db: AppDatabase) =>
 export async function flushDatabase(db: AppDatabase) {
   const rows = rowStores.get(db.name);
   if (rows) return rows.store.flush();
-  // RxDB Dexie uses default (possibly relaxed) durability with no override.
+  // Mere leaves RxDB's Dexie storage at default (possibly relaxed) durability.
   // A strict no-op commit in each DB's unused attachments store flushes prior writes.
   const prefix = plainIdbPrefix(db.name);
   const names = [
@@ -348,11 +350,20 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
   return parts.join('|') || 'none';
 }
 
+export async function legacyIntact(
+  legacy: NonNullable<AppState['legacy']>,
+): Promise<boolean> {
+  const current = await legacyFingerprint(legacy.mode);
+  if (current === legacy.fingerprint) return true;
+  if (legacy.mode !== 'plain' || current === 'none') return false;
+  const databases = (fingerprint: string) =>
+    fingerprint.split(/\|(?=rxdb-dexie-)/);
+  const copied = new Set(databases(legacy.fingerprint));
+  return databases(current).every((part) => copied.has(part));
+}
+
 async function legacyUnchanged(state: AppState | undefined): Promise<boolean> {
-  return (
-    state?.legacy?.mode === 'plain' &&
-    state.legacy.fingerprint === (await legacyFingerprint('plain'))
-  );
+  return state?.legacy?.mode === 'plain' && (await legacyIntact(state.legacy));
 }
 
 export async function selectedMode(previousSetting: boolean): Promise<Mode> {
@@ -391,11 +402,11 @@ async function retireLegacy(db: AppDatabase): Promise<void> {
   if (starts < LEGACY_KEPT_STARTS) return;
   if (Date.now() - legacy.movedAt < LEGACY_KEPT_MS) return;
   if (await oldTabsMayBeOpen()) return;
-  if ((await legacyFingerprint(legacy.mode)) !== legacy.fingerprint) return;
+  if (!(await legacyIntact(legacy))) return;
 
-  await writeAppState({ ...state, legacy: undefined });
   if (legacy.mode === 'plain') await deleteLegacyPlain();
   else await deleteLegacyLokiFile();
+  await writeAppState({ ...state, legacy: undefined });
 }
 
 async function start(
@@ -410,12 +421,26 @@ async function start(
   if (state?.cleanup.length) {
     let verified: AppDatabase | undefined;
     if (state.verify) {
-      const db = await openCopy(active, password, false).catch((e) => {
+      let db: AppDatabase | undefined;
+      let complete = false;
+      try {
+        db = await openCopy(active, password, false);
+        complete = !!db && (await holdsCounts(db, state.verify));
+      } catch (e) {
+        if (db) await closeDatabase(db);
+        db = undefined;
         if (e instanceof WrongPasswordError) throw e;
         console.error(e);
-        return undefined;
-      });
-      if (!db || !(await holdsCounts(db, state.verify))) {
+        const attempts = state.attempts + 1;
+        if (
+          !(e instanceof DamagedDatabaseError) &&
+          attempts < MAX_VERIFY_ATTEMPTS
+        ) {
+          await writeAppState({ ...state, attempts });
+          throw e;
+        }
+      }
+      if (!db || !complete) {
         if (db) await closeDatabase(db);
         const previous = state.previous ?? active;
         await writeAppState({
@@ -430,7 +455,12 @@ async function start(
       }
       verified = db;
       // Clear verify/previous durably before deleting cleanup so a mid-delete crash cannot roll back to a half-deleted copy.
-      state = { ...state, verify: undefined, previous: undefined };
+      state = {
+        ...state,
+        attempts: 0,
+        verify: undefined,
+        previous: undefined,
+      };
       await writeAppState(state);
     }
     const postponed: Cleanup[] = [];
@@ -491,14 +521,33 @@ async function copyLegacy(
 ): Promise<AppDatabase> {
   const { mode, slot } = into;
   const attempts = state?.attempts ?? 0;
-  if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
+  const previous = state?.previous;
+  const keepPrevious = (kept: Copy) =>
+    writeAppState({
+      ...kept,
+      phase: 'ready',
+      attempts: 0,
+      legacy: state?.legacy,
+      cleanup: [],
+    });
+  if (attempts >= MAX_ATTEMPTS) {
+    if (!previous) throw new UpdateFailedError();
+    await keepPrevious(previous);
+    throw new ModeChangeLostError();
+  }
   await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
   const source: LegacySource =
     password === undefined
       ? { encrypted: false }
       : { encrypted: true, password };
   // Decrypt before mutating state or deleting into, so a wrong password changes nothing.
-  const legacy = await streamLegacy(source, databaseCollections as any);
+  const legacy = await streamLegacy(source, databaseCollections as any).catch(
+    async (e) => {
+      if (previous && e?.name !== 'LegacyPasswordError')
+        await keepPrevious(previous);
+      throw e;
+    },
+  );
   console.debug('storage: copying the records from before the update');
   const startedAt = Date.now();
   // Use legacy.signature from the decrypted file so a save before startedAt is still detected.
@@ -508,7 +557,9 @@ async function copyLegacy(
     slot,
     phase: 'copying',
     attempts,
+    legacy: state?.legacy,
     cleanup: [],
+    previous,
   };
   await writeAppState({ ...copying, attempts: attempts + 1 });
   await deleteCopy(into);
@@ -537,6 +588,10 @@ async function copyLegacy(
     if (e instanceof OldTabsOpenError) {
       // Revert attempts increment; open old tabs are not a device failure.
       await writeAppState(copying);
+      throw e;
+    }
+    if (previous) {
+      await keepPrevious(previous);
       throw e;
     }
     if (attempts + 1 >= MAX_ATTEMPTS) throw new UpdateFailedError(e);

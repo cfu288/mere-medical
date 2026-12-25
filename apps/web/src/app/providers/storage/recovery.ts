@@ -1,12 +1,16 @@
 import { readAppState, writeAppState, type Mode } from './appState';
 import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
-import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';
+import {
+  deleteLegacyLokiFile,
+  deleteLegacyPlain,
+  legacyPlainHoldsRecords,
+} from './legacy/names';
 import type { CollectionSpec } from './legacy/reader';
 import {
   deleteCopiesOf,
   legacyExists,
-  legacyFingerprint,
+  legacyIntact,
   START_LOCK,
 } from './openDatabase';
 import { withExclusive } from './tabLock';
@@ -56,7 +60,7 @@ export type LegacyStatus = {
 
 export async function legacyStatus(): Promise<LegacyStatus> {
   const state = await readAppState();
-  const plain = !!state && (await legacyExists('plain'));
+  const plain = !!state && (await legacyPlainHoldsRecords());
   const exists = plain || (!!state && (await legacyExists('encrypted')));
   if (!state || !exists) {
     return {
@@ -68,9 +72,7 @@ export async function legacyStatus(): Promise<LegacyStatus> {
       canRestore: false,
     };
   }
-  const changed =
-    !!state.legacy &&
-    state.legacy.fingerprint !== (await legacyFingerprint(state.legacy.mode));
+  const changed = !!state.legacy && !(await legacyIntact(state.legacy));
   return {
     exists,
     changed,
@@ -89,9 +91,12 @@ export async function copyLegacyAgain(): Promise<void> {
   await withExclusive(() =>
     writeAppState({
       mode: state.mode,
+      slot: state.slot ? 0 : 1,
       phase: 'copying',
       attempts: 0,
+      legacy: state.legacy,
       cleanup: [],
+      previous: { mode: state.mode, slot: state.slot ?? 0 },
     }),
   );
 }
