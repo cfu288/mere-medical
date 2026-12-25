@@ -23,18 +23,26 @@ encryption changes do not because the two modes already have different names.
 
 ## Changing databases
 
-Every change builds the new copy beside the old one, verifies it, flips the app
-state record with one durable write, and deletes the old copy only on the next
-start after re-checking the new one. Any interruption leaves a complete DB.
+Every change builds the new copy beside the old one, verifies it, and flips the
+app state record with one durable write. After an encryption change, the app
+reopens and checks the new database and deletes the old one before reporting
+success (`finishModeChange`); only a backup import or an interrupted change
+leaves this cleanup to the next start. If the new database cannot be opened,
+later starts retry and only go back to the old one if it is missing, damaged,
+incomplete, or fails three times. Any interruption leaves a complete DB.
 
 - **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
   data and leaves the original untouched so a rollback still finds it. On a
   start at least 30 days after the copy and from the fifth start on, it is
   deleted automatically if unchanged, no previous-release tab is open, and the
   new database opens with records and none damaged (see `retireLegacy` in
-  `openDatabase.ts`).
+  `openDatabase.ts`). At startup the app tells the user when an older copy
+  holds records not shown or is not protected by the password, and replacing
+  current records with an older version's keeps the current ones until the copy
+  succeeds.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
-  copies records to the other mode's database, verifies, and commits.
+  copies records to the other mode's database, verifies, commits, and finishes
+  via `finishModeChange`.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
   writes the backup into the inactive slot, verifies, and commits.
 

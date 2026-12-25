@@ -1,15 +1,11 @@
 import { readAppState, writeAppState, type Mode } from './appState';
 import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
-import {
-  deleteLegacyLokiFile,
-  deleteLegacyPlain,
-  legacyPlainHoldsRecords,
-} from './legacy/names';
+import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';
 import type { CollectionSpec } from './legacy/reader';
 import {
   deleteCopiesOf,
-  legacyExists,
+  legacyHolds,
   legacyIntact,
   START_LOCK,
 } from './openDatabase';
@@ -61,8 +57,9 @@ export type LegacyStatus = {
 export async function legacyStatus(): Promise<LegacyStatus> {
   const state = await readAppState();
   const held: Mode[] = [];
-  if (state && (await legacyPlainHoldsRecords())) held.push('plain');
-  if (state && (await legacyExists('encrypted'))) held.push('encrypted');
+  for (const mode of ['plain', 'encrypted'] as const) {
+    if (state && (await legacyHolds(mode))) held.push(mode);
+  }
   const copied =
     state?.legacy &&
     held.includes(state.legacy.mode) &&
@@ -75,7 +72,8 @@ export async function legacyStatus(): Promise<LegacyStatus> {
     changed: uncopied.length > 0,
     expires: held.length > 0 && uncopied.length === 0,
     unprotected: state?.mode === 'encrypted' && held.includes('plain'),
-    restoreMode: uncopied[0],
+    restoreMode:
+      uncopied.find((mode) => mode === state?.legacy?.mode) ?? uncopied[0],
   };
 }
 

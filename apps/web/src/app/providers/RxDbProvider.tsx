@@ -167,14 +167,29 @@ export function RxDbProvider(props: RxDbProviderProps) {
     );
   };
 
-  const tellAboutOlderCopy = async () => {
+  const tellAboutRecords = async (locked: boolean, damaged = 0) => {
     const older = await legacyStatus();
-    if (!older.unprotected && !older.changed) return;
+    const notes = [];
+    if (damaged > 0) {
+      notes.push(
+        `${damaged} records could not be read. Sync your connections to fetch them again.`,
+      );
+    }
+    if (older.unprotected) {
+      notes.push(
+        'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
+      );
+    } else if (older.changed) {
+      notes.push(
+        older.restoreMode === 'encrypted' && !locked
+          ? 'You set a password in an older version of Mere, but the records shown here are not protected, and newer ones may be missing. See "Records from before the update" in Settings.'
+          : 'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
+      );
+    }
+    if (!notes.length) return;
     notifyDispatch({
       type: 'set_notification',
-      message: older.unprotected
-        ? 'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.'
-        : 'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
+      message: notes.join(' '),
       variant: 'error',
     });
   };
@@ -188,14 +203,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       .then((db) => {
         setPassword('');
         setState({ status: 'ready', db });
-        const damaged = damagedRecords(db);
-        if (damaged > 0) {
-          notifyDispatch({
-            type: 'set_notification',
-            message: `${damaged} records could not be read. Sync your connections to fetch them again.`,
-            variant: 'error',
-          });
-        } else tellAboutOlderCopy().catch(console.error);
+        tellAboutRecords(true, damagedRecords(db)).catch(console.error);
       })
       .catch(failed);
   };
@@ -256,7 +264,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       openAppDatabase(undefined, hooks)
         .then((db) => {
           setState(keepReady({ status: 'ready', db }));
-          tellAboutOlderCopy().catch(console.error);
+          tellAboutRecords(false).catch(console.error);
         })
         .catch(failed);
     }

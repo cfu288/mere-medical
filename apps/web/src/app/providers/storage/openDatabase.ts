@@ -37,6 +37,7 @@ import {
   legacyLokiFileExists,
   legacyLokiSignature,
   legacyPlainDatabases,
+  legacyPlainHoldsRecords,
 } from './legacy/names';
 import { streamLegacy, type LegacySource } from './legacy/reader';
 import {
@@ -250,9 +251,12 @@ async function deleteCopy(copy: Copy) {
   if (copy.mode === 'encrypted') return deleteRowStore(name);
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
+    const internal = `${plainIdbPrefix(name)}0--_rxdb_internal`;
     for (const { name: idb } of listed) {
-      if (idb?.startsWith(plainIdbPrefix(name))) await deleteIdb(idb);
+      if (idb?.startsWith(plainIdbPrefix(name)) && idb !== internal)
+        await deleteIdb(idb);
     }
+    await deleteIdb(internal);
     return;
   }
   const db = await create(name, getRxStorageDexie(), true);
@@ -300,6 +304,9 @@ export const legacyExists = (mode: Mode) =>
   mode === 'plain'
     ? idbExists(LEGACY_DEXIE_INTERNAL_IDB)
     : legacyLokiFileExists();
+
+export const legacyHolds = (mode: Mode) =>
+  mode === 'plain' ? legacyPlainHoldsRecords() : legacyLokiFileExists();
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
@@ -538,6 +545,18 @@ async function copyLegacy(
     await keepPrevious(previous);
     throw new ModeChangeLostError();
   }
+  if (state && !previous && !(await legacyHolds(mode))) {
+    const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
+    if (await legacyHolds(other)) {
+      await writeAppState({
+        mode: other,
+        phase: 'copying',
+        attempts: 0,
+        cleanup: [],
+      });
+      throw new ModeChangedError();
+    }
+  }
   await waitForNoOldTabs(hooks.onOldTabs ?? (() => undefined));
   const source: LegacySource =
     password === undefined
@@ -577,16 +596,21 @@ async function copyLegacy(
     ) {
       throw new OldTabsOpenError();
     }
-    await writeAppState({
+    const ready: AppState = {
       mode,
       slot,
       phase: 'ready',
       attempts: 0,
       legacy: { mode, fingerprint, movedAt: Date.now() },
-      cleanup: [],
-    });
+      cleanup: previous ? [copyId(previous)] : [],
+    };
+    await writeAppState(ready);
     console.debug(`storage: copied and verified ${copied} records`);
-    if (previous) await deleteCopy(previous).catch(console.error);
+    if (previous) {
+      await deleteCopy(previous)
+        .then(() => writeAppState({ ...ready, cleanup: [] }))
+        .catch(console.error);
+    }
     return db;
   } catch (e) {
     await closeDatabase(db);
@@ -605,9 +629,9 @@ async function copyLegacy(
 }
 
 // Builds the empty database for changing encryption;
-// createReplacementDatabase does the same for importing a backup.
-// The caller fills it, then commitDatabase selects it; the next start
-// checks it and then deletes the old one.
+// createReplacementDatabase does it for backups. After commitDatabase,
+// finishModeChange (or next start for backups or interrupted changes)
+// checks it and deletes the old one.
 export async function createOtherModeDatabase(
   password: string | undefined,
 ): Promise<AppDatabase> {

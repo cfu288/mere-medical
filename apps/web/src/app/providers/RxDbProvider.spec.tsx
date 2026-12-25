@@ -7,6 +7,7 @@ import {
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
 import {
+  damagedRecords,
   openAppDatabase,
   selectedMode,
   type OpenHooks,
@@ -80,9 +81,45 @@ describe('RxDbProvider', () => {
       unprotected: false,
       [what]: true,
     });
+
     renderApp();
 
     await screen.findByText(text);
+  });
+
+  it('says the records are not protected when a password was set in the older version', async () => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: true,
+      expires: false,
+      unprotected: false,
+      restoreMode: 'encrypted',
+    });
+    renderApp();
+
+    await screen.findByText(/the records shown here are not protected/);
+  });
+
+  it('reports damaged records and an unprotected older copy together', async () => {
+    useEncryptedMode();
+    jest.mocked(damagedRecords).mockReturnValueOnce(2);
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest.mocked(legacyStatus).mockResolvedValue({
+      exists: true,
+      changed: false,
+      expires: false,
+      unprotected: true,
+    });
+    renderApp();
+    fireEvent.change(await screen.findByPlaceholderText('Password'), {
+      target: { value: 'pw' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+
+    await screen.findByText(
+      /2 records could not be read.*not protected by your password/,
+    );
   });
 
   afterEach(() => {

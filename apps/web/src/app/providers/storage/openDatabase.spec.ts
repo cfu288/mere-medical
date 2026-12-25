@@ -276,6 +276,26 @@ describe('opening the app database', () => {
       );
     });
 
+    it('deletes the unprotected records on the next start when that was interrupted', async () => {
+      const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
+      const spy = jest
+        .spyOn(indexedDB, 'deleteDatabase')
+        .mockImplementation((name) => {
+          if (name.endsWith('mere_db_v2--0--_rxdb_internal'))
+            throw new Error('stopped');
+          return realDelete(name);
+        });
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await close(await start('old password'));
+      expect((await readAppState())?.cleanup).toEqual(['plain:0']);
+      spy.mockRestore();
+
+      await start('old password');
+
+      const left = (await indexedDB.databases()).map((d) => d.name);
+      expect(left.filter((name) => name?.includes('mere_db_v2--'))).toEqual([]);
+    });
+
     it('lets a user who forgot that password return to the current records', async () => {
       await expect(start('x')).rejects.toBeInstanceOf(LegacyPasswordError);
       await expect(start('y')).rejects.toBeInstanceOf(LegacyPasswordError);
@@ -309,6 +329,41 @@ describe('opening the app database', () => {
     await startFresh('plain');
 
     expect(await names(await start())).toEqual(['Ada']);
+  });
+
+  it('starts over from the other old copy when the previous release changed the password setting during an unfinished copy', async () => {
+    await legacyPlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+    await writeAppState({
+      mode: 'encrypted',
+      phase: 'copying',
+      attempts: 1,
+      cleanup: [],
+    });
+
+    await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
+
+    expect(await selectedMode(true)).toBe('plain');
+    expect(await names(await start())).toEqual(['Ada (migrated)']);
+  });
+
+  it('offers the copy that was moved before an unrelated leftover', async () => {
+    await legacyPlainCollection('user_documents', 0, [
+      { id: 'x', name: 'Leftover' },
+    ]);
+    await legacyEncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'Ada' }],
+    });
+    await writeAppState({
+      mode: 'encrypted',
+      phase: 'ready',
+      attempts: 0,
+      legacy: { mode: 'encrypted', fingerprint: 'before the rollback' },
+      cleanup: [],
+    });
+
+    expect((await legacyStatus()).restoreMode).toBe('encrypted');
   });
 
   it('offers records the previous release saved after the old copy was deleted', async () => {
