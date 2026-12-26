@@ -144,7 +144,8 @@ export function getRxStorageEncryptedRows(
             throw new Error('the encrypted storage does not store attachments');
           }
           inner.ensurePersistence?.();
-          // Pre-categorize so only winning writes go to disk before mutating memory.
+          // Find writes that conflict with newer data before saving, so rejected
+          // writes never reach the disk.
           const categorized = categorizeBulkWriteRows(
             inner as any,
             primaryPath as any,
@@ -202,7 +203,8 @@ export function getRxStorageEncryptedRows(
     const closeOnce = async () => {
       forget(ns, inner);
       if (open.has(ns)) return inner.close();
-      // Return docs to store when last instance closes so a same-session reopen finds them.
+      // Return decrypted records to RowStore when the last open copy of a
+      // collection closes, so reopening it before the app reloads still finds them.
       hydrated.delete(ns);
       inner.ensurePersistence?.();
       const documents: Map<string, unknown> = inner.internals.documents;
@@ -230,7 +232,8 @@ export function getRxStorageEncryptedRows(
         databaseName: `${params.databaseName}~${session}`,
         multiInstance: false,
       })) as Inner;
-      // Hydrate once per namespace under the write lock so no cross-tab write slips between take() and open.set().
+      // Load a collection version's decrypted records into memory once under the
+      // write lock, so a save from another tab cannot be missed during loading.
       let hydration = hydrated.get(ns);
       if (!hydration) {
         hydration = locked(async () => {

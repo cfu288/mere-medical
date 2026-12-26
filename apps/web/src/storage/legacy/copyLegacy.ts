@@ -143,10 +143,10 @@ export async function copyLegacy(
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: other });
     throw new ModeChangedError();
   }
-  // Decrypt before mutating state or deleting into, so a wrong password changes nothing.
+  // Read the old records first so a wrong password fails before anything is changed or deleted.
   const legacy = await streamLegacy(access, databaseCollections as any);
   console.debug('storage: copying the records from before the update');
-  // Use legacy.signature from the decrypted file so a save made since then is still detected.
+  // Identify the exact old file that was read so a later save by an old tab is noticed.
   const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteCopy(into);
@@ -168,7 +168,7 @@ export async function copyLegacy(
   } catch (e) {
     await closeDatabase(db);
     if (e instanceof OldTabsOpenError) {
-      // Revert attempts increment; open old tabs are not a device failure.
+      // An open old tab is not a failed copy, so do not count this try toward the attempt limit.
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }

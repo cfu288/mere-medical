@@ -3,7 +3,11 @@ import type { RxDatabase } from 'rxdb';
 
 export type CopyBatch = { collection: string; docs: any[] };
 
-/** Subset check: RxDB may add schema defaults on insert, never drop or alter fields. */
+/**
+ * Checks that a copied record kept everything the source record had; extra
+ * fields in the stored record are fine because RxDB can add schema defaults
+ * on insert.
+ */
 export function holds(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {
     return (

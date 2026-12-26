@@ -135,10 +135,9 @@ async function openVerified(
   throw new ModeChangeLostError();
 }
 
-// Builds the empty database for changing encryption;
-// createReplacementDatabase does it for backups. After commitDatabase,
-// finishModeChange (or next start for backups or interrupted changes)
-// checks it and deletes the old one.
+// Starts turning password protection on or off by creating an empty database of
+// the other mode beside the current one, which stays in use. The caller copies
+// records into it; commitDatabase switches to it and finishModeChange checks it and deletes the old one.
 export async function createOtherModeDatabase(
   access: Access,
 ): Promise<AppDatabase> {

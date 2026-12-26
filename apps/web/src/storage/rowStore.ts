@@ -168,7 +168,7 @@ async function subKeys(dataKey: Uint8Array) {
  */
 export class RowStore {
   closed = false;
-  /** Set on first post-disk write failure; blocks all later writes in this tab. */
+  /** Set if a disk save fails to update memory; disk and memory may differ, so blocks saves until reload. */
   failed?: Error;
   seq = 0;
   readonly stats: RowStoreStats = { rows: 0, damagedRecords: 0 };
@@ -358,7 +358,10 @@ export class RowStore {
     return out;
   }
 
-  /** Precondition: caller holds the cross-tab write lock and has caught up to seq. */
+  /**
+   * Encrypts and saves the given records in one transaction. The caller must
+   * already hold the cross-tab write lock and have applied other tabs' saves.
+   */
   async write(puts: RowDoc[], deletes: { ns: string; id: string }[] = []) {
     if (this.closed) throw new Error('row store closed');
     if (!puts.length && !deletes.length) return;

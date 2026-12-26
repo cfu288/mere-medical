@@ -7,7 +7,14 @@ export type Access =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
 
-/** Mode and fingerprint of the RxDB 13 copy, cleared once deleted. */
+/**
+ * Old RxDB 13 database kept on the device as a safety net after copying
+ * records to a new one. `fingerprint` summarizes its contents at copy time; on
+ * a later start Mere deletes the old database only if it still matches, because
+ * a change means a tab on the previous release saved records the new database
+ * lacks. This entry is removed from the saved state once the old database is
+ * deleted.
+ */
 type Legacy = { mode: Mode; fingerprint: string };
 
 /**

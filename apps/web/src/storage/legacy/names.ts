@@ -47,8 +47,8 @@ export async function legacyLokiFileExists(): Promise<boolean> {
   return (await lokiRow((i) => i.getKey(LOKI_APPKEY))) !== undefined;
 }
 
-// Every RxDB 13 save draws a new salt/IV at the prefix; copy chars out so
-// V8's sliced string does not retain the whole file in memory.
+// Identifies one saved version of the old encrypted file by its random, per-save first characters.
+// Copies them one by one so a plain slice does not keep the whole file in memory (V8 sliced strings).
 export const lokiSignatureOf = (file: string) =>
   `${file.length}:${Array.from(file.slice(0, 64)).join('')}`;
 
