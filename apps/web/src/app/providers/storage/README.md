@@ -10,6 +10,43 @@ and changes it safely (RxDB 13 to 17 update, encryption toggle, backup import).
   and each document is an AES-GCM encrypted row in IndexedDB (`rowStore.ts`
   holds the row format and keys; `encryptedRowsStorage.ts` wraps it for RxDB).
 
+## Encryption design
+
+- **One encrypted row per record, not one encrypted file.** Saving a single
+  change does not rewrite every record.
+- **The password only unlocks a random data key and never encrypts records.** A
+  future password change can re-encrypt just that key without touching any
+  records (the app does not offer this yet).
+- **PBKDF2 with a high round count rather than Argon2.** Browsers have PBKDF2
+  built in while Argon2 needs a WebAssembly library; the round count is stored
+  with the data so it can be raised for new databases.
+- **Separate keys for encrypting rows and for naming rows.** No key does two
+  jobs.
+- **Record IDs are hidden with a keyed hash.** The same record always maps to
+  the same row so it can be replaced, while the ID cannot be read or guessed
+  from disk.
+- **Each row is bound to its name.** Moving encrypted contents to another row is
+  detected as damage.
+- **Queries run on a decrypted copy in memory.** A database cannot sort or
+  filter encrypted values; the trade-off is memory use and unlock time that grow
+  with the number of records.
+- **Writes reach disk before memory and finish only once durable.** A crash
+  must not lose a save the user was told succeeded.
+
+Accepted limits:
+
+- Someone with the disk can see the number of rows, their sizes, and write
+  order.
+- A lost password or lost header makes records unrecoverable.
+- Code running in the page while unlocked can read the records.
+- Someone who can write to the disk can replace a row with an older copy and
+  it still opens, because rows carry no authenticated version.
+- Someone with two copies of the disk can tell which rows changed, because a
+  record's row name never changes.
+- Turning encryption on cannot guarantee earlier unencrypted traces are gone
+  from disk, because browsers do not let a page force that cleanup.
+- No outside cryptographer has reviewed the design.
+
 ## Storage state and slots
 
 `storageState.ts` stores one durable record in IndexedDB (`mere_app_state`)
