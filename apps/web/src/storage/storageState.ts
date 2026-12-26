@@ -1,7 +1,6 @@
 import { committed, request } from './idb';
 
 export type Mode = 'plain' | 'encrypted';
-/** Which of the mode's two databases. */
 export type Slot = 0 | 1;
 export type Copy = { mode: Mode; slot: Slot };
 export type Access =
@@ -12,15 +11,18 @@ export type Access =
 type Legacy = { mode: Mode; fingerprint: string };
 
 /**
- * Names which database is active; `README.md` explains modes and slots. Stored
- * in IndexedDB with strict durability because `localStorage` can lose a write
- * on crash after an IDB delete. No saved state means first start, when the
- * mode comes from the previous release's setting.
+ * Mere can keep more than one database on the device at once while copying
+ * records from an older version, turning password protection on or off, or
+ * importing a backup. This state records which database to open and whether it
+ * is complete, so an interrupted change never loses records. A database is
+ * identified by its mode (`plain` or `encrypted`) and slot (`0` or `1`, so a
+ * replacement can be built beside the one in use).
  *
- * - `copying`: active copy may be partial; next start deletes and recopies it.
- * - `unconfirmed`: just switched to by an encryption change or backup import;
- *   next open must hold `expectedCounts` or go back to `previous`.
- * - `ready`: authoritative, never recopied.
+ * - `copying`: records from the older version may be only partly copied, so the
+ *   next start deletes this database and copies again.
+ * - `unconfirmed`: Mere just switched to this database, so the next open checks
+ *   it holds `expectedCounts`, or goes back to `previous`.
+ * - `ready`: complete and in use, never recopied.
  */
 export type StorageState = Copy &
   (
@@ -46,6 +48,7 @@ export type StorageAction =
   | { type: 'SWITCH_UNDONE' }
   | { type: 'LEGACY_DELETED' };
 
+// Stored in IndexedDB because localStorage can lose a write on a crash after an IndexedDB delete.
 const DB = 'mere_app_state';
 const STORE = 'state';
 const KEY = 'app';
