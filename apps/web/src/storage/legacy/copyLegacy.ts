@@ -19,6 +19,7 @@ import {
   updateStorageState,
   type Access,
   type Copy,
+  type LegacyDatabase,
   type Mode,
   type StorageState,
 } from '../storageState';
@@ -109,10 +110,7 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
   return parts.join('|') || 'none';
 }
 
-export async function legacyIntact(legacy: {
-  mode: Mode;
-  fingerprint: string;
-}): Promise<boolean> {
+export async function legacyIntact(legacy: LegacyDatabase): Promise<boolean> {
   const current = await legacyFingerprint(legacy.mode);
   if (current === legacy.fingerprint) return true;
   if (legacy.mode !== 'plain' || current === 'none') return false;

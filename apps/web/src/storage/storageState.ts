@@ -8,14 +8,20 @@ export type Access =
   | { mode: 'encrypted'; password: string };
 
 /**
- * Old RxDB 13 database kept on the device as a safety net after copying
- * records to a new one. `fingerprint` summarizes its contents at copy time; on
- * a later start Mere deletes the old database only if it still matches, because
- * a change means a tab on the previous release saved records the new database
- * lacks. This entry is removed from the saved state once the old database is
- * deleted.
+ * Describes the RxDB 13 database that Mere leaves on the device as a safety
+ * net after it copies the records to a new database. Mere removes this entry
+ * from the saved state once it deletes the old database.
  */
-type Legacy = { mode: Mode; fingerprint: string };
+export type LegacyDatabase = {
+  mode: Mode;
+  /**
+   * Summarizes the contents of the old database when Mere copied it. Mere
+   * deletes the old database only if this still matches, because a difference
+   * means that a tab on the previous release may have saved records that the
+   * new database lacks.
+   */
+  fingerprint: string;
+};
 
 /**
  * Mere can keep more than one database on the device at once while copying
@@ -38,9 +44,9 @@ export type StorageState = Copy &
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
         previous: Copy;
-        legacy?: Legacy;
+        legacy?: LegacyDatabase;
       }
-    | { phase: 'ready'; legacy?: Legacy }
+    | { phase: 'ready'; legacy?: LegacyDatabase }
   );
 
 export type StorageAction =
@@ -49,7 +55,7 @@ export type StorageAction =
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
   | { type: 'COPY_SOURCE_CHANGED'; mode: Mode }
-  | { type: 'COPY_FINISHED'; legacy: Legacy }
+  | { type: 'COPY_FINISHED'; legacy: LegacyDatabase }
   | { type: 'SWITCHED'; to: Copy; expectedCounts: Record<string, number> }
   | { type: 'SWITCH_CONFIRMED' }
   | { type: 'SWITCH_UNDONE' }
