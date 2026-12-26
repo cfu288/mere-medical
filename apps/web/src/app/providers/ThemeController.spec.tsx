@@ -6,7 +6,7 @@ import { ThemeController } from './ThemeController';
 
 function renderWithTheme(theme?: string) {
   if (theme !== undefined) {
-    localStorage.setItem('config', JSON.stringify({ theme }));
+    localStorage.setItem('config_v2', JSON.stringify({ theme }));
   }
   return render(
     <LocalConfigProvider>

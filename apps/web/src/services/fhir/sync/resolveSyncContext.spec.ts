@@ -1,7 +1,11 @@
 import { contextAfterRefresh, resolveSyncContext } from './resolveSyncContext';
 
-function connectionOf(doc: Record<string, unknown>) {
-  return { toMutableJSON: () => ({ ...doc }) } as any;
+function connectionOf(doc: Record<string, unknown>): any {
+  const snapshot = { ...doc };
+  return {
+    toMutableJSON: () => ({ ...snapshot }),
+    getLatest: () => connectionOf(doc),
+  };
 }
 
 function resolve(doc: Record<string, unknown>) {

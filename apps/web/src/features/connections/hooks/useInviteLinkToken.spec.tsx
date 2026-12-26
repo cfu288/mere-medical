@@ -59,7 +59,8 @@ function renderAt(db: RxDatabase<DatabaseCollections>, url: string) {
 }
 
 function savedKey(): string | undefined {
-  return JSON.parse(localStorage.getItem('config') ?? '{}').registration_token;
+  return JSON.parse(localStorage.getItem('config_v2') ?? '{}')
+    .registration_token;
 }
 
 describe('useInviteLinkToken', () => {
@@ -103,7 +104,7 @@ describe('useInviteLinkToken', () => {
 
   it('reports a malformed link and keeps the saved token', async () => {
     localStorage.setItem(
-      'config',
+      'config_v2',
       JSON.stringify({ registration_token: 'saved-registration-token' }),
     );
     renderAt(db, '/#registration-token=abc');

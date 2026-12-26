@@ -25,9 +25,10 @@ import { createDefaultTestUser } from '../../test-utils/userTestData';
 import SettingsTab, { fetchPatientRecords } from './SettingsTab';
 import * as UserSwitchDrawer from './components/UserSwitchDrawer';
 
-jest.mock('../sync/SyncJobProvider', () => ({
-  usePauseSyncJobs: () => async () => () => undefined,
-}));
+jest.mock('../sync/SyncJobProvider', () => {
+  const pause = async () => () => undefined;
+  return { usePauseSyncJobs: () => pause };
+});
 
 describe('fetchPatientRecords', () => {
   let db: RxDatabase<DatabaseCollections>;

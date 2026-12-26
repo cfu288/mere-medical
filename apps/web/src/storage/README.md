@@ -1,0 +1,127 @@
+# Storage
+
+Decides which database holds the user's records, opens it (`openAppDatabase`),
+and changes it safely (RxDB 13 to 17 update, encryption toggle, backup import).
+
+## Where records live
+
+- **Unencrypted**: an RxDB Dexie database named `mere_db_v2`.
+- **Encrypted**: `mere_db_v2_encrypted`, where RxDB queries an in-memory copy
+  and each document is an AES-GCM encrypted row in IndexedDB (`rowStore.ts`
+  holds the row format and keys; `encryptedRowsStorage.ts` wraps it for RxDB).
+
+## Encryption design
+
+- **One encrypted row per record, not one encrypted file.** Saving a single
+  change does not rewrite every record.
+- **The password only unlocks a random data key and never encrypts records.** A
+  future password change can re-encrypt just that key without touching any
+  records (the app does not offer this yet).
+- **PBKDF2 with a high round count rather than Argon2.** Browsers have PBKDF2
+  built in while Argon2 needs a WebAssembly library; the round count is stored
+  with the data so it can be raised for new databases.
+- **Separate keys for encrypting rows and for naming rows.** No key does two
+  jobs.
+- **Record IDs are hidden with a keyed hash.** The same record always maps to
+  the same row so it can be replaced, while the ID cannot be read or guessed
+  from disk.
+- **Each row is bound to its name.** Moving encrypted contents to another row is
+  detected as damage.
+- **Queries run on a decrypted copy in memory.** A database cannot sort or
+  filter encrypted values; the trade-off is memory use and unlock time that grow
+  with the number of records.
+- **Writes reach disk before memory and finish only once durable.** A crash
+  must not lose a save the user was told succeeded.
+
+Accepted limits:
+
+- Someone with the disk can see the number of rows, their sizes, and write
+  order.
+- A lost password or lost header makes records unrecoverable.
+- Code running in the page while unlocked can read the records.
+- Someone who can write to the disk can replace a row with an older copy and
+  it still opens, because rows carry no authenticated version.
+- Someone with two copies of the disk can tell which rows changed, because a
+  record's row name never changes.
+- Turning encryption on cannot guarantee earlier unencrypted traces are gone
+  from disk, because browsers do not let a page force that cleanup.
+- No outside cryptographer has reviewed the design.
+
+## Storage state and slots
+
+`storageState.ts` stores one durable record in IndexedDB (`mere_app_state`)
+with the active `mode` (`plain` or `encrypted`), `slot`, and `phase`
+(`copying`, `unconfirmed`, or `ready`). `unconfirmed` also holds
+`expectedCounts` and `previous`. All updates go through `storageStateReducer`
+via `updateStorageState` in one transaction: disallowed transitions throw, and
+an unknown saved state stops startup with nothing deleted.
+
+Each mode has two database names: slot `0` and slot `1` (suffix `_b`). Because
+IndexedDB cannot rename a database, a replacement is built in the inactive slot
+and activated by one durable state write. Backup imports use slots; encryption
+changes do not because the two modes already have different names.
+
+## Changing databases
+
+Every change builds the new copy beside the old one, verifies it, and flips the
+state record with one durable write. After an encryption change, the app reopens
+and checks the new database and deletes every other Mere database before
+reporting success (`finishModeChange`); only a backup import or an interrupted
+change leaves this cleanup to the next start. At each start, an `unconfirmed`
+database must open and hold `expectedCounts` per collection; any failure except
+a wrong password reverts to `previous`. Every Mere database other than the
+active one is then deleted. Any interruption leaves a complete DB.
+
+- **First start after update** (`legacy/copyLegacy.ts`, `legacy/`): copies
+  RxDB 13 data and leaves the original untouched so a rollback still finds it.
+  `retireLegacy` (`legacy/copyLegacy.ts`) deletes it on the first start after
+  the copy (or as part of an encryption change) if unchanged, no previous-release
+  tab is open, and the new database opens with records and none damaged. If a
+  condition fails, it is kept with no time limit until it passes or the user
+  deletes it in Settings. A rollback after that start finds no records. After
+  the update, the new database is always the one used. If an older version
+  changed the old copy during a rollback, it is kept, the app tells the user at
+  startup (and also warns when an old copy is not protected by the password),
+  and Settings can download it as a backup file to import.
+- **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
+  copies records to the other mode's database, verifies, commits, and finishes
+  via `finishModeChange`.
+- **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
+  writes the backup into the inactive slot, verifies, and commits.
+
+## Multiple tabs
+
+Every tab holds a shared Web Lock (`tabLock.ts`); changing the active DB takes
+it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
+a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
+previous-release tabs and has the user close them before their data is copied.
+
+## Upgrading RxDB
+
+`encryptedRowsStorage.ts` uses non-public RxDB memory storage internals
+(`internals.documents`, `internals.byIndex`, `ensurePersistence`), so upgrades
+can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
+the unit tests after bumping the version and before merging; it downloads
+RxDB's storage tests for the installed version and runs them on encrypted
+storage (CI runs it on every PR). Two cleanup tests are skipped because deleted
+records are kept on purpose, and attachment tests do not run because the
+storage refuses attachments.
+
+## Files
+
+- `openDatabase.ts` — entry point; runs startup flow, confirms or undoes
+  changes, and switches databases.
+- `database.ts` — opens, creates, flushes, closes, and deletes a database.
+- `storageState.ts` — reads, validates, and durably transitions storage state.
+- `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.
+- `encryptedRowsStorage.ts` — RxDB storage over `rowStore.ts` and memory.
+- `copyInto.ts` — verified batch copy routine shared by all three flows.
+- `backup.ts` — backup validation, migration, write, and legacy export.
+- `recovery.ts` — recovery-screen actions on failed copy and legacy cleanup.
+- `tabLock.ts` — shared/exclusive Web Lock and reload broadcast across tabs.
+- `oldTabs.ts` — detects previous-release tabs through the service worker.
+- `collections.ts` — RxDB collection schemas and migration strategies.
+- `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
+- `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.
+- `legacy/` — one-time RxDB 13 copy and `retireLegacy` (`copyLegacy.ts`),
+  read-only reader (`reader.ts`), and locator (`names.ts`).

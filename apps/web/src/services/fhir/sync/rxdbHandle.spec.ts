@@ -17,7 +17,7 @@ describe('rxdb document handle staleness', () => {
     await cleanupTestDatabase(db);
   });
 
-  it('shows an update made through one handle to a separately fetched handle', async () => {
+  it('keeps a separately fetched handle at its snapshot until getLatest()', async () => {
     const conn = createEpicConnection({ access_token: 'stale-token' });
     await db.connection_documents.insert(conn);
 
@@ -30,6 +30,9 @@ describe('rxdb document handle staleness', () => {
 
     await handleB?.update({ $set: { access_token: 'fresh-token' } });
 
-    expect(handleA?.toMutableJSON().access_token).toBe('fresh-token');
+    expect(handleA?.toMutableJSON().access_token).toBe('stale-token');
+    expect(handleA?.getLatest().toMutableJSON().access_token).toBe(
+      'fresh-token',
+    );
   });
 });

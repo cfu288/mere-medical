@@ -1,0 +1,78 @@
+import { exportLegacyBackup } from './backup';
+import { databaseCollections } from './collections';
+import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';
+import type { CollectionSpec } from './legacy/reader';
+import { deleteCopiesOf } from './database';
+import { legacyHolds, legacyIntact } from './legacy/copyLegacy';
+import { START_LOCK } from './openDatabase';
+import {
+  readStorageState,
+  updateStorageState,
+  type Access,
+  type Mode,
+} from './storageState';
+import { withExclusive } from './tabLock';
+
+export function retryUpdate(): Promise<void> {
+  return navigator.locks.request(START_LOCK, async () => {
+    if ((await readStorageState())?.phase === 'copying')
+      await updateStorageState({ type: 'COPY_RETRIED' });
+  }) as unknown as Promise<void>;
+}
+
+export async function downloadLegacy(access: Access): Promise<void> {
+  const blob = await exportLegacyBackup(
+    access,
+    databaseCollections as unknown as Record<string, CollectionSpec>,
+  );
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+// Deletes this mode's new databases and starts empty;
+// the records from before the update stay.
+export async function startFresh(mode: Mode): Promise<void> {
+  await withExclusive(async () => {
+    const state = await readStorageState();
+    if (state && state.phase !== 'copying') return;
+    await deleteCopiesOf(mode);
+    await updateStorageState({ type: 'STARTED_EMPTY', mode });
+  });
+}
+
+// Permanently deletes the records from before the update.
+export async function deleteLegacy(): Promise<void> {
+  await deleteLegacyPlain();
+  await deleteLegacyLokiFile();
+  const state = await readStorageState();
+  if (state && state.phase !== 'copying')
+    await updateStorageState({ type: 'LEGACY_DELETED' });
+}
+
+export type LegacyStatus = {
+  exists: boolean;
+  uncopiedMode?: Mode;
+  unprotected: boolean;
+};
+
+export async function legacyStatus(): Promise<LegacyStatus> {
+  const state = await readStorageState();
+  const legacy = state?.phase === 'copying' ? undefined : state?.legacy;
+  const held: Mode[] = [];
+  for (const mode of ['plain', 'encrypted'] as const) {
+    if (state && (await legacyHolds(mode))) held.push(mode);
+  }
+  const copied =
+    legacy && held.includes(legacy.mode) && (await legacyIntact(legacy))
+      ? legacy.mode
+      : undefined;
+  const uncopied = held.filter((mode) => mode !== copied);
+  return {
+    exists: held.length > 0,
+    uncopiedMode: uncopied.find((mode) => mode === legacy?.mode) ?? uncopied[0],
+    unprotected: state?.mode === 'encrypted' && held.includes('plain'),
+  };
+}

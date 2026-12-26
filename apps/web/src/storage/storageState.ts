@@ -1,0 +1,215 @@
+import { committed, request } from './idb';
+
+export type Mode = 'plain' | 'encrypted';
+/** Which of the mode's two databases. */
+export type Slot = 0 | 1;
+export type Copy = { mode: Mode; slot: Slot };
+export type Access =
+  | { mode: 'plain' }
+  | { mode: 'encrypted'; password: string };
+
+/** Mode and fingerprint of the RxDB 13 copy, cleared once deleted. */
+type Legacy = { mode: Mode; fingerprint: string };
+
+/**
+ * Names which database is active; `README.md` explains modes and slots. Stored
+ * in IndexedDB with strict durability because `localStorage` can lose a write
+ * on crash after an IDB delete. No saved state means first start, when the
+ * mode comes from the previous release's setting.
+ *
+ * - `copying`: active copy may be partial; next start deletes and recopies it.
+ * - `unconfirmed`: just switched to by an encryption change or backup import;
+ *   next open must hold `expectedCounts` or go back to `previous`.
+ * - `ready`: authoritative, never recopied.
+ */
+export type StorageState = Copy &
+  (
+    | { phase: 'copying'; attempts: number }
+    | {
+        phase: 'unconfirmed';
+        expectedCounts: Record<string, number>;
+        previous: Copy;
+        legacy?: Legacy;
+      }
+    | { phase: 'ready'; legacy?: Legacy }
+  );
+
+export type StorageAction =
+  | { type: 'STARTED_EMPTY'; mode: Mode }
+  | { type: 'COPY_STARTED'; mode: Mode }
+  | { type: 'COPY_POSTPONED' }
+  | { type: 'COPY_RETRIED' }
+  | { type: 'COPY_SOURCE_CHANGED'; mode: Mode }
+  | { type: 'COPY_FINISHED'; legacy: Legacy }
+  | { type: 'SWITCHED'; to: Copy; expectedCounts: Record<string, number> }
+  | { type: 'SWITCH_CONFIRMED' }
+  | { type: 'SWITCH_UNDONE' }
+  | { type: 'LEGACY_DELETED' };
+
+const DB = 'mere_app_state';
+const STORE = 'state';
+const KEY = 'app';
+
+/** Stops startup on an unknown state; treating it as unfinished would delete the records. */
+export class UnknownStorageStateError extends Error {
+  constructor() {
+    super('the saved storage state is not one this version of Mere knows');
+    this.name = 'UnknownStorageStateError';
+  }
+}
+
+/**
+ * Transitions the storage state. Any other move throws because carrying on
+ * could delete the wrong database.
+ *
+ * - STARTED_EMPTY: empty | copying -> ready
+ * - COPY_STARTED: empty | copying (same mode) -> copying
+ * - COPY_POSTPONED: copying (attempts > 0) -> copying
+ * - COPY_RETRIED: copying -> copying
+ * - COPY_SOURCE_CHANGED: copying -> copying
+ * - COPY_FINISHED: copying -> ready
+ * - SWITCHED: ready -> unconfirmed
+ * - SWITCH_CONFIRMED: unconfirmed -> ready
+ * - SWITCH_UNDONE: unconfirmed -> ready
+ * - LEGACY_DELETED: ready | unconfirmed -> same phase
+ */
+export function storageStateReducer(
+  state: StorageState | undefined,
+  action: StorageAction,
+): StorageState {
+  switch (action.type) {
+    case 'STARTED_EMPTY':
+      if (state && state.phase !== 'copying') break;
+      return { mode: action.mode, slot: 0, phase: 'ready' };
+
+    case 'COPY_STARTED':
+      if (!state)
+        return { mode: action.mode, slot: 0, phase: 'copying', attempts: 1 };
+      if (state.phase !== 'copying' || state.mode !== action.mode) break;
+      return { ...state, attempts: state.attempts + 1 };
+
+    case 'COPY_POSTPONED':
+      if (state?.phase !== 'copying' || state.attempts === 0) break;
+      return { ...state, attempts: state.attempts - 1 };
+
+    case 'COPY_RETRIED':
+      if (state?.phase !== 'copying') break;
+      return { ...state, attempts: 0 };
+
+    case 'COPY_SOURCE_CHANGED':
+      if (state?.phase !== 'copying') break;
+      return { mode: action.mode, slot: 0, phase: 'copying', attempts: 0 };
+
+    case 'COPY_FINISHED':
+      if (state?.phase !== 'copying') break;
+      return {
+        mode: state.mode,
+        slot: state.slot,
+        phase: 'ready',
+        legacy: action.legacy,
+      };
+
+    case 'SWITCHED':
+      if (state?.phase !== 'ready') break;
+      return {
+        ...action.to,
+        phase: 'unconfirmed',
+        expectedCounts: action.expectedCounts,
+        previous: { mode: state.mode, slot: state.slot },
+        legacy: state.legacy,
+      };
+
+    case 'SWITCH_CONFIRMED':
+      if (state?.phase !== 'unconfirmed') break;
+      return {
+        mode: state.mode,
+        slot: state.slot,
+        phase: 'ready',
+        legacy: state.legacy,
+      };
+
+    case 'SWITCH_UNDONE':
+      if (state?.phase !== 'unconfirmed') break;
+      return { ...state.previous, phase: 'ready', legacy: state.legacy };
+
+    case 'LEGACY_DELETED':
+      if (state?.phase !== 'ready' && state?.phase !== 'unconfirmed') break;
+      return { ...state, legacy: undefined };
+  }
+  throw new Error(
+    `storage state: ${action.type} is not allowed from ${state?.phase ?? 'an empty state'}`,
+  );
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+const isCopy = (value: unknown) =>
+  isObject(value) &&
+  (value['mode'] === 'plain' || value['mode'] === 'encrypted') &&
+  (value['slot'] === 0 || value['slot'] === 1);
+
+function isStorageState(value: unknown): value is StorageState {
+  if (!isObject(value) || !isCopy(value)) return false;
+  const { legacy } = value;
+  if (
+    legacy !== undefined &&
+    !(
+      isObject(legacy) &&
+      (legacy['mode'] === 'plain' || legacy['mode'] === 'encrypted') &&
+      typeof legacy['fingerprint'] === 'string'
+    )
+  )
+    return false;
+  switch (value['phase']) {
+    case 'copying':
+      return Number.isInteger(value['attempts']);
+    case 'unconfirmed':
+      return isObject(value['expectedCounts']) && isCopy(value['previous']);
+    case 'ready':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function known(saved: unknown): StorageState | undefined {
+  if (saved === undefined || isStorageState(saved)) return saved;
+  throw new UnknownStorageStateError();
+}
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function readStorageState(): Promise<StorageState | undefined> {
+  const db = await open();
+  try {
+    return known(
+      await request(db.transaction(STORE).objectStore(STORE).get(KEY)),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Reads, reduces, and writes in one transaction so overlapping changes cannot
+ * undo each other.
+ */
+export async function updateStorageState(action: StorageAction): Promise<void> {
+  const db = await open();
+  try {
+    const tx = db.transaction(STORE, 'readwrite', { durability: 'strict' });
+    const store = tx.objectStore(STORE);
+    const saved = await request(store.get(KEY));
+    store.put(storageStateReducer(known(saved), action), KEY);
+    await committed(tx);
+  } finally {
+    db.close();
+  }
+}
