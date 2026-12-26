@@ -1,18 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
-import { copyInto } from '../../../app/providers/storage/copyInto';
+import { copyInto } from '../../../storage/copyInto';
 import {
   closeDatabase,
-  commitDatabase,
-  createOtherModeDatabase,
   damagedRecords,
   destroyDatabase,
-  finishModeChange,
   flushDatabase,
   syncDatabase,
-} from '../../../app/providers/storage/openDatabase';
-import { legacyStatus } from '../../../app/providers/storage/recovery';
-import { withExclusive } from '../../../app/providers/storage/tabLock';
+} from '../../../storage/database';
+import {
+  commitDatabase,
+  createOtherModeDatabase,
+  finishModeChange,
+} from '../../../storage/openDatabase';
+import { legacyStatus } from '../../../storage/recovery';
+import { withExclusive } from '../../../storage/tabLock';
 import {
   useLocalConfig,
   useUpdateLocalConfig,
@@ -23,10 +25,11 @@ jest.mock('../../sync/SyncJobProvider', () => ({
   usePauseSyncJobs: () => async () => () => undefined,
 }));
 jest.mock('../../../app/providers/RxDbProvider');
-jest.mock('../../../app/providers/storage/openDatabase');
-jest.mock('../../../app/providers/storage/copyInto');
-jest.mock('../../../app/providers/storage/tabLock');
-jest.mock('../../../app/providers/storage/recovery');
+jest.mock('../../../storage/database');
+jest.mock('../../../storage/openDatabase');
+jest.mock('../../../storage/copyInto');
+jest.mock('../../../storage/tabLock');
+jest.mock('../../../storage/recovery');
 jest.mock('../../../app/providers/LocalConfigProvider');
 jest.mock('../../../app/providers/UserProvider', () => ({
   useUser: () => ({ id: 'test-user' }),

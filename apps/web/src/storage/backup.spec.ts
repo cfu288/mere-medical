@@ -1,5 +1,5 @@
-import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
-import { legacyPlainCollection } from '../../../test-utils/legacyStorageFixtures';
+import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
+import { legacyPlainCollection } from '../test-utils/legacyStorageFixtures';
 import {
   exportLegacyBackup,
   NotABackupError,

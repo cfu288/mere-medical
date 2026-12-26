@@ -1,8 +1,8 @@
-import { installFakeBrowserStorage } from '../../../../test-utils/fakeBrowserStorage';
+import { installFakeBrowserStorage } from '../../test-utils/fakeBrowserStorage';
 import {
   legacyEncryptedFile,
   legacyPlainCollection,
-} from '../../../../test-utils/legacyStorageFixtures';
+} from '../../test-utils/legacyStorageFixtures';
 import { legacyLokiSignature } from './names';
 import {
   LegacyPasswordError,

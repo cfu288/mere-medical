@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
-import { copyInto } from '../../../app/providers/storage/copyInto';
+import { copyInto } from '../../../storage/copyInto';
+import { destroyDatabase } from '../../../storage/database';
 import {
   assertSelected,
   commitDatabase,
   createOtherModeDatabase,
-  destroyDatabase,
-} from '../../../app/providers/storage/openDatabase';
+} from '../../../storage/openDatabase';
 import { useUpdateLocalConfig } from '../../../app/providers/LocalConfigProvider';
 import { bulkUpsertDocuments } from '../../../repositories/ClinicalDocumentRepository';
 import * as clinicalDocuments from '../../../repositories/ClinicalDocumentRepository';
@@ -22,15 +22,16 @@ import {
 import { useEncryptionMigration } from './useEncryptionMigration';
 
 jest.mock('../../../app/providers/RxDbProvider');
-jest.mock('../../../app/providers/storage/openDatabase');
-jest.mock('../../../app/providers/storage/copyInto');
-jest.mock('../../../app/providers/storage/recovery', () => ({
+jest.mock('../../../storage/database');
+jest.mock('../../../storage/openDatabase');
+jest.mock('../../../storage/copyInto');
+jest.mock('../../../storage/recovery', () => ({
   legacyStatus: async () => ({
     exists: false,
     unprotected: false,
   }),
 }));
-jest.mock('../../../app/providers/storage/tabLock', () => ({
+jest.mock('../../../storage/tabLock', () => ({
   holdShared: jest.fn(),
   listenForReload: jest.fn(),
   withExclusive: (fn: () => unknown) => fn(),

@@ -1,5 +1,5 @@
-import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
-import { saveStorageState } from '../../../test-utils/storageState';
+import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
+import { saveStorageState } from '../test-utils/storageState';
 import {
   readStorageState,
   storageStateReducer,

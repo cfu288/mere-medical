@@ -2,12 +2,9 @@ import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
 import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';
 import type { CollectionSpec } from './legacy/reader';
-import {
-  deleteCopiesOf,
-  legacyHolds,
-  legacyIntact,
-  START_LOCK,
-} from './openDatabase';
+import { deleteCopiesOf } from './database';
+import { legacyHolds, legacyIntact } from './legacy/copyLegacy';
+import { START_LOCK } from './openDatabase';
 import {
   readStorageState,
   updateStorageState,

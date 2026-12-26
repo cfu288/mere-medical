@@ -1,10 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
+import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import {
   legacyEncryptedFile,
   legacyPlainCollection,
-} from '../../../test-utils/legacyStorageFixtures';
-import { saveStorageState } from '../../../test-utils/storageState';
+} from '../test-utils/legacyStorageFixtures';
+import { saveStorageState } from '../test-utils/storageState';
 import { deleteIdb, idbExists } from './idb';
 import {
   LEGACY_DEXIE_INTERNAL_IDB,
@@ -16,19 +16,23 @@ import { LegacyPasswordError } from './legacy/reader';
 import { oldTabsMayBeOpen } from './oldTabs';
 import { legacyStatus, startFresh } from './recovery';
 import {
+  destroyDatabase,
+  ENCRYPTED_DATABASE_NAME,
+  flushDatabase,
+} from './database';
+import {
+  ModeChangedError,
+  UpdateFailedError,
+  type OpeningStep,
+} from './legacy/copyLegacy';
+import {
   commitDatabase,
   createReplacementDatabase,
   createOtherModeDatabase,
-  destroyDatabase,
-  ENCRYPTED_DATABASE_NAME,
   finishModeChange,
-  flushDatabase,
-  ModeChangedError,
   ModeChangeLostError,
   openAppDatabase,
   selectedMode,
-  UpdateFailedError,
-  type OpeningStep,
 } from './openDatabase';
 import {
   DamagedDatabaseError,

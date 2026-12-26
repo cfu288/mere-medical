@@ -1,5 +1,6 @@
-import type { AppDatabase, OpeningStep } from './storage/openDatabase';
-import type { Mode } from './storage/storageState';
+import type { AppDatabase } from '../../storage/database';
+import type { OpeningStep } from '../../storage/legacy/copyLegacy';
+import type { Mode } from '../../storage/storageState';
 
 export type StartupState =
   | { status: 'finding-mode' }

@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { downloadLegacy, retryUpdate, startFresh } from './storage/recovery';
-import type { Access } from './storage/storageState';
+import {
+  downloadLegacy,
+  retryUpdate,
+  startFresh,
+} from '../../storage/recovery';
+import type { Access } from '../../storage/storageState';
 
 type UpdateRecoveryProps = {
   access: Access;

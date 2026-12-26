@@ -6,28 +6,27 @@ import {
 } from './LocalConfigProvider';
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
-import {
-  damagedRecords,
-  openAppDatabase,
-  selectedMode,
-  type OpeningStep,
-} from './storage/openDatabase';
-import { legacyStatus } from './storage/recovery';
-import { holdShared } from './storage/tabLock';
+import { damagedRecords } from '../../storage/database';
+import { type OpeningStep } from '../../storage/legacy/copyLegacy';
+import { openAppDatabase, selectedMode } from '../../storage/openDatabase';
+import { legacyStatus } from '../../storage/recovery';
+import { holdShared } from '../../storage/tabLock';
 
-jest.mock('./storage/openDatabase', () => ({
+jest.mock('../../storage/openDatabase', () => ({
   openAppDatabase: jest.fn(),
-  openDemoDatabase: jest.fn(),
   selectedMode: jest.fn(),
+}));
+jest.mock('../../storage/database', () => ({
+  openDemoDatabase: jest.fn(),
   damagedRecords: jest.fn(() => 0),
 }));
-jest.mock('./storage/tabLock', () => ({
+jest.mock('../../storage/tabLock', () => ({
   holdShared: jest.fn().mockResolvedValue(undefined),
   listenForReload: jest.fn(),
   withExclusive: jest.fn((fn: () => unknown) => fn()),
 }));
-jest.mock('./storage/recovery', () => ({ legacyStatus: jest.fn() }));
-jest.mock('./storage/oldTabs', () => ({ watchOldTabs: jest.fn() }));
+jest.mock('../../storage/recovery', () => ({ legacyStatus: jest.fn() }));
+jest.mock('../../storage/oldTabs', () => ({ watchOldTabs: jest.fn() }));
 
 const database = {} as Awaited<ReturnType<typeof openAppDatabase>>;
 

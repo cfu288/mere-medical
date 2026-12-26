@@ -5,8 +5,8 @@ import { setConfig } from 'rxdb/plugins/test-utils';
 import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,
-} from '../src/app/providers/storage/encryptedRowsStorage';
-import { RowStore } from '../src/app/providers/storage/rowStore';
+} from '../src/storage/encryptedRowsStorage';
+import { RowStore } from '../src/storage/rowStore';
 import { installFakeBrowserStorage } from '../src/test-utils/fakeBrowserStorage';
 
 // Encrypted storage keeps deleted records on purpose so other tabs learn of deletions.

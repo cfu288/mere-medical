@@ -40,7 +40,7 @@ pageCache();
 staticResourceCache();
 imageCache();
 
-// Must match BUILD_ID in app/providers/storage/oldTabs.ts.
+// Must match BUILD_ID in storage/oldTabs.ts.
 const BUILD_ID = 'storage-2';
 const currentTabs = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;

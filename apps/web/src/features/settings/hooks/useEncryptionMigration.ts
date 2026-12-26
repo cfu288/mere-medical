@@ -3,26 +3,24 @@ import type { RxCollection } from 'rxdb';
 import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
 import { useUpdateLocalConfig } from '../../../app/providers/LocalConfigProvider';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
+import { copyInto, holds, type CopyBatch } from '../../../storage/copyInto';
 import {
-  copyInto,
-  holds,
-  type CopyBatch,
-} from '../../../app/providers/storage/copyInto';
-import {
-  assertSelected,
   closeDatabase,
-  commitDatabase,
-  createOtherModeDatabase,
   damagedRecords,
   destroyDatabase,
-  finishModeChange,
   flushDatabase,
   syncDatabase,
   type AppDatabase,
-} from '../../../app/providers/storage/openDatabase';
-import { legacyStatus } from '../../../app/providers/storage/recovery';
-import type { Access } from '../../../app/providers/storage/storageState';
-import { withExclusive } from '../../../app/providers/storage/tabLock';
+} from '../../../storage/database';
+import {
+  assertSelected,
+  commitDatabase,
+  createOtherModeDatabase,
+  finishModeChange,
+} from '../../../storage/openDatabase';
+import { legacyStatus } from '../../../storage/recovery';
+import type { Access } from '../../../storage/storageState';
+import { withExclusive } from '../../../storage/tabLock';
 
 const BATCH_SIZE = 500;
 

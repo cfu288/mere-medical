@@ -1,4 +1,4 @@
-import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
+import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import { request } from './idb';
 import {
   DamagedDatabaseError,

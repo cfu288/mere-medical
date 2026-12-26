@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { request } from '../app/providers/storage/idb';
-import { legacyDexieIdb } from '../app/providers/storage/legacy/names';
+import { request } from '../storage/idb';
+import { legacyDexieIdb } from '../storage/legacy/names';
 
 async function putAll(
   name: string,

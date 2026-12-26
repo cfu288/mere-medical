@@ -4,7 +4,7 @@ import {
   downloadLegacy,
   legacyStatus,
   type LegacyStatus,
-} from '../../../app/providers/storage/recovery';
+} from '../../../storage/recovery';
 
 const button =
   'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';

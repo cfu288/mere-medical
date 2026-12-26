@@ -72,10 +72,10 @@ database must open and hold `expectedCounts` per collection; any failure except
 a wrong password reverts to `previous`. Every Mere database other than the
 active one is then deleted. Any interruption leaves a complete DB.
 
-- **First start after update** (`openDatabase.ts`, `legacy/`): copies RxDB 13
-  data and leaves the original untouched so a rollback still finds it.
-  `retireLegacy` (`openDatabase.ts`) deletes it on the first start after the
-  copy (or as part of an encryption change) if unchanged, no previous-release
+- **First start after update** (`legacy/copyLegacy.ts`, `legacy/`): copies
+  RxDB 13 data and leaves the original untouched so a rollback still finds it.
+  `retireLegacy` (`legacy/copyLegacy.ts`) deletes it on the first start after
+  the copy (or as part of an encryption change) if unchanged, no previous-release
   tab is open, and the new database opens with records and none damaged. If a
   condition fails, it is kept with no time limit until it passes or the user
   deletes it in Settings. A rollback after that start finds no records. After
@@ -109,7 +109,9 @@ storage refuses attachments.
 
 ## Files
 
-- `openDatabase.ts` — entry point; opens the active DB and runs startup flow.
+- `openDatabase.ts` — entry point; runs startup flow, confirms or undoes
+  changes, and switches databases.
+- `database.ts` — opens, creates, flushes, closes, and deletes a database.
 - `storageState.ts` — reads, validates, and durably transitions storage state.
 - `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.
 - `encryptedRowsStorage.ts` — RxDB storage over `rowStore.ts` and memory.
@@ -121,4 +123,5 @@ storage refuses attachments.
 - `collections.ts` — RxDB collection schemas and migration strategies.
 - `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
 - `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.
-- `legacy/` — read-only RxDB 13 reader (`reader.ts`) and locator (`names.ts`).
+- `legacy/` — one-time RxDB 13 copy and `retireLegacy` (`copyLegacy.ts`),
+  read-only reader (`reader.ts`), and locator (`names.ts`).

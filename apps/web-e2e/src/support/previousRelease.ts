@@ -1,6 +1,6 @@
 import { Page } from '@playwright/test';
 import demoData from '../../../web/src/assets/demo.json';
-import hashVersions from '../../../web/src/app/providers/storage/schemaHashVersions.json';
+import hashVersions from '../../../web/src/storage/schemaHashVersions.json';
 
 type Collection = {
   name: string;

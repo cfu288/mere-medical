@@ -3,7 +3,7 @@ import {
   type StartupAction,
   type StartupState,
 } from './startupReducer';
-import type { AppDatabase } from './storage/openDatabase';
+import type { AppDatabase } from '../../storage/database';
 
 const db = {} as AppDatabase;
 const starting: StartupState = {

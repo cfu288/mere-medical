@@ -4,7 +4,7 @@ import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBJsonDumpPlugin } from 'rxdb/plugins/json-dump';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
-import { prepareBackup, writeBackup } from '../app/providers/storage/backup';
+import { prepareBackup, writeBackup } from '../storage/backup';
 import { DatabaseCollections } from '../app/providers/DatabaseCollections';
 import { databaseCollections } from '../app/providers/RxDbProvider';
 

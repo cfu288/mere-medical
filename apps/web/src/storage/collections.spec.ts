@@ -2,7 +2,7 @@ import { addRxPlugin, createRxDatabase } from 'rxdb';
 import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
-import demoData from '../../../assets/demo.json';
+import demoData from '../assets/demo.json';
 import { prepareBackup } from './backup';
 import { databaseCollections } from './collections';
 import type { CollectionSpec } from './legacy/reader';

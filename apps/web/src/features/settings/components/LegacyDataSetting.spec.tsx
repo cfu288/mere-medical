@@ -3,10 +3,10 @@ import {
   deleteLegacy,
   downloadLegacy,
   legacyStatus,
-} from '../../../app/providers/storage/recovery';
+} from '../../../storage/recovery';
 import { LegacyDataSetting } from './LegacyDataSetting';
 
-jest.mock('../../../app/providers/storage/recovery');
+jest.mock('../../../storage/recovery');
 
 describe('LegacyDataSetting', () => {
   beforeEach(() => {

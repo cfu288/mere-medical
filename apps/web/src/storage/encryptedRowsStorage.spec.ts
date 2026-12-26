@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { waitFor } from '@testing-library/react';
 import { createRxDatabase, type RxDatabase } from 'rxdb';
-import { installFakeBrowserStorage } from '../../../test-utils/fakeBrowserStorage';
+import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,

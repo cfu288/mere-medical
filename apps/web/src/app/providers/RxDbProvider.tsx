@@ -20,24 +20,30 @@ import {
   prepareBackup,
   replaceWithBackup,
   writeBackup,
-} from './storage/backup';
-import { databaseCollections } from './storage/collections';
-import type { CollectionSpec } from './storage/legacy/reader';
-import { watchOldTabs } from './storage/oldTabs';
+} from '../../storage/backup';
+import { databaseCollections } from '../../storage/collections';
+import type { CollectionSpec } from '../../storage/legacy/reader';
+import { watchOldTabs } from '../../storage/oldTabs';
 import {
   closeDatabase,
-  commitDatabase,
-  createReplacementDatabase,
   damagedRecords,
   destroyDatabase,
   flushDatabase,
-  openAppDatabase,
   openDemoDatabase,
+} from '../../storage/database';
+import {
+  commitDatabase,
+  createReplacementDatabase,
+  openAppDatabase,
   selectedMode,
-} from './storage/openDatabase';
-import { legacyStatus } from './storage/recovery';
-import type { Access, Mode } from './storage/storageState';
-import { holdShared, listenForReload, withExclusive } from './storage/tabLock';
+} from '../../storage/openDatabase';
+import { legacyStatus } from '../../storage/recovery';
+import type { Access, Mode } from '../../storage/storageState';
+import {
+  holdShared,
+  listenForReload,
+  withExclusive,
+} from '../../storage/tabLock';
 
 export { databaseCollections };
 
