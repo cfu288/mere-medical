@@ -190,6 +190,16 @@ describe('encrypted rows storage', () => {
     expect(await texts(tab)).toEqual(['saved']);
   });
 
+  it.each(['close', 'remove'] as const)(
+    'can be closed again after %s',
+    async (first) => {
+      const tab = await openTab();
+      const instance = tab.db.notes.storageInstance.originalStorageInstance;
+      await instance[first]();
+      await expect(instance.close()).resolves.toBeUndefined();
+    },
+  );
+
   it('refuses attachments', async () => {
     const tab = await openTab();
     const write = tab.db.notes.storageInstance.bulkWrite(

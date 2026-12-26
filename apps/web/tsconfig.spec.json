@@ -12,6 +12,7 @@
     ]
   },
   "include": [
+    "rxdb-storage-suite/setup.ts",
     "jest.config.ts",
     "**/*.test.ts",
     "**/*.spec.ts",

@@ -129,6 +129,7 @@ export function getRxStorageEncryptedRows(
     const primaryPath = getPrimaryFieldOfPrimaryKey(
       params.schema.primaryKey,
     ) as string;
+    let closed: Promise<void> | undefined;
     const instance: RxStorageInstance<any, any, any> = {
       databaseName: params.databaseName,
       collectionName: params.collectionName,
@@ -177,8 +178,8 @@ export function getRxStorageEncryptedRows(
       changeStream: () => inner.changeStream(),
       // Keep tombstones as rows; purging them would hide deletions from lagging tabs.
       cleanup: async () => true,
-      remove: () =>
-        locked(() =>
+      remove: async () => {
+        await locked(() =>
           failStop(async () => {
             inner.ensurePersistence?.();
             const ids = [
@@ -193,22 +194,25 @@ export function getRxStorageEncryptedRows(
             hydrated.delete(ns);
             await inner.remove();
           }),
-        ),
-      close: async () => {
-        forget(ns, inner);
-        if (open.has(ns)) return inner.close();
-        // Return docs to store when last instance closes so a same-session reopen finds them.
-        hydrated.delete(ns);
-        inner.ensurePersistence?.();
-        const documents: Map<string, unknown> = inner.internals.documents;
-        if (!store.closed)
-          for (const [id, doc] of documents) store.park(ns, id, doc);
-        await inner.remove();
-        documents.clear();
-        for (const index of Object.values<any>(inner.internals.byIndex)) {
-          index.docsWithIndex.length = 0;
-        }
+        );
+        closed = Promise.resolve();
       },
+      close: () => (closed ??= closeOnce()),
+    };
+    const closeOnce = async () => {
+      forget(ns, inner);
+      if (open.has(ns)) return inner.close();
+      // Return docs to store when last instance closes so a same-session reopen finds them.
+      hydrated.delete(ns);
+      inner.ensurePersistence?.();
+      const documents: Map<string, unknown> = inner.internals.documents;
+      if (!store.closed)
+        for (const [id, doc] of documents) store.park(ns, id, doc);
+      await inner.remove();
+      documents.clear();
+      for (const index of Object.values<any>(inner.internals.byIndex)) {
+        index.docsWithIndex.length = 0;
+      }
     };
     return instance;
   }

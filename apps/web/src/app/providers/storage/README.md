@@ -96,6 +96,17 @@ it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
 a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
 previous-release tabs and has the user close them before their data is copied.
 
+## Upgrading RxDB
+
+`encryptedRowsStorage.ts` uses non-public RxDB memory storage internals
+(`internals.documents`, `internals.byIndex`, `ensurePersistence`), so upgrades
+can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
+the unit tests after bumping the version and before merging; it downloads
+RxDB's storage tests for the installed version and runs them on encrypted
+storage (CI runs it on every PR). Two cleanup tests are skipped because deleted
+records are kept on purpose, and attachment tests do not run because the
+storage refuses attachments.
+
 ## Files
 
 - `openDatabase.ts` — entry point; opens the active DB and runs startup flow.

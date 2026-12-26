@@ -29,6 +29,8 @@ jobs:
           node-version: 26.7.0
       - name: Install dependencies
         run: npm ci
+      - name: Run RxDB's own tests on the encrypted storage
+        run: npx nx run web:test-rxdb-storage
       - name: Resolve Playwright version for the browser cache key
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -71,4 +73,3 @@ jobs:
           E2E_CERNER_SANDBOX: ${{ github.event_name == 'push' && 'enabled' || '' }}
           E2E_NEXTGEN_SANDBOX: ${{ github.event_name == 'push' && 'enabled' || '' }}
         run: npx nx run web-e2e:e2e
-
