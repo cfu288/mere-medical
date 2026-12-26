@@ -168,7 +168,7 @@ async function subKeys(dataKey: Uint8Array) {
  */
 export class RowStore {
   closed = false;
-  /** Set if a disk save fails to update memory; disk and memory may differ, so blocks saves until reload. */
+  /** Holds the error when a disk save leaves memory out of sync, so Mere blocks saves until reload. */
   failed?: Error;
   seq = 0;
   readonly stats: RowStoreStats = { rows: 0, damagedRecords: 0 };
@@ -233,7 +233,7 @@ export class RowStore {
       const { encKey, macKey } = await subKeys(dataKey);
       dataKey.fill(0);
       const store = new RowStore(name, idb, encKey, macKey);
-      // Close on versionchange so another tab's deleteDatabase is not blocked.
+      // Close so this tab does not block another tab's deleteDatabase.
       idb.onversionchange = () => store.close();
       await store.load();
       return store;
@@ -263,7 +263,7 @@ export class RowStore {
   }
 
   private async load() {
-    // Read seq before scanning rows so concurrent writes are caught by the first readSince().
+    // Read seq before scanning rows so the first readSince() catches writes from other tabs.
     this.seq = await this.seqOnDisk();
     const internal = (await request(
       this.idb.transaction('internal').objectStore('internal').getAll(),
@@ -384,7 +384,7 @@ export class RowStore {
         k: await this.rowKey(d.ns, d.id),
       })),
     );
-    // Strict durability so acknowledged writes survive a crash, not just tab close.
+    // Ask the browser to flush to disk so committed writes survive a crash, not just tab close.
     const tx = this.idb.transaction(['meta', 'rows', 'internal'], 'readwrite', {
       durability: 'strict',
     });

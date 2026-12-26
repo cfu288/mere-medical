@@ -11,10 +11,9 @@ import hashVersions from './schemaHashVersions.json';
 import type { Access } from './storageState';
 
 /**
- * Thrown when a backup came from a schema this version does not know. RxDB
- * backups name collection schemas by hash, not version, so Mere looks them up
- * in schemaHashVersions.json to pick migrations; add every newly shipped
- * schema hash there, or its backups cannot be imported.
+ * Signals that a backup came from a schema this version of Mere does not
+ * know. RxDB backups name schemas by hash, so Mere looks them up in
+ * schemaHashVersions.json to pick migrations; add every shipped hash there.
  */
 export class UnknownBackupError extends Error {
   constructor(public readonly collection: string) {

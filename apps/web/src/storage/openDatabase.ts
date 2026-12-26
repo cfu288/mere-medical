@@ -62,9 +62,11 @@ export async function selectedMode(previousSetting: boolean): Promise<Mode> {
   );
 }
 
-// Opens the user's database at startup, one tab at a time.
-// Finishes or undoes any interrupted change before opening, and copies
-// RxDB 13 records on the first start after an update.
+/**
+ * Opens the user's database at startup, one tab at a time. Finishes or undoes
+ * any interrupted change before opening, and copies RxDB 13 records on the
+ * first start after an update.
+ */
 export function openAppDatabase(
   access: Access,
   onProgress: OnProgress = () => undefined,
@@ -113,7 +115,10 @@ async function start(
   }
 }
 
-// Opens a just-changed database, checks its record counts, and goes back to the previous one if that fails.
+/**
+ * Opens the database that Mere just switched to and checks its record counts.
+ * Goes back to the previous database if that fails.
+ */
 async function openVerified(
   state: Extract<StorageState, { phase: 'unconfirmed' }>,
   access: Access,
@@ -122,7 +127,7 @@ async function openVerified(
   try {
     db = await openCopy(state.slot, access, false);
     if (db && (await holdsCounts(db, state.expectedCounts))) {
-      // Confirm durably before deleting the old copy so a mid-delete crash cannot roll back to a half-deleted copy.
+      // Confirm durably before deleting the old copy so a mid-delete crash cannot make Mere roll back to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
       return db;
     }
@@ -135,9 +140,12 @@ async function openVerified(
   throw new ModeChangeLostError();
 }
 
-// Starts turning password protection on or off by creating an empty database of
-// the other mode beside the current one, which stays in use. The caller copies
-// records into it; commitDatabase switches to it and finishModeChange checks it and deletes the old one.
+/**
+ * Starts turning password protection on or off by creating an empty database
+ * of the other mode beside the current one, which stays in use. The caller
+ * copies records into it; `commitDatabase` switches to it and
+ * `finishModeChange` checks it and deletes the old one.
+ */
 export async function createOtherModeDatabase(
   access: Access,
 ): Promise<AppDatabase> {

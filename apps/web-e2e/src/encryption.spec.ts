@@ -32,7 +32,7 @@ async function importDemoRecords(page: Page) {
  * A page load asks for the password again when encryption is on.
  */
 async function openTab(page: Page, name: 'Timeline' | 'Settings') {
-  // Clicks while the navigation bar mounts after a load can be lost.
+  // The navigation bar can drop clicks while mounting after a load.
   await expect(async () => {
     await page.getByRole('link', { name, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}`), {

@@ -57,7 +57,7 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
       .exec();
     for (const doc of docs) {
       const copy = copies.get(doc.primary);
-      // Check both directions so fields dropped from source are not kept in target.
+      // Compare both ways, because the copy must have neither missing nor extra fields.
       const [theirs, ours] = [copy?.toMutableJSON(), doc.toMutableJSON()];
       if (!copy || !holds(theirs, ours) || !holds(ours, theirs)) {
         throw new Error(`${name} changed while encryption was being changed`);
@@ -233,7 +233,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
         });
         onSuccess();
         dispatch({ type: 'SUCCEEDED' });
-        // The page has to reload now, so don't allow another migration.
         setTimeout(() => window.location.reload(), 0);
       } catch (error) {
         console.error(error);

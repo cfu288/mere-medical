@@ -146,7 +146,8 @@ async function decryptLokiFile(
   };
 }
 
-// Only read versions listed in _rxdb_internal; unlisted stores can hold removed docs.
+// Returns the collection versions listed in _rxdb_internal so Mere skips unlisted stores,
+// which can hold removed docs.
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {

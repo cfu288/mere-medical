@@ -61,7 +61,11 @@ export type StorageAction =
   | { type: 'SWITCH_UNDONE' }
   | { type: 'LEGACY_DELETED' };
 
-// Stored in IndexedDB because localStorage can lose a write on a crash after an IndexedDB delete.
+/**
+ * Names the IndexedDB database that holds the storage state. Mere does not
+ * use localStorage for it because localStorage can lose a write if the browser
+ * crashes just after an IndexedDB delete.
+ */
 const DB = 'mere_app_state';
 const STORE = 'state';
 const KEY = 'app';

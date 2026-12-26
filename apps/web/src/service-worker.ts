@@ -40,7 +40,10 @@ pageCache();
 staticResourceCache();
 imageCache();
 
-// Must match BUILD_ID in storage/oldTabs.ts.
+/**
+ * Identifies this Mere release, so the service worker can count tabs that
+ * still run an older one. Must match BUILD_ID in storage/oldTabs.ts.
+ */
 const BUILD_ID = 'storage-2';
 const currentTabs = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;

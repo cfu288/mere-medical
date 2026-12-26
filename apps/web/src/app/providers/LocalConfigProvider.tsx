@@ -41,15 +41,19 @@ const defaultLocalConfig: LocalConfig = {
 };
 
 /**
+ * Names the localStorage key for settings. Mere no longer writes the old
+ * `config` key, so that an older version still finds its own settings there
+ * after a rollback.
+ */
+const CONFIG_KEY = 'config_v2';
+const LEGACY_CONFIG_KEY = 'config';
+
+/**
  * Reads the saved local config outside React. Components use useLocalConfig.
  *
  * @returns the saved config merged over the defaults
  * @example const { registration_token } = getLocalConfig();
  */
-// Keep separate from 'config' so a rollback still finds the previous setting.
-const CONFIG_KEY = 'config_v2';
-const LEGACY_CONFIG_KEY = 'config';
-
 export function getLocalConfig(): LocalConfig {
   // Outside the try: a storage error is not a bad config, see LocalConfigProvider.
   const raw =

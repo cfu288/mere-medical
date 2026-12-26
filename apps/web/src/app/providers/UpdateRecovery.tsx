@@ -8,7 +8,7 @@ import type { Access } from '../../storage/storageState';
 
 type UpdateRecoveryProps = {
   access: Access;
-  /** Diagnostic text for clipboard; must not include record content. */
+  /** Provides diagnostic text that Mere copies to the clipboard; must not include record content. */
   details: string;
 };
 

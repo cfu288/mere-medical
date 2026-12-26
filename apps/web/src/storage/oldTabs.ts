@@ -2,7 +2,7 @@
 // change old records while those are being copied or deleted. Current tabs
 // identify themselves to the service worker, which counts the tabs that did not.
 
-// Must match BUILD_ID in service-worker.ts.
+/** Identifies tabs running this Mere release; must match BUILD_ID in service-worker.ts. */
 export const BUILD_ID = 'storage-2';
 
 export class OldTabsOpenError extends Error {
@@ -73,7 +73,9 @@ export async function waitForNoOldTabs(
     const count = await countOldTabs();
     if (count !== null) onCount(count);
     if (count === 0) return;
-    // Give up if uncontrolled (e.g., hard reload); the fingerprint check still guards the copy.
+    // Stop waiting if no service worker controls this tab (for example, after a
+    // hard reload). This is safe because Mere compares the old database before
+    // and after the copy.
     if (count === null && ++unanswered >= 8) return;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }

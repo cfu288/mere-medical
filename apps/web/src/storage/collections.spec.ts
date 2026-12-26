@@ -10,7 +10,8 @@ import type { CollectionSpec } from './legacy/reader';
 addRxPlugin(RxDBMigrationSchemaPlugin);
 
 describe('collection schemas', () => {
-  // Dev builds run AJV validation on writes; prod and standard tests do not.
+  // Mere enables RxDB's AJV write validation only in development builds, so these
+  // specs wrap storage explicitly to catch schema errors that other tests skip.
   it('accept every record of the demo data', async () => {
     const db = await createRxDatabase({
       name: `schemas${Math.random().toString(36).slice(2)}`,

@@ -1,6 +1,6 @@
 // Locates and deletes legacy IndexedDB data left by the previous Mere release (RxDB 13):
 // one Dexie database per collection and schema version (unencrypted), or one encrypted
-// LokiJS file in IDBCatalog (encrypted). Document reading and migration are in reader.ts.
+// LokiJS file in IDBCatalog. reader.ts reads and migrates the documents.
 
 import { deleteIdb, idbExists, openExisting, request } from '../idb';
 
@@ -47,8 +47,11 @@ export async function legacyLokiFileExists(): Promise<boolean> {
   return (await lokiRow((i) => i.getKey(LOKI_APPKEY))) !== undefined;
 }
 
-// Identifies one saved version of the old encrypted file by its random, per-save first characters.
-// Copies them one by one so a plain slice does not keep the whole file in memory (V8 sliced strings).
+/**
+ * Identifies one saved version of the old encrypted file by its length and
+ * random, per-save first characters. Copies them one by one so a plain slice
+ * does not keep the whole file in memory (V8 sliced strings).
+ */
 export const lokiSignatureOf = (file: string) =>
   `${file.length}:${Array.from(file.slice(0, 64)).join('')}`;
 

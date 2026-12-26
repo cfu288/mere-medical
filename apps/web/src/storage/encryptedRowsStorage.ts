@@ -28,10 +28,11 @@ type Inner = RxStorageInstance<any, any, any> & {
   ensurePersistence?: () => void;
 };
 
-// RxDB storage used when password protection is on. Records are decrypted into
-// RxDB's memory storage for queries; each write goes to encrypted rows on disk
-// (RowStore) before memory. Each tab keeps its own memory copy, so writes
-// take turns under a lock and each tab applies other tabs' rows first.
+/**
+ * Creates an RxDB storage backed by encrypted rows in `store`. The storage
+ * decrypts records into RxDB memory for queries, writes to `store` before
+ * memory, and uses a lock so each tab applies other tabs' writes first.
+ */
 export function getRxStorageEncryptedRows(
   store: RowStore,
 ): EncryptedRowsStorage {
@@ -233,7 +234,7 @@ export function getRxStorageEncryptedRows(
         multiInstance: false,
       })) as Inner;
       // Load a collection version's decrypted records into memory once under the
-      // write lock, so a save from another tab cannot be missed during loading.
+      // write lock, so this tab cannot miss another tab's save while loading.
       let hydration = hydrated.get(ns);
       if (!hydration) {
         hydration = locked(async () => {

@@ -8,7 +8,7 @@ const FILES = [
 ];
 const dir = join(__dirname, '../../../tmp/rxdb-storage-suite');
 
-// Fetch test files from the installed RxDB release because the npm package omits them.
+/** Fetches test files from the installed RxDB release because the npm package omits them. */
 async function download() {
   mkdirSync(dir, { recursive: true });
   for (const file of FILES) {

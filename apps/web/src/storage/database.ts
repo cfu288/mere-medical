@@ -32,7 +32,11 @@ addRxPlugin(RxDBJsonDumpPlugin);
 addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
-// Never open legacy 'mere_db' with Dexie 4; it rewrites RxDB 13 stores in place, breaking rollback.
+/**
+ * Names the database Mere uses without a password. Never open the old
+ * `mere_db` with this version: Dexie 4 rewrites its RxDB 13 stores in place,
+ * so a rollback could no longer read them.
+ */
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 

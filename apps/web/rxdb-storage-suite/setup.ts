@@ -1,4 +1,4 @@
-// Runs RxDB's own storage tests against the encrypted storage.
+// Jest uses this setup to run RxDB's own storage tests against Mere's encrypted storage.
 import type { RxStorageInstanceCreationParams } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { setConfig } from 'rxdb/plugins/test-utils';
@@ -9,7 +9,10 @@ import {
 import { RowStore } from '../src/storage/rowStore';
 import { installFakeBrowserStorage } from '../src/test-utils/fakeBrowserStorage';
 
-// Encrypted storage keeps deleted records on purpose so other tabs learn of deletions.
+/**
+ * Lists RxDB cleanup tests to skip because Mere's encrypted storage keeps
+ * deleted records so other tabs learn of deletions.
+ */
 const NOT_SUPPORTED = [
   'should have cleaned up the deleted document',
   'should clean up all deleted documents when multiple are deleted',

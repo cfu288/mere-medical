@@ -32,8 +32,10 @@ export async function downloadLegacy(access: Access): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
-// Deletes this mode's new databases and starts empty;
-// the records from before the update stay.
+/**
+ * Deletes `mode`'s new databases and marks Mere ready to start empty; Mere
+ * leaves the RxDB 13 records on the device.
+ */
 export async function startFresh(mode: Mode): Promise<void> {
   await withExclusive(async () => {
     const state = await readStorageState();
@@ -43,7 +45,10 @@ export async function startFresh(mode: Mode): Promise<void> {
   });
 }
 
-// Permanently deletes the records from before the update.
+/**
+ * Deletes the RxDB 13 databases permanently from the device and clears Mere's
+ * saved legacy reference once copying is done.
+ */
 export async function deleteLegacy(): Promise<void> {
   await deleteLegacyPlain();
   await deleteLegacyLokiFile();

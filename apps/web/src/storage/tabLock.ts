@@ -1,8 +1,8 @@
-// Tabs hold a shared lock while running; exclusive ops ask other tabs to reload
-// and rely on Web Locks FIFO ordering so reloaded tabs wait until the op finishes.
+// Tabs hold a shared lock while running. An exclusive operation asks other tabs to
+// reload and relies on the browser's Web Locks FIFO ordering so they wait until it finishes.
 const LOCK = 'mere-db';
 const CHANNEL = 'mere-app';
-// A BroadcastChannel also delivers to other channel objects in the same tab.
+/** Identifies this tab because BroadcastChannel also delivers to other instances in the same tab. */
 const THIS_TAB = Math.random().toString(36).slice(2);
 
 let releaseShared: (() => void) | undefined;

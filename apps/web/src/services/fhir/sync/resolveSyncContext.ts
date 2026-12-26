@@ -147,7 +147,7 @@ export function resolveSyncContext(input: {
  * The refreshed credentials must be the ones the sync uses.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
-  // RxDB document handles are immutable snapshots; re-read after refresh wrote via another handle.
+  // RxDB leaves existing document handles unchanged when token refresh writes a new revision.
   const connection = ctx.connection.getLatest();
   const document = connection.toMutableJSON();
   return {
