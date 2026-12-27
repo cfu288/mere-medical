@@ -29,7 +29,7 @@ jobs:
           node-version: 26.7.0
       - name: Install dependencies
         run: npm ci
-      - name: Lint every project
+      - name: Lint
         run: npx nx run-many -t lint
       - name: Run RxDB's own tests on the encrypted storage
         run: npx nx run web:test-rxdb-storage
