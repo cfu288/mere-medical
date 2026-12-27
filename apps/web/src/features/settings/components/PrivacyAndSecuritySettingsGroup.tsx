@@ -53,6 +53,7 @@ export function PrivacyAndSecuritySettingsGroup() {
                   </div>
                   <Switch
                     checked={localConfig.use_encrypted_database}
+                    disabled={IS_DEMO === 'enabled'}
                     onChange={async () => {
                       if (localConfig.use_encrypted_database === false) {
                         // If we are enabling encrypted storage, we need to set a password
@@ -65,7 +66,7 @@ export function PrivacyAndSecuritySettingsGroup() {
                       localConfig.use_encrypted_database
                         ? 'bg-primary-500'
                         : 'bg-gray-200 dark:bg-gray-700',
-                      'focus:ring-primary-500 relative ml-4 inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2',
+                      'focus:ring-primary-500 relative ml-4 inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full disabled:cursor-not-allowed disabled:opacity-50 border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2',
                     )}
                   >
                     <span

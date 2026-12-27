@@ -20,6 +20,7 @@ describe('PrivacyAndSecuritySettingsGroup', () => {
   let db: RxDatabase<DatabaseCollections>;
 
   beforeEach(async () => {
+    globalThis.IS_DEMO = 'disabled';
     db = await createTestDatabase();
     await db.user_documents.insert({
       id: 'user-1',

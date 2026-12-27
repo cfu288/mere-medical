@@ -64,6 +64,7 @@ describe('encryption toggle', () => {
   }
 
   beforeEach(() => {
+    globalThis.IS_DEMO = 'disabled';
     jest.clearAllMocks();
     jest.useFakeTimers();
     events = [];
@@ -128,6 +129,20 @@ describe('encryption toggle', () => {
     );
     return view;
   }
+
+  it('is disabled in the demo, which never keeps a password', () => {
+    globalThis.IS_DEMO = 'enabled';
+    jest.mocked(useLocalConfig).mockReturnValue({
+      use_encrypted_database: false,
+    });
+    render(<PrivacyAndSecuritySettingsGroup />);
+
+    expect(
+      screen
+        .getByRole('switch', { name: /encrypted storage/i })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+  });
 
   it('runs the change while every other tab stands still', async () => {
     await toggle(false);
