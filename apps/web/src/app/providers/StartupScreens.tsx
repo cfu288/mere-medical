@@ -133,10 +133,6 @@ function FailedScreen({ message }: { message: string }) {
   );
 }
 
-/**
- * Covers the screen while waiting for previous-version tabs to close or
- * copying RxDB 13 records. Shows nothing on a normal start.
- */
 export function UpdateProgress({ step }: { step: OpeningStep }) {
   switch (step.name) {
     case 'starting':

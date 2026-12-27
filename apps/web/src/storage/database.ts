@@ -42,8 +42,9 @@ addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
- * Never open `mere_db` with this version. Dexie 4 rewrites RxDB 13 stores in
- * place, so a rollback cannot read them.
+ * Base name for unencrypted app databases, distinct from `mere_db` used by
+ * RxDB 13. Opening `mere_db` with this version modifies it so an RxDB 13
+ * rollback can no longer read it.
  */
 export const PLAIN_DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
@@ -125,6 +126,11 @@ async function openEncryptedDatabase(store: RowStore) {
   }
 }
 
+/**
+ * Opens the database for a slot and credentials, or creates it if missing.
+ * App code should call `openAppDatabase` instead, which knows which database
+ * holds the user's records.
+ */
 export async function openDatabase(
   slot: Slot,
   credentials: DatabaseCredentials,
@@ -145,9 +151,17 @@ export async function collectionCounts(
   return counts;
 }
 
+/**
+ * Returns the number of records that failed to decrypt and are missing from
+ * the app. Always returns 0 for databases without password protection.
+ */
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
+/**
+ * Ensures saved records are written to disk so they survive a crash. Call this
+ * before switching to a new database, because the old copy is then deleted.
+ */
 export async function flushDatabase(db: AppDatabase) {
   // RxDB does not ask the browser to flush plain records to disk. An empty
   // strict transaction in each database flushes the earlier writes. Encrypted
@@ -188,6 +202,10 @@ export async function closeDatabase(db: AppDatabase) {
   }
 }
 
+/**
+ * Permanently deletes a database from browser storage. Close it in every tab
+ * first, because an open tab loses its connection.
+ */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
   if (id.mode === 'encrypted') return deleteRowStore(name);
@@ -221,6 +239,12 @@ export const databaseExists = (id: DatabaseId) =>
       : rowStoreIdbName(databaseNameOf(id)),
   );
 
+/**
+ * Creates an empty encrypted database at `id` with the same password as
+ * `current`, so an import does not ask for it again. Delete any database at
+ * `id` first, or its records become unreadable. Throws if `current` is not
+ * open and encrypted.
+ */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,
   id: DatabaseId,
@@ -235,6 +259,10 @@ export async function createEncryptedWithSameKey(
   );
 }
 
+/**
+ * Loads records that other tabs saved to an encrypted database. Call this
+ * before copying the database, or the copy can miss those records.
+ */
 export async function syncDatabase(db: AppDatabase) {
   // Plain Dexie reads from IndexedDB. Only encrypted databases can lag.
   await openEncryptedDatabases.get(db.name)?.storage.sync();

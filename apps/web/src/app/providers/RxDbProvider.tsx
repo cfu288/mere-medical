@@ -61,6 +61,11 @@ export const RxDbContext = React.createContext<
 
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
+/**
+ * Replaces all user records with a JSON backup and returns a status message.
+ * Reload the page after it succeeds because it closes the database.
+ * On failure, it throws an error and leaves the current records intact.
+ */
 export async function handleJSONDataImport(
   jsonString: string,
   db: RxDatabase<DatabaseCollections>,

@@ -117,6 +117,10 @@ function failureMessage(
   );
 }
 
+/**
+ * Tracks how far turning password protection on or off in settings has
+ * progressed, because a failure produces a different message at each step.
+ */
 export function encryptionMigrationReducer(
   state: MigrationState,
   action: MigrationAction,
@@ -171,6 +175,11 @@ export function encryptionMigrationReducer(
   }
 }
 
+/**
+ * Turns password protection on or off in settings by copying all records to a
+ * new database. `migrate` reloads on success and never throws, so show
+ * `error`. If `needsReload` is true, reload the page before trying again.
+ */
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const pauseSyncJobs = usePauseSyncJobs();

@@ -15,9 +15,8 @@ type Collection = {
 
 const versions = hashVersions as Record<string, Record<string, number>>;
 /**
- * Gives the seeds and the checks the same records, so a test can compare every
- * field after an update. RxDB 13 included the schema version in its database
- * and collection names.
+ * The demo records with the schema version of each collection. The seed
+ * functions below write them in the RxDB 13 format.
  */
 export const demoCollections: Collection[] = demoData.collections.map(
   (collection) => ({
@@ -26,16 +25,14 @@ export const demoCollections: Collection[] = demoData.collections.map(
     docs: collection.docs as Record<string, unknown>[],
   }),
 );
-/** Lets a test distinguish a complete old copy from one that lost records. */
 export const demoDocumentCount = demoCollections.reduce(
   (total, collection) => total + collection.docs.length,
   0,
 );
 
 /**
- * Opens the app's origin without starting the app. IndexedDB belongs to an
- * origin, so tests must write old data there. Loading the app first would
- * start an update or create new databases.
+ * Opens the app's address without starting the app, so update tests can write
+ * old data first. Loading the app directly would run the update before seeding.
  */
 export async function openBlankPage(page: Page) {
   await page.route('**/__blank', (route) =>
@@ -48,9 +45,8 @@ export async function openBlankPage(page: Page) {
 }
 
 /**
- * Puts the browser in the state of a user without a password who has not
- * updated yet. It writes to IndexedDB directly because the RxDB in this build
- * cannot create the stores that RxDB 13 used.
+ * Sets up a browser as a user without a password who has not updated yet, for
+ * update tests. Navigates the page to a blank route before writing data.
  */
 export async function seedUnencryptedPreviousRelease(page: Page) {
   await openBlankPage(page);
@@ -96,9 +92,8 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
 }
 
 /**
- * Puts the browser in the state of a user with a password who has not updated
- * yet. RxDB 13 stored all records for these users in one encrypted file. The
- * update reads that file differently and asks for the password first.
+ * Sets up a browser as a user with a password who has not updated yet, for
+ * update tests. Encrypts the old records into one file and navigates first.
  */
 export async function seedEncryptedPreviousRelease(
   page: Page,
@@ -188,8 +183,8 @@ export async function seedEncryptedPreviousRelease(
 }
 
 /**
- * Shows which databases an update created or kept. It lists names because
- * opening a missing database creates it.
+ * Lists the databases in the browser so update tests can check which ones an
+ * update created or kept. Call this only after navigating to the app's origin.
  */
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>
@@ -197,8 +192,8 @@ export const databaseNames = (page: Page) =>
   );
 
 /**
- * Counts old records left in the plain stores. The app shows records from
- * the new database, so its screens cannot reveal that the old copy is gone.
+ * Counts old unencrypted records still on the device for browser update tests.
+ * The app cannot show this count because it reads only the new database.
  */
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {

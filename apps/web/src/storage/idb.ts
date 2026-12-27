@@ -15,8 +15,8 @@ export function awaitTransaction(tx: IDBTransaction): Promise<void> {
 }
 
 /**
- * Opens an IndexedDB database, or returns undefined if it does not exist.
- * Aborting the first upgrade stops the browser from creating it.
+ * Opens a browser database, or returns undefined if it does not exist. A
+ * normal open would create a missing database.
  */
 export function openExistingIdb(
   name: string,
@@ -26,6 +26,7 @@ export function openExistingIdb(
     const req = indexedDB.open(name);
     req.onupgradeneeded = () => {
       isMissing = true;
+      // Aborting the first upgrade stops the browser from creating the database.
       req.transaction?.abort();
     };
     req.onsuccess = () => resolve(req.result);
@@ -40,8 +41,8 @@ export function openExistingIdb(
   });
 }
 
-/** Works in Firefox before 126, which lacks `indexedDB.databases()`. */
 export async function idbExists(name: string): Promise<boolean> {
+  // Firefox before version 126 has no indexedDB.databases().
   const idb = await openExistingIdb(name);
   idb?.close();
   return idb !== undefined;

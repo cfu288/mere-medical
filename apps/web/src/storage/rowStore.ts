@@ -40,6 +40,11 @@ export class WrongPasswordError extends Error {
     this.name = 'WrongPasswordError';
   }
 }
+/**
+ * Indicates that the password is correct, but data RxDB needs to open the
+ * database failed to decrypt. Damaged user records do not throw; they
+ * increment `damagedRecordCount` instead.
+ */
 export class DamagedDatabaseError extends Error {
   constructor(public readonly count: number) {
     super(`${count} internal rows could not be decrypted`);
@@ -59,6 +64,10 @@ type Header = {
 };
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
+/**
+ * Represents one record. The `namespace` identifies its collection and schema
+ * version.
+ */
 export type RowDoc = { namespace: string; id: string; doc: unknown };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
@@ -234,10 +243,8 @@ async function unwrapDataKey(header: Header, password: string) {
 }
 
 /**
- * Stores each record as its own encrypted row in IndexedDB.
- * The password unlocks a random data key that derives an encryption key and
- * an HMAC key. The HMAC key hashes each namespace and record ID so IDs are
- * not readable on disk.
+ * Provides an encrypted database on disk with one encrypted row per record.
+ * Someone reading the disk cannot see record contents or record IDs.
  */
 export class RowStore {
   closed = false;
@@ -252,7 +259,11 @@ export class RowStore {
     private hmacKey: CryptoKey,
   ) {}
 
-  /** Creates the store if it does not exist. */
+  /**
+   * Decrypts all records into memory, or creates a new store with the given
+   * password if none exists. Throws `WrongPasswordError` on a bad password or
+   * `DamagedDatabaseError` if internal RxDB rows fail to decrypt.
+   */
   static async open(name: string, password: string): Promise<RowStore> {
     const idb = await openIdb(rowStoreIdbName(name));
     try {
@@ -269,6 +280,10 @@ export class RowStore {
     }
   }
 
+  /**
+   * Creates an empty store that opens with the same password as `source`.
+   * Delete any store with this name first, or its records become unreadable.
+   */
   static async createWithSameKey(
     source: RowStore,
     name: string,
@@ -371,18 +386,30 @@ export class RowStore {
     return `${ERASED_KEY_PREFIX}${await this.rowKey(namespace, '')}`;
   }
 
+  /**
+   * Keeps a decrypted record in memory until RxDB loads its collection. It
+   * does not save the record to disk.
+   */
   addWaitingRecord(namespace: string, id: string, doc: unknown) {
     let docs = this.waitingRecords.get(namespace);
     if (!docs) this.waitingRecords.set(namespace, (docs = new Map()));
     docs.set(id, doc);
   }
 
+  /**
+   * Returns decrypted records for `namespace` that RxDB has not loaded yet,
+   * and removes them from this store's memory.
+   */
   takeWaitingRecords(namespace: string): unknown[] {
     const docs = [...(this.waitingRecords.get(namespace)?.values() ?? [])];
     this.waitingRecords.delete(namespace);
     return docs;
   }
 
+  /**
+   * Returns the number of the latest save by any tab. If it is higher than
+   * `seq`, this tab has saves to read.
+   */
   async seqOnDisk(): Promise<number> {
     return (
       ((await awaitRequest(
@@ -391,6 +418,11 @@ export class RowStore {
     );
   }
 
+  /**
+   * Returns records that other tabs saved since the last call, and advances
+   * `seq` past them. If you cannot apply them, set `seq` back, or this tab
+   * never sees them.
+   */
   async readUnreadRows(): Promise<RowDoc[]> {
     if (this.closed) throw new Error('row store closed');
     const range = IDBKeyRange.lowerBound(this.seq, true);
@@ -416,8 +448,8 @@ export class RowStore {
   }
 
   /**
-   * Encrypts and saves the given records in one transaction. The caller must
-   * already own the cross-tab write lock and apply other tabs' saves first.
+   * Encrypts records and saves them to disk. Hold the cross-tab write lock
+   * and call `readUnreadRows` first, or this tab misses saves from other tabs.
    */
   async write(records: RowDoc[]) {
     if (this.closed) throw new Error('row store closed');
@@ -461,11 +493,9 @@ export class RowStore {
   }
 
   /**
-   * Deletes the given records' rows permanently. The caller must have acquired
-   * the cross-tab write lock. When `recordErasure` is true, `erase()` saves
-   * `this.seq` as the erasure number. Other tabs read that number to detect
-   * erasures since they last read. When `recordErasure` is false, `erase()`
-   * clears the erasure number.
+   * Permanently deletes records from disk. Hold the cross-tab write lock. Pass
+   * `recordErasure` `true` so other tabs drop the records too, or `false` when
+   * removing the whole collection.
    */
   async erase(
     namespace: string,
@@ -486,7 +516,10 @@ export class RowStore {
     await awaitTransaction(tx);
   }
 
-  /** Returns the `ids` missing from disk after an erasure past `seq`. */
+  /**
+   * Returns the given `ids` that are no longer on disk, if an erasure was
+   * recorded at a save later than `seq`. Otherwise returns none.
+   */
   async erasedSince(
     seq: number,
     namespace: string,
@@ -507,8 +540,8 @@ export class RowStore {
   }
 
   /**
-   * Removes waiting records from memory if another tab erased them after
-   * `seq`.
+   * Drops the waiting records that `erasedSince` reports as erased, so RxDB
+   * never loads them.
    */
   async dropErasedWaitingRecords(seq: number) {
     for (const [namespace, docs] of this.waitingRecords) {

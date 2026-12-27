@@ -17,11 +17,9 @@ import {
 
 interface LocalConfig {
   /**
-   * The password protection setting that the RxDB 13 release of Mere saved.
-   * readEncryptionMode() uses it only until this release has saved its own
-   * storage state. Never write to it, because the RxDB 13 release reads it
-   * again if the user goes back. Use isEncrypted(db) to check whether
-   * protection is on now.
+   * Records whether the app's RxDB 13 release had password protection on.
+   * Never write to it; that release reads it again if the user goes back.
+   * Use isEncrypted(db) to check whether protection is on now.
    */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;

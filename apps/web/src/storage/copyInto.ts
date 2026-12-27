@@ -8,8 +8,9 @@ import type { RxDatabase } from 'rxdb';
 export type CopyBatch = { collection: string; docs: any[] };
 
 /**
- * Verifies that `stored` has every defined field from `source`. It allows
- * extra fields in `stored` because RxDB can add schema defaults on insert.
+ * Checks that a stored record kept every defined field from the original
+ * during a database copy. It allows extra fields on the stored record
+ * because RxDB can add schema defaults on insert.
  */
 export function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {
@@ -31,6 +32,12 @@ export function containsEveryField(stored: unknown, source: unknown): boolean {
   return stored === source;
 }
 
+/**
+ * Copies records into an empty database, checks each stored record, and
+ * returns how many it copied. It skips collections that the target does not
+ * have. If it throws, delete the target, because it may hold only part of the
+ * records.
+ */
 export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,

@@ -142,9 +142,8 @@ export function resolveSyncContext(input: {
 }
 
 /**
- * Re-reads a connection after a token refresh has written to it.
- *
- * The refreshed credentials must be the ones the sync uses.
+ * Returns the sync context with the login tokens that a refresh just saved.
+ * Use it instead of ctx, which still holds the old ones.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
   // RxDB leaves existing document handles unchanged when token refresh writes a new revision.

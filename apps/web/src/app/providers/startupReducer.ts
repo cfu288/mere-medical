@@ -25,6 +25,11 @@ export type StartupAction =
   | { type: 'OPENED'; db: AppDatabase }
   | { type: 'OPEN_FAILED'; error: unknown };
 
+/**
+ * Converts a database-opening error into a user-facing message during app
+ * startup. Pass the active encryption mode so unknown errors produce an
+ * accurate fallback message.
+ */
 export function getOpenErrorMessage(
   err: unknown,
   mode: EncryptionMode,
@@ -50,6 +55,11 @@ export function getOpenErrorMessage(
   }
 }
 
+/**
+ * Chooses which startup screen the app shows as initialization progresses. It
+ * ignores events that do not fit the current screen, so a late event cannot
+ * replace a newer screen.
+ */
 export function startupReducer(
   state: StartupState,
   action: StartupAction,

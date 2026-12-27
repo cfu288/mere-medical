@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
 /**
- * Wraps an async action with busy and error state. Uses `failureMessage` on
- * error, except for `RxDb13PasswordError`.
+ * Runs an async button action and provides a busy state and error message.
+ * Catches errors and overrides your failure message with a built-in one if
+ * the user enters a wrong password for RxDB 13 records.
  */
 export function useRunWithErrorMessage(failureMessage: string) {
   const [busy, setBusy] = useState(false);

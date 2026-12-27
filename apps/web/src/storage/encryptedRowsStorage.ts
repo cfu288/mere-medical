@@ -34,6 +34,11 @@ export const namespaceOf = (params: {
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
+/**
+ * RxDB storage adapter that adds cross-tab sync controls for the database.
+ * Call `sync` to load saves from other tabs, and call `stop` when closing to
+ * end background listening for them.
+ */
 export type EncryptedRowsStorage = RxStorage<any, any> & {
   stop: () => void;
   sync: () => Promise<void>;
@@ -49,9 +54,9 @@ function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
 }
 
 /**
- * Creates an RxDB storage backed by encrypted rows in `store`. It loads
- * decrypted records into RxDB memory for queries and writes to `store` before
- * memory under a cross-tab lock.
+ * Lets RxDB use an open RowStore as its storage. Queries read a decrypted copy
+ * in memory, and saves go to the encrypted disk copy first. If a save reaches
+ * the disk but not memory, all later saves fail until the page reloads.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,

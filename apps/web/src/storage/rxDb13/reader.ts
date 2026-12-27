@@ -18,6 +18,11 @@ import {
   rxDb13LokiSignatureOf,
 } from './names';
 
+/**
+ * Streams migrated RxDB 13 records during a database upgrade. Its signature
+ * identifies the encrypted file so callers can detect a later save by an old
+ * tab; unencrypted reads omit it.
+ */
 export type RxDb13Stream = {
   batches: AsyncGenerator<CopyBatch>;
   signature?: string;
@@ -159,6 +164,11 @@ async function listedVersions(loki: any | undefined) {
   return listed.length ? new Set(listed) : undefined;
 }
 
+/**
+ * Reads RxDB 13 records in batches during an upgrade and migrates them to
+ * the current schemas without altering the source data. It throws
+ * `RxDb13PasswordError` if the password is wrong.
+ */
 export async function streamRxDb13Records(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,

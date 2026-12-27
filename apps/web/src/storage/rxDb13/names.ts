@@ -50,6 +50,10 @@ async function readLokiIndex<T>(
   }
 }
 
+/**
+ * Returns the contents of the encrypted RxDB 13 file, still encrypted, or
+ * undefined if there is none.
+ */
 export async function rxDb13LokiFile(): Promise<string | undefined> {
   return (
     await readLokiIndex<{ val: string }>((index) => index.get(LOKI_FILE_KEY))
@@ -63,12 +67,12 @@ export async function rxDb13LokiFileExists(): Promise<boolean> {
 }
 
 /**
- * Identifies one saved version of the RxDB 13 file by its length and first
- * characters. The first characters hold the PBKDF2 salt, so they change on
- * every save. Join them into a new string, because V8 keeps the whole file in
- * memory for as long as a slice of it is used.
+ * Returns a short string that changes each time RxDB 13 saves its encrypted
+ * file, so Mere can detect a later save.
  */
 export const rxDb13LokiSignatureOf = (file: string) =>
+  // Joining the characters into a new string keeps the browser from holding the
+  // whole file in memory.
   `${file.length}:${Array.from(file.slice(0, LOKI_SIGNATURE_LENGTH)).join('')}`;
 
 export async function rxDb13LokiSignature(): Promise<string | undefined> {
@@ -93,6 +97,10 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
   }
 }
 
+/**
+ * Lists the unencrypted RxDB 13 databases on the device, including RxDB's
+ * internal one, which holds no user records.
+ */
 export async function rxDb13PlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];
   for (const collection of RXDB13_COLLECTIONS) {

@@ -29,8 +29,10 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
 }
 
 /**
- * Migrates documents saved with schema version `from` to the current version.
- * Skips deleted documents and any whose primary key is already in `seenKeys`.
+ * Upgrades records saved by an older version of Mere to the current schema.
+ * Share one `seenKeys` set per collection and pass the newest schema version
+ * first, because only the first copy of a record is kept. Throws if a
+ * migration step is missing.
  */
 export async function migrateDocuments(
   spec: CollectionSpec,

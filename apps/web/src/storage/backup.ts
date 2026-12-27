@@ -31,6 +31,11 @@ const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
 
+/**
+ * Validates an imported backup file and migrates its records to current
+ * schemas without saving them. Throws if the file is not a Mere backup or
+ * comes from an unknown version.
+ */
 export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
@@ -71,6 +76,10 @@ function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
   }
 }
 
+/**
+ * Writes records from `readBackup` into an empty database to restore a
+ * backup. Throws if any record is missing or differs after writing.
+ */
 export function copyBackupInto(
   db: RxDatabase<any>,
   records: BackupRecords,
@@ -86,9 +95,9 @@ function rxDb13SchemaHash(collection: string, version: number) {
 }
 
 /**
- * This function adds each collection's schema version so a later release can
- * migrate it. It also sets the RxDB 13 schema hash because the RxDB 13 release
- * deletes its records before it rejects a backup with an unknown hash.
+ * Returns all records as an object in the backup file format, ready for
+ * `JSON.stringify`. The RxDB 13 release can import it too, in case the user
+ * goes back to it.
  */
 export async function exportBackup(db: RxDatabase<any>) {
   const dump = await db.exportJSON();
@@ -99,6 +108,8 @@ export async function exportBackup(db: RxDatabase<any>) {
       return {
         ...collection,
         schemaVersion,
+        // The RxDB 13 release deletes its records before it rejects a backup
+        // with an unknown hash.
         schemaHash:
           rxDb13SchemaHash(collection.name, schemaVersion) ??
           collection.schemaHash,
@@ -107,6 +118,10 @@ export async function exportBackup(db: RxDatabase<any>) {
   };
 }
 
+/**
+ * Exports the RxDB 13 records on the device as a backup file that Mere can
+ * import. The file is not encrypted, even if the records were.
+ */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,

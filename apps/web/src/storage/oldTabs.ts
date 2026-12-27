@@ -7,6 +7,11 @@ const COUNT_TIMEOUT_MS = 2000;
 const COUNT_RETRY_MS = 1000;
 const MAX_UNANSWERED_COUNTS = 8;
 
+/**
+ * Signals that a tab running the RxDB 13 release changed records while the
+ * update copied them. The update discards the copy and runs again on the next
+ * start.
+ */
 export class OldTabChangedRecordsError extends Error {
   constructor() {
     super(
@@ -16,6 +21,10 @@ export class OldTabChangedRecordsError extends Error {
   }
 }
 
+/**
+ * Tells the service worker that this tab runs the current release so it is not
+ * counted as an old tab. Call this once when the app loads.
+ */
 export function announceCurrentTab(): void {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
     navigator.serviceWorker.ready
@@ -65,12 +74,22 @@ function countOldTabs(): Promise<number | null> {
   });
 }
 
+/**
+ * Checks for open tabs running the RxDB 13 release before Mere deletes old
+ * records. Returns true if the service worker does not answer, but false if
+ * none is registered.
+ */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;
   if (!(await navigator.serviceWorker.getRegistration())) return false;
   return (await countOldTabs()) !== 0;
 }
 
+/**
+ * Waits for the user to close tabs running the RxDB 13 release so they do not
+ * change records during the copy. It returns early if the service worker does
+ * not answer, so verify afterwards that old records did not change.
+ */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {

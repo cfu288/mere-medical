@@ -7,33 +7,35 @@ import { awaitTransaction, awaitRequest } from './idb';
 
 export type EncryptionMode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
-/** `slot` lets Mere build a replacement beside the database in use. */
+/**
+ * Names one of Mere's databases. Each encryption mode has two slots so Mere
+ * can build a replacement in one while the other stays in use.
+ */
 export type DatabaseId = { mode: EncryptionMode; slot: Slot };
 export type DatabaseCredentials =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
 
-/** Maps each RxDB 13 database name to a summary of its contents. */
+/**
+ * Summarizes the RxDB 13 data so Mere can tell later whether it changed. It has
+ * one entry per unencrypted database, or a single 'file' entry for the
+ * encrypted file.
+ */
 export type Fingerprint = Record<string, string>;
 
 /**
- * Tracks the RxDB 13 database that Mere keeps on the device after copying
- * records to a new database. Mere removes this entry after deleting that
- * database.
+ * Identifies the old RxDB 13 database that Mere keeps after copying its
+ * records. Mere must not delete it if the fingerprint no longer matches,
+ * because an old tab or rollback changed it since.
  */
 export type RxDb13Database = {
   mode: EncryptionMode;
-  /**
-   * Summarizes the RxDB 13 database when Mere copied it. Mere deletes that
-   * database only if the fingerprint still matches. A mismatch means a tab
-   * on the previous release may have saved records that the new database
-   * lacks.
-   */
   fingerprint: Fingerprint;
 };
 
 /**
- * Records which database to open and whether a copy or switch is complete.
+ * Records which database holds the user's records and whether a copy or
+ * switch into it has finished.
  */
 export type StorageState = DatabaseId &
   // Records may be only partly copied, so the next start deletes this
@@ -59,8 +61,11 @@ export type StorageState = DatabaseId &
 export type StorageAction =
   | { type: 'STARTED_EMPTY'; mode: EncryptionMode }
   | { type: 'COPY_STARTED'; mode: EncryptionMode }
+  // An old tab interrupted the copy, so this attempt does not count.
   | { type: 'COPY_POSTPONED' }
+  // The user asked to try again, so the attempt count starts over.
   | { type: 'COPY_RETRIED' }
+  // The old records are now in the other encryption mode.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -69,7 +74,8 @@ export type StorageAction =
   | { type: 'RXDB13_DELETED' };
 
 /**
- * Not in localStorage, because a browser crash can lose a localStorage write.
+ * Names the IndexedDB database that stores Mere's state. Mere avoids
+ * localStorage here because a browser crash can lose a localStorage write.
  */
 const STATE_IDB = 'mere_app_state';
 const STATE_IDB_VERSION = 1;
@@ -77,8 +83,9 @@ const STATE_STORE = 'state';
 const STATE_KEY = 'app';
 
 /**
- * Stops startup, because treating an unknown state as unfinished would delete
- * the user's records.
+ * Stops startup when the saved state is not one this version understands,
+ * such as one saved by a newer version. Do not ignore it, because guessing
+ * could delete the user's records.
  */
 export class UnknownStorageStateError extends Error {
   constructor() {
@@ -88,8 +95,9 @@ export class UnknownStorageStateError extends Error {
 }
 
 /**
- * Invalid transitions throw because continuing could delete the wrong
- * database.
+ * Computes the next storage state for an action without saving anything. Pass
+ * undefined when this version has never run on the device. It throws if the
+ * action does not fit the current state.
  */
 export function storageStateReducer(
   state: StorageState | undefined,
@@ -211,6 +219,10 @@ function openStateIdb(): Promise<IDBDatabase> {
   });
 }
 
+/**
+ * Reads the saved storage state from IndexedDB. It returns undefined if this
+ * version of Mere has never opened a database on this device.
+ */
 export async function readStorageState(): Promise<StorageState | undefined> {
   const db = await openStateIdb();
   try {
@@ -225,8 +237,9 @@ export async function readStorageState(): Promise<StorageState | undefined> {
 }
 
 /**
- * Updates the state in one transaction so overlapping changes cannot undo each
- * other.
+ * Applies one action to the saved storage state in a single transaction so two
+ * tabs cannot overwrite each other. Throws and saves nothing if the current
+ * state does not allow the action.
  */
 export async function updateStorageState(action: StorageAction): Promise<void> {
   const db = await openStateIdb();

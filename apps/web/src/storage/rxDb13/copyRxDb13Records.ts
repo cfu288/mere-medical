@@ -46,6 +46,10 @@ import { RxDb13PasswordError, streamRxDb13Records } from './reader';
 
 const MAX_ATTEMPTS = 2;
 
+/**
+ * Signals that Mere stopped trying to copy the RxDB 13 records, prompting
+ * the app to show the recovery screen. The old records remain on the device.
+ */
 export class UpdateFailedError extends Error {
   constructor(public readonly reason?: unknown) {
     super(
@@ -55,6 +59,11 @@ export class UpdateFailedError extends Error {
   }
 }
 
+/**
+ * Signals that another tab turned password protection on or off, so this
+ * tab tried to open the wrong database during startup. Reload the page to
+ * use the current setting.
+ */
 export class EncryptionModeChangedError extends Error {
   constructor() {
     super('the encryption setting changed in another tab');
@@ -69,8 +78,11 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
-// An encrypted file counts as having records, because Mere cannot look inside
-// it without the password.
+/**
+ * Checks whether RxDB 13 records may be on the device. Returns true when it
+ * cannot tell: for any encrypted file, and for an unencrypted database that
+ * does not open.
+ */
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
@@ -104,6 +116,10 @@ async function summarizeDatabase(name: string): Promise<string> {
   }
 }
 
+/**
+ * Summarizes the RxDB 13 databases so Mere can detect later whether they
+ * changed after the copy.
+ */
 export async function rxDb13Fingerprint(
   mode: EncryptionMode,
 ): Promise<Fingerprint> {
@@ -123,8 +139,9 @@ const isSameFingerprint = (a: Fingerprint, b: Fingerprint) =>
   Object.entries(a).every(([name, summary]) => b[name] === summary);
 
 /**
- * Checks that every RxDB 13 database still on the device is as it was when
- * Mere copied it. Some may be gone if an earlier deletion was interrupted.
+ * Checks before cleanup that the RxDB 13 records match what Mere copied. If
+ * they changed or cannot be read, they may hold records that the new
+ * database lacks.
  */
 export async function rxDb13DatabaseUnchanged(
   copiedDatabase: RxDb13Database,
@@ -136,6 +153,12 @@ export async function rxDb13DatabaseUnchanged(
   );
 }
 
+/**
+ * Copies the user's RxDB 13 records into a new database on the first start
+ * after the update and returns it open. It leaves the old records in place.
+ * It throws if the password is wrong, an old tab changes records during the
+ * copy, or the copy fails.
+ */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
   state: Extract<StorageState, { phase: 'copying' }> | undefined,
@@ -211,10 +234,9 @@ async function hasRecords(db: AppDatabase) {
 }
 
 /**
- * Runs at each start. Deletes the RxDB 13 database only when the new database
- * has records with none damaged, no old tab may be open, and the RxDB 13
- * database has not changed since the copy. Otherwise keeps the RxDB 13
- * database, because it might contain records that the new one lacks.
+ * Deletes the RxDB 13 records at startup once the new database proves
+ * complete and safe to keep. If anything is in doubt, it leaves them in
+ * place and checks again on the next start.
  */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,

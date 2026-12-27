@@ -27,6 +27,10 @@ async function writeStore(
   db.close();
 }
 
+/**
+ * Writes one unencrypted RxDB 13 collection to IndexedDB. Pass `listed` as
+ * `false` for a leftover collection that RxDB 13 no longer used.
+ */
 export async function rxDb13PlainCollection(
   collection: string,
   version: number,
@@ -55,6 +59,10 @@ export async function rxDb13PlainCollection(
   );
 }
 
+/**
+ * Writes an encrypted RxDB 13 file to IndexedDB. Key each collection by its
+ * name and schema version, such as `user_documents-0`.
+ */
 export async function rxDb13EncryptedFile(
   password: string,
   collections: Record<string, any[]>,
