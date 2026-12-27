@@ -176,7 +176,7 @@ test.describe('storage update from the previous release', () => {
 
     await page.goto(`${APP}/timeline`);
     await expect(
-      page.getByText('The update could not finish on this device'),
+      page.getByText('Your records could not move after the update'),
     ).toBeVisible({
       timeout: 60_000,
     });

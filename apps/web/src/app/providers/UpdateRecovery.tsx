@@ -14,6 +14,13 @@ import type {
 } from '../../storage/storageState';
 import { useRunWithErrorMessage } from '../../shared/hooks/useRunWithErrorMessage';
 
+const panelClass =
+  'mx-auto flex max-w-md flex-col gap-3 p-4 text-center text-gray-800 dark:text-gray-200';
+const mainButtonClass =
+  'bg-primary-700 hover:bg-primary-500 w-full rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-50';
+const plainButtonClass =
+  'w-full rounded-md border border-gray-300 px-4 py-3 text-sm font-semibold hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800';
+
 type UpdateRecoveryProps = {
   mode: EncryptionMode;
   initialPassword: string;
@@ -21,37 +28,102 @@ type UpdateRecoveryProps = {
 
 export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   const [password, setPassword] = useState(initialPassword);
-  const { run, busy, errorMessage } = useRunWithErrorMessage(
-    'That did not work. Your records from before the update are still safe.',
+  const [isPasswordWrong, setIsPasswordWrong] = useState(false);
+  const [downloadStarted, setDownloadStarted] = useState(false);
+  const [isConfirmingEmpty, setIsConfirmingEmpty] = useState(false);
+  const saving = useRunWithErrorMessage(
+    'Could not save the file. If this device is low on storage space, freeing some space and trying again may help.',
   );
-  const buttonClass =
-    'bg-primary-700 hover:bg-primary-500 w-full rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-50';
+  const opening = useRunWithErrorMessage(
+    'That did not work. Your earlier records are still safe on this device.',
+  );
+  const busy = saving.busy || opening.busy;
   const credentials: DatabaseCredentials =
     mode === 'encrypted' ? { mode, password } : { mode };
 
+  const tryAgain = async () => {
+    await resetCopyAttempts();
+    window.location.reload();
+  };
+
+  const saveRecords = async () => {
+    setDownloadStarted(false);
+    try {
+      await downloadRxDb13Records(credentials);
+      setDownloadStarted(true);
+    } catch (error) {
+      if ((error as Error)?.name === 'RxDb13PasswordError') {
+        setIsPasswordWrong(true);
+      }
+      throw error;
+    }
+  };
+
+  const openEmpty = async () => {
+    await startEmpty(mode);
+    window.location.reload();
+  };
+
+  if (isConfirmingEmpty) {
+    return (
+      <div role="alert" className={panelClass}>
+        <h2 className="text-xl font-semibold">
+          Open Mere empty and keep your earlier records saved?
+        </h2>
+        <p>
+          Mere will open empty and will not try to move your earlier records
+          again on its own.
+        </p>
+        <p>
+          Your earlier records stay on this device. You can download or delete
+          them later in Settings, under &quot;Records from before the
+          update&quot;.
+        </p>
+        <p>
+          You can import a saved file in Settings, or connect your healthcare
+          providers again.
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          className={mainButtonClass}
+          onClick={() => setIsConfirmingEmpty(false)}
+        >
+          Go back
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className={plainButtonClass}
+          onClick={() => opening.run(openEmpty)}
+        >
+          Open empty and keep earlier records
+        </button>
+        {opening.errorMessage && <p>{opening.errorMessage}</p>}
+      </div>
+    );
+  }
+
   return (
-    <div
-      role="alert"
-      className="mx-auto flex max-w-md flex-col gap-3 p-4 text-center text-gray-800 dark:text-gray-200"
-    >
+    <div role="alert" className={panelClass}>
       <h2 className="text-xl font-semibold">
-        The update could not finish on this device
+        Your records could not move after the update
       </h2>
-      <p>Your records from before the update are safe and unchanged.</p>
+      <p>Your earlier records are safe and unchanged on this device.</p>
+      <p>
+        If this device is low on storage space, freeing some space may help.
+        Then try again.
+      </p>
       <button
         type="button"
         disabled={busy}
-        className={buttonClass}
-        onClick={() =>
-          run(async () => {
-            await resetCopyAttempts();
-            window.location.reload();
-          })
-        }
+        className={mainButtonClass}
+        onClick={() => opening.run(tryAgain)}
       >
         Try again
       </button>
-      {mode === 'encrypted' && (
+      {opening.errorMessage && <p>{opening.errorMessage}</p>}
+      {isPasswordWrong && (
         <input
           type="password"
           autoComplete="current-password"
@@ -65,28 +137,29 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
       <button
         type="button"
         disabled={busy}
-        className={buttonClass}
-        onClick={() => run(() => downloadRxDb13Records(credentials))}
+        className={plainButtonClass}
+        onClick={() => saving.run(saveRecords)}
       >
-        Download my records
+        Save records to a file
       </button>
       <p className="text-sm">
-        The downloaded file is not protected with a password.
+        This file has no password, so keep it somewhere private.
       </p>
+      {downloadStarted && (
+        <p>
+          Your download has started, so check your downloads folder to make sure
+          the file is there.
+        </p>
+      )}
+      {saving.errorMessage && <p>{saving.errorMessage}</p>}
       <button
         type="button"
         disabled={busy}
-        className={buttonClass}
-        onClick={() =>
-          run(async () => {
-            await startEmpty(mode);
-            window.location.reload();
-          })
-        }
+        className="mt-4 p-2 text-sm underline disabled:opacity-50"
+        onClick={() => setIsConfirmingEmpty(true)}
       >
-        Start with no records (I will import a backup)
+        Open Mere empty for now and keep your earlier records
       </button>
-      {errorMessage && <p>{errorMessage}</p>}
     </div>
   );
 }

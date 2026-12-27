@@ -17,6 +17,7 @@ import {
   UpdateFailedError,
   type OpeningStep,
 } from '../../storage/rxDb13/copyRxDb13Records';
+import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
 import {
   openAppDatabase,
   readEncryptionMode,
@@ -25,6 +26,7 @@ import {
   downloadRxDb13Records,
   getRxDb13DatabaseStatus,
   hasUnprotectedCopy,
+  startEmpty,
 } from '../../storage/recovery';
 import { WrongPasswordError } from '../../storage/rowStore';
 import { UnknownStorageStateError } from '../../storage/storageState';
@@ -47,6 +49,7 @@ jest.mock('../../storage/recovery', () => ({
   getRxDb13DatabaseStatus: jest.fn(),
   downloadRxDb13Records: jest.fn(),
   hasUnprotectedCopy: jest.fn(async () => false),
+  startEmpty: jest.fn(),
 }));
 jest.mock('../../storage/oldTabs', () => ({ announceCurrentTab: jest.fn() }));
 
@@ -236,9 +239,9 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
 
-    await screen.findByText('The update could not finish on this device');
+    await screen.findByText('Your records could not move after the update');
     screen.getByRole('button', { name: 'Try again' });
-    screen.getByRole('button', { name: 'Download my records' });
+    screen.getByRole('button', { name: 'Save records to a file' });
   });
 
   it('when a user corrects the password after an update failure, then the download uses the new password', async () => {
@@ -250,14 +253,24 @@ describe('RxDbProvider', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
 
+    const saveButton = await screen.findByRole('button', {
+      name: 'Save records to a file',
+    });
+    expect(screen.queryByLabelText('Password for your records')).toBeNull();
+    jest
+      .mocked(downloadRxDb13Records)
+      .mockRejectedValueOnce(new RxDb13PasswordError());
+    fireEvent.click(saveButton);
+
     fireEvent.change(
       await screen.findByLabelText('Password for your records'),
       {
         target: { value: 'wrong' },
       },
     );
+    screen.getByText('That password is not correct.');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Download my records' }),
+      screen.getByRole('button', { name: 'Save records to a file' }),
     );
 
     await waitFor(() =>
@@ -266,7 +279,35 @@ describe('RxDbProvider', () => {
         password: 'wrong',
       }),
     );
+    await screen.findByText(/Your download has started/);
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
+  });
+
+  it('when a user chooses to open Mere empty after a failed update, then confirmation is asked first, going back changes nothing, and confirming opens Mere empty', async () => {
+    jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
+    renderApp();
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Open Mere empty for now and keep your earlier records',
+      }),
+    );
+    screen.getByText(/Your earlier records stay on this device/);
+    expect(startEmpty).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    screen.getByRole('button', { name: 'Try again' });
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Open Mere empty for now and keep your earlier records',
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Open empty and keep earlier records',
+      }),
+    );
+    await waitFor(() => expect(startEmpty).toHaveBeenCalledWith('plain'));
   });
 
   it('if the saved storage state is unrecognized, then an alert is shown and the database does not open', async () => {
