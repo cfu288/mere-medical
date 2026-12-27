@@ -2,7 +2,7 @@ import { committed, request } from './idb';
 
 export type Mode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
-export type Copy = { mode: Mode; slot: Slot };
+export type DatabaseId = { mode: Mode; slot: Slot };
 export type Access =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
@@ -37,13 +37,13 @@ export type LegacyDatabase = {
  *   it holds `expectedCounts`, or goes back to `previous`.
  * - `ready`: complete and in use, never recopied.
  */
-export type StorageState = Copy &
+export type StorageState = DatabaseId &
   (
     | { phase: 'copying'; attempts: number }
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
-        previous: Copy;
+        previous: DatabaseId;
         legacy?: LegacyDatabase;
       }
     | { phase: 'ready'; legacy?: LegacyDatabase }
@@ -56,7 +56,7 @@ export type StorageAction =
   | { type: 'COPY_RETRIED' }
   | { type: 'COPY_SOURCE_CHANGED'; mode: Mode }
   | { type: 'COPY_FINISHED'; legacy: LegacyDatabase }
-  | { type: 'SWITCHED'; to: Copy; expectedCounts: Record<string, number> }
+  | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
   | { type: 'SWITCH_CONFIRMED' }
   | { type: 'SWITCH_UNDONE' }
   | { type: 'LEGACY_DELETED' };
@@ -66,9 +66,10 @@ export type StorageAction =
  * use localStorage for it because localStorage can lose a write if the browser
  * crashes just after an IndexedDB delete.
  */
-const DB = 'mere_app_state';
-const STORE = 'state';
-const KEY = 'app';
+const STATE_IDB = 'mere_app_state';
+const STATE_IDB_VERSION = 1;
+const STATE_STORE = 'state';
+const STATE_KEY = 'app';
 
 /** Stops startup on an unknown state; treating it as unfinished would delete the records. */
 export class UnknownStorageStateError extends Error {
@@ -163,13 +164,13 @@ export function storageStateReducer(
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
-const isCopy = (value: unknown) =>
+const isDatabaseId = (value: unknown) =>
   isObject(value) &&
   (value['mode'] === 'plain' || value['mode'] === 'encrypted') &&
   (value['slot'] === 0 || value['slot'] === 1);
 
 function isStorageState(value: unknown): value is StorageState {
-  if (!isObject(value) || !isCopy(value)) return false;
+  if (!isObject(value) || !isDatabaseId(value)) return false;
   const { legacy } = value;
   if (
     legacy !== undefined &&
@@ -184,7 +185,9 @@ function isStorageState(value: unknown): value is StorageState {
     case 'copying':
       return Number.isInteger(value['attempts']);
     case 'unconfirmed':
-      return isObject(value['expectedCounts']) && isCopy(value['previous']);
+      return (
+        isObject(value['expectedCounts']) && isDatabaseId(value['previous'])
+      );
     case 'ready':
       return true;
     default:
@@ -192,15 +195,15 @@ function isStorageState(value: unknown): value is StorageState {
   }
 }
 
-function known(saved: unknown): StorageState | undefined {
+function requireKnownState(saved: unknown): StorageState | undefined {
   if (saved === undefined || isStorageState(saved)) return saved;
   throw new UnknownStorageStateError();
 }
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = indexedDB.open(STATE_IDB, STATE_IDB_VERSION);
+    req.onupgradeneeded = () => req.result.createObjectStore(STATE_STORE);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -209,8 +212,10 @@ function open(): Promise<IDBDatabase> {
 export async function readStorageState(): Promise<StorageState | undefined> {
   const db = await open();
   try {
-    return known(
-      await request(db.transaction(STORE).objectStore(STORE).get(KEY)),
+    return requireKnownState(
+      await request(
+        db.transaction(STATE_STORE).objectStore(STATE_STORE).get(STATE_KEY),
+      ),
     );
   } finally {
     db.close();
@@ -224,10 +229,12 @@ export async function readStorageState(): Promise<StorageState | undefined> {
 export async function updateStorageState(action: StorageAction): Promise<void> {
   const db = await open();
   try {
-    const tx = db.transaction(STORE, 'readwrite', { durability: 'strict' });
-    const store = tx.objectStore(STORE);
-    const saved = await request(store.get(KEY));
-    store.put(storageStateReducer(known(saved), action), KEY);
+    const tx = db.transaction(STATE_STORE, 'readwrite', {
+      durability: 'strict',
+    });
+    const store = tx.objectStore(STATE_STORE);
+    const saved = await request(store.get(STATE_KEY));
+    store.put(storageStateReducer(requireKnownState(saved), action), STATE_KEY);
     await committed(tx);
   } finally {
     db.close();

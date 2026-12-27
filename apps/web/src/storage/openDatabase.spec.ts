@@ -81,10 +81,10 @@ async function start(password?: string) {
 }
 async function close(db: any) {
   await db.close();
-  open = open.filter((d) => d !== db);
+  open = open.filter((other) => other !== db);
 }
 const names = async (db: any) =>
-  (await db.user_documents.find().exec()).map((d: any) => d.name).sort();
+  (await db.user_documents.find().exec()).map((doc: any) => doc.name).sort();
 
 describe('opening the app database', () => {
   beforeEach(() => {
@@ -301,7 +301,7 @@ describe('opening the app database', () => {
     await expect(start()).rejects.toBeInstanceOf(ModeChangedError);
     expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
 
-    const left = (await indexedDB.databases()).map((d) => d.name);
+    const left = (await indexedDB.databases()).map((database) => database.name);
     expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
   });
 
@@ -559,7 +559,9 @@ describe('opening the app database', () => {
 
       await finishModeChange({ mode: 'encrypted', password: 'pw' });
 
-      const left = (await indexedDB.databases()).map((d) => d.name);
+      const left = (await indexedDB.databases()).map(
+        (database) => database.name,
+      );
       expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual(
         [],
       );

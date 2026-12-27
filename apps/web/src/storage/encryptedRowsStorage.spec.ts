@@ -46,12 +46,12 @@ async function closeTab(tab: Tab) {
   await tab.db.close();
   tab.storage.stop();
   tab.store.close();
-  tabs = tabs.filter((t) => t !== tab);
+  tabs = tabs.filter((openTab) => openTab !== tab);
 }
 
 const texts = async (tab: Tab) =>
   (await tab.db.notes.find({ sort: [{ id: 'asc' }] }).exec()).map(
-    (d: any) => d.text,
+    (doc: any) => doc.text,
   );
 
 describe('encrypted rows storage', () => {
@@ -98,8 +98,8 @@ describe('encrypted rows storage', () => {
     second.db.notes.count().$.subscribe((n: number) => counts.push(n));
     await waitFor(() => expect(counts[counts.length - 1]).toBe(2));
 
-    const a = await first.db.notes.findOne('a').exec();
-    await a.incrementalPatch({ text: 'changed' });
+    const note = await first.db.notes.findOne('a').exec();
+    await note.incrementalPatch({ text: 'changed' });
     await (await first.db.notes.findOne('b').exec()).remove();
 
     await waitFor(() => expect(counts[counts.length - 1]).toBe(1));

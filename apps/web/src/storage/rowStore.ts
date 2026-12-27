@@ -3,8 +3,32 @@ import { committed, deleteIdb, request } from './idb';
 const ROW_FORMAT = 1;
 const KDF_ITERATIONS = 600_000;
 
-const enc = new TextEncoder();
-const dec = new TextDecoder();
+const SALT_BYTES = 16;
+const DATA_KEY_BYTES = 32;
+const IV_BYTES = 12;
+const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
+const HMAC_KEY_INFO = 'mere-rows/mac';
+/**
+ * Separates the namespace from the record ID in the text that Mere hashes
+ * into a row key, so that two different pairs never form the same text.
+ * Changing it makes every saved row unreadable.
+ */
+const NAMESPACE_SEPARATOR = '\u0000';
+
+const META_STORE = 'meta';
+const ROWS_STORE = 'rows';
+const INTERNAL_STORE = 'internal';
+const HEADER_KEY = 'header';
+const SEQ_KEY = 'seq';
+const FLUSHED_KEY = 'flushed';
+const SEQ_INDEX = 'seq';
+const RXDB_INTERNAL_PREFIX = '_rxdb_internal@';
+
+const LOAD_PAGE_SIZE = 1000;
+const DECRYPT_BATCH_SIZE = 256;
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 export class WrongPasswordError extends Error {
   constructor() {
@@ -29,17 +53,17 @@ type Header = {
   };
   wrappedKey: Uint8Array;
 };
-type Row = { k: string; v: Uint8Array; s: number };
+type Row = { key: string; sealed: Uint8Array; seq: number };
 
-export type RowDoc = { ns: string; id: string; doc: unknown };
+export type RowDoc = { namespace: string; id: string; doc: unknown };
 export type RowStoreStats = { rows: number; damagedRecords: number };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
 
-const isInternal = (ns: string) => ns.startsWith('_rxdb_internal@');
-const storeOf = (ns: string) => (isInternal(ns) ? 'internal' : 'rows');
-const hex = (b: Uint8Array) =>
-  Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const storeOf = (namespace: string) =>
+  namespace.startsWith(RXDB_INTERNAL_PREFIX) ? INTERNAL_STORE : ROWS_STORE;
+const toHex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 function openIdb(name: string, create: boolean): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
@@ -52,9 +76,12 @@ function openIdb(name: string, create: boolean): Promise<IDBDatabase | null> {
         return;
       }
       const db = req.result;
-      db.createObjectStore('meta');
-      for (const store of ['rows', 'internal']) {
-        db.createObjectStore(store, { keyPath: 'k' }).createIndex('s', 's');
+      db.createObjectStore(META_STORE);
+      for (const store of [ROWS_STORE, INTERNAL_STORE]) {
+        db.createObjectStore(store, { keyPath: 'key' }).createIndex(
+          SEQ_INDEX,
+          'seq',
+        );
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -76,7 +103,7 @@ async function passwordKey(
   if (!password) throw new WrongPasswordError();
   const base = await crypto.subtle.importKey(
     'raw',
-    enc.encode(password),
+    textEncoder.encode(password),
     'PBKDF2',
     false,
     ['deriveKey'],
@@ -90,41 +117,53 @@ async function passwordKey(
   );
 }
 
-async function seal(key: CryptoKey, plain: Uint8Array, aad?: Uint8Array) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(
+async function seal(
+  key: CryptoKey,
+  plain: Uint8Array,
+  additionalData?: Uint8Array,
+) {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(
       {
         name: 'AES-GCM',
         iv,
-        ...(aad ? { additionalData: aad as BufferSource } : {}),
+        ...(additionalData
+          ? { additionalData: additionalData as BufferSource }
+          : {}),
       },
       key,
       plain as BufferSource,
     ),
   );
-  const out = new Uint8Array(12 + ct.length);
-  out.set(iv);
-  out.set(ct, 12);
-  return out;
+  const sealed = new Uint8Array(IV_BYTES + ciphertext.length);
+  sealed.set(iv);
+  sealed.set(ciphertext, IV_BYTES);
+  return sealed;
 }
 
-async function unseal(key: CryptoKey, sealed: Uint8Array, aad?: Uint8Array) {
+async function unseal(
+  key: CryptoKey,
+  sealed: Uint8Array,
+  additionalData?: Uint8Array,
+) {
   return new Uint8Array(
     await crypto.subtle.decrypt(
       {
         name: 'AES-GCM',
-        iv: sealed.subarray(0, 12) as BufferSource,
-        ...(aad ? { additionalData: aad as BufferSource } : {}),
+        iv: sealed.subarray(0, IV_BYTES) as BufferSource,
+        ...(additionalData
+          ? { additionalData: additionalData as BufferSource }
+          : {}),
       },
       key,
-      sealed.subarray(12) as BufferSource,
+      sealed.subarray(IV_BYTES) as BufferSource,
     ),
   );
 }
 
 async function subKeys(dataKey: Uint8Array) {
-  const ikm = await crypto.subtle.importKey(
+  const inputKey = await crypto.subtle.importKey(
     'raw',
     dataKey as BufferSource,
     'HKDF',
@@ -141,20 +180,21 @@ async function subKeys(dataKey: Uint8Array) {
         name: 'HKDF',
         hash: 'SHA-256',
         salt: new Uint8Array(32),
-        info: enc.encode(info),
+        info: textEncoder.encode(info),
       },
-      ikm,
+      inputKey,
       algorithm,
       false,
       usages,
     );
   return {
-    encKey: await derive('mere-rows/enc', { name: 'AES-GCM', length: 256 }, [
-      'encrypt',
-      'decrypt',
-    ]),
-    macKey: await derive(
-      'mere-rows/mac',
+    encryptionKey: await derive(
+      ENCRYPTION_KEY_INFO,
+      { name: 'AES-GCM', length: 256 },
+      ['encrypt', 'decrypt'],
+    ),
+    hmacKey: await derive(
+      HMAC_KEY_INFO,
       { name: 'HMAC', hash: 'SHA-256', length: 256 },
       ['sign'],
     ),
@@ -177,8 +217,8 @@ export class RowStore {
   private constructor(
     readonly name: string,
     private idb: IDBDatabase,
-    private encKey: CryptoKey,
-    private macKey: CryptoKey,
+    private encryptionKey: CryptoKey,
+    private hmacKey: CryptoKey,
   ) {}
 
   static async open(
@@ -190,13 +230,13 @@ export class RowStore {
     if (!idb) return undefined;
     try {
       let header = (await request(
-        idb.transaction('meta').objectStore('meta').get('header'),
+        idb.transaction(META_STORE).objectStore(META_STORE).get(HEADER_KEY),
       )) as Header | undefined;
       let dataKey: Uint8Array;
       if (!header) {
         if (!options.create) throw new Error(`${name} has no header`);
-        dataKey = crypto.getRandomValues(new Uint8Array(32));
-        const salt = crypto.getRandomValues(new Uint8Array(16));
+        dataKey = crypto.getRandomValues(new Uint8Array(DATA_KEY_BYTES));
+        const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
         header = {
           format: ROW_FORMAT,
           kdf: {
@@ -210,10 +250,10 @@ export class RowStore {
             dataKey,
           ),
         };
-        const tx = idb.transaction('meta', 'readwrite', {
+        const tx = idb.transaction(META_STORE, 'readwrite', {
           durability: 'strict',
         });
-        tx.objectStore('meta').put(header, 'header');
+        tx.objectStore(META_STORE).put(header, HEADER_KEY);
         await committed(tx);
       } else {
         if (header.format !== ROW_FORMAT) {
@@ -230,9 +270,9 @@ export class RowStore {
           throw new WrongPasswordError();
         }
       }
-      const { encKey, macKey } = await subKeys(dataKey);
+      const { encryptionKey, hmacKey } = await subKeys(dataKey);
       dataKey.fill(0);
-      const store = new RowStore(name, idb, encKey, macKey);
+      const store = new RowStore(name, idb, encryptionKey, hmacKey);
       // Close so this tab does not block another tab's deleteDatabase.
       idb.onversionchange = () => store.close();
       await store.load();
@@ -247,12 +287,22 @@ export class RowStore {
     const idb = (await openIdb(rowStoreIdbName(name), true)) as IDBDatabase;
     try {
       const header = await request(
-        source.idb.transaction('meta').objectStore('meta').get('header'),
+        source.idb
+          .transaction(META_STORE)
+          .objectStore(META_STORE)
+          .get(HEADER_KEY),
       );
-      const tx = idb.transaction('meta', 'readwrite', { durability: 'strict' });
-      tx.objectStore('meta').put(header, 'header');
+      const tx = idb.transaction(META_STORE, 'readwrite', {
+        durability: 'strict',
+      });
+      tx.objectStore(META_STORE).put(header, HEADER_KEY);
       await committed(tx);
-      const store = new RowStore(name, idb, source.encKey, source.macKey);
+      const store = new RowStore(
+        name,
+        idb,
+        source.encryptionKey,
+        source.hmacKey,
+      );
       idb.onversionchange = () => store.close();
       await store.load();
       return store;
@@ -266,7 +316,7 @@ export class RowStore {
     // Read seq before scanning rows so the first readSince() catches writes from other tabs.
     this.seq = await this.seqOnDisk();
     const internal = (await request(
-      this.idb.transaction('internal').objectStore('internal').getAll(),
+      this.idb.transaction(INTERNAL_STORE).objectStore(INTERNAL_STORE).getAll(),
     )) as Row[];
     const damagedInternal = await this.decryptInto(internal);
     if (damagedInternal) throw new DamagedDatabaseError(damagedInternal);
@@ -277,10 +327,13 @@ export class RowStore {
       const range =
         last === undefined ? undefined : IDBKeyRange.lowerBound(last, true);
       const page = (await request(
-        this.idb.transaction('rows').objectStore('rows').getAll(range, 1000),
+        this.idb
+          .transaction(ROWS_STORE)
+          .objectStore(ROWS_STORE)
+          .getAll(range, LOAD_PAGE_SIZE),
       )) as Row[];
       if (!page.length) break;
-      last = page[page.length - 1].k;
+      last = page[page.length - 1].key;
       this.stats.rows += page.length;
       this.stats.damagedRecords += await this.decryptInto(page);
     }
@@ -288,16 +341,21 @@ export class RowStore {
 
   private async decryptInto(rows: Row[], out?: RowDoc[]): Promise<number> {
     let damaged = 0;
-    for (let i = 0; i < rows.length; i += 256) {
+    for (let i = 0; i < rows.length; i += DECRYPT_BATCH_SIZE) {
       await Promise.all(
-        rows.slice(i, i + 256).map(async (row) => {
+        rows.slice(i, i + DECRYPT_BATCH_SIZE).map(async (row) => {
           try {
-            const plain = await unseal(this.encKey, row.v, enc.encode(row.k));
-            const { n, i: id, d } = JSON.parse(dec.decode(plain));
-            if ((await this.rowKey(n, id)) !== row.k)
+            const plain = await unseal(
+              this.encryptionKey,
+              row.sealed,
+              textEncoder.encode(row.key),
+            );
+            const content: RowDoc = JSON.parse(textDecoder.decode(plain));
+            const { namespace, id, doc } = content;
+            if ((await this.rowKey(namespace, id)) !== row.key)
               throw new Error('row key mismatch');
-            if (out) out.push({ ns: n, id, doc: d });
-            else this.park(n, id, d);
+            if (out) out.push(content);
+            else this.park(namespace, id, doc);
           } catch {
             damaged++;
           }
@@ -307,31 +365,31 @@ export class RowStore {
     return damaged;
   }
 
-  private async rowKey(ns: string, id: string) {
-    const mac = await crypto.subtle.sign(
+  private async rowKey(namespace: string, id: string) {
+    const digest = await crypto.subtle.sign(
       'HMAC',
-      this.macKey,
-      enc.encode(`${ns}\u0000${id}`),
+      this.hmacKey,
+      textEncoder.encode(`${namespace}${NAMESPACE_SEPARATOR}${id}`),
     );
-    return hex(new Uint8Array(mac));
+    return toHex(new Uint8Array(digest));
   }
 
-  park(ns: string, id: string, doc: unknown) {
-    let docs = this.parked.get(ns);
-    if (!docs) this.parked.set(ns, (docs = new Map()));
+  park(namespace: string, id: string, doc: unknown) {
+    let docs = this.parked.get(namespace);
+    if (!docs) this.parked.set(namespace, (docs = new Map()));
     docs.set(id, doc);
   }
 
-  take(ns: string): unknown[] {
-    const docs = [...(this.parked.get(ns)?.values() ?? [])];
-    this.parked.delete(ns);
+  take(namespace: string): unknown[] {
+    const docs = [...(this.parked.get(namespace)?.values() ?? [])];
+    this.parked.delete(namespace);
     return docs;
   }
 
   async seqOnDisk(): Promise<number> {
     return (
       ((await request(
-        this.idb.transaction('meta').objectStore('meta').get('seq'),
+        this.idb.transaction(META_STORE).objectStore(META_STORE).get(SEQ_KEY),
       )) as number | undefined) ?? 0
     );
   }
@@ -339,15 +397,17 @@ export class RowStore {
   async readSince(): Promise<RowDoc[]> {
     if (this.closed) throw new Error('row store closed');
     const range = IDBKeyRange.lowerBound(this.seq, true);
-    const tx = this.idb.transaction(['meta', 'rows', 'internal']);
+    const tx = this.idb.transaction([META_STORE, ROWS_STORE, INTERNAL_STORE]);
     const [internal, rows, seq] = await Promise.all([
-      request(tx.objectStore('internal').index('s').getAll(range)) as Promise<
-        Row[]
+      request(
+        tx.objectStore(INTERNAL_STORE).index(SEQ_INDEX).getAll(range),
+      ) as Promise<Row[]>,
+      request(
+        tx.objectStore(ROWS_STORE).index(SEQ_INDEX).getAll(range),
+      ) as Promise<Row[]>,
+      request(tx.objectStore(META_STORE).get(SEQ_KEY)) as Promise<
+        number | undefined
       >,
-      request(tx.objectStore('rows').index('s').getAll(range)) as Promise<
-        Row[]
-      >,
-      request(tx.objectStore('meta').get('seq')) as Promise<number | undefined>,
     ]);
     const out: RowDoc[] = [];
     this.stats.damagedRecords += await this.decryptInto(
@@ -362,51 +422,62 @@ export class RowStore {
    * Encrypts and saves the given records in one transaction. The caller must
    * already hold the cross-tab write lock and have applied other tabs' saves.
    */
-  async write(puts: RowDoc[], deletes: { ns: string; id: string }[] = []) {
+  async write(
+    puts: RowDoc[],
+    deletes: { namespace: string; id: string }[] = [],
+  ) {
     if (this.closed) throw new Error('row store closed');
     if (!puts.length && !deletes.length) return;
-    const sealed = await Promise.all(
-      puts.map(async (p) => {
-        const k = await this.rowKey(p.ns, p.id);
-        const plain = enc.encode(
-          JSON.stringify({ n: p.ns, i: p.id, d: p.doc }),
-        );
+    const sealedRows = await Promise.all(
+      puts.map(async ({ namespace, id, doc }) => {
+        const key = await this.rowKey(namespace, id);
+        const content: RowDoc = { namespace, id, doc };
+        const plain = textEncoder.encode(JSON.stringify(content));
         return {
-          store: storeOf(p.ns),
-          k,
-          v: await seal(this.encKey, plain, enc.encode(k)),
+          store: storeOf(namespace),
+          key,
+          sealed: await seal(
+            this.encryptionKey,
+            plain,
+            textEncoder.encode(key),
+          ),
         };
       }),
     );
-    const removed = await Promise.all(
-      deletes.map(async (d) => ({
-        store: storeOf(d.ns),
-        k: await this.rowKey(d.ns, d.id),
+    const removedRows = await Promise.all(
+      deletes.map(async ({ namespace, id }) => ({
+        store: storeOf(namespace),
+        key: await this.rowKey(namespace, id),
       })),
     );
     // Ask the browser to flush to disk so committed writes survive a crash, not just tab close.
-    const tx = this.idb.transaction(['meta', 'rows', 'internal'], 'readwrite', {
-      durability: 'strict',
-    });
-    const meta = tx.objectStore('meta');
+    const tx = this.idb.transaction(
+      [META_STORE, ROWS_STORE, INTERNAL_STORE],
+      'readwrite',
+      {
+        durability: 'strict',
+      },
+    );
+    const meta = tx.objectStore(META_STORE);
     let next = 0;
-    meta.get('seq').onsuccess = (event) => {
+    meta.get(SEQ_KEY).onsuccess = (event) => {
       next =
         (((event.target as IDBRequest).result as number | undefined) ?? 0) + 1;
-      for (const row of sealed)
-        tx.objectStore(row.store).put({ k: row.k, v: row.v, s: next });
-      for (const row of removed) tx.objectStore(row.store).delete(row.k);
-      meta.put(next, 'seq');
+      for (const { store, key, sealed } of sealedRows)
+        tx.objectStore(store).put({ key, sealed, seq: next } satisfies Row);
+      for (const { store, key } of removedRows)
+        tx.objectStore(store).delete(key);
+      meta.put(next, SEQ_KEY);
     };
     await committed(tx);
     this.seq = next;
   }
 
   async flush() {
-    const tx = this.idb.transaction('meta', 'readwrite', {
+    const tx = this.idb.transaction(META_STORE, 'readwrite', {
       durability: 'strict',
     });
-    tx.objectStore('meta').put(Date.now(), 'flushed');
+    tx.objectStore(META_STORE).put(Date.now(), FLUSHED_KEY);
     await committed(tx);
   }
 

@@ -25,9 +25,9 @@ describe('collection schemas', () => {
 
     for (const [name, docs] of Object.entries(prepared)) {
       const result = await db.collections[name].bulkInsert(docs);
-      expect(result.error.map((e) => JSON.stringify(e).slice(0, 300))).toEqual(
-        [],
-      );
+      expect(
+        result.error.map((error) => JSON.stringify(error).slice(0, 300)),
+      ).toEqual([]);
     }
     await db.close();
   });

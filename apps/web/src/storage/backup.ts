@@ -32,6 +32,7 @@ export class NotABackupError extends Error {
 }
 
 const LEGACY_EXPORT_FORMAT = 'mere-records-before-update';
+const BATCH_SIZE = 500;
 
 export type PreparedBackup = Record<string, any[]>;
 
@@ -39,7 +40,7 @@ export async function prepareBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
 ): Promise<PreparedBackup> {
-  const table = hashVersions as Record<string, Record<string, number>>;
+  const versionsByHash = hashVersions as Record<string, Record<string, number>>;
   const prepared: PreparedBackup = {};
   if (!Array.isArray(dump?.collections)) throw new NotABackupError();
   for (const collection of dump.collections) {
@@ -50,7 +51,7 @@ export async function prepareBackup(
       dump.format === LEGACY_EXPORT_FORMAT &&
       Number.isInteger(collection.schemaVersion)
         ? collection.schemaVersion
-        : table[collection.name]?.[collection.schemaHash];
+        : versionsByHash[collection.name]?.[collection.schemaHash];
     if (version === undefined) {
       const current = await createRxSchema(
         spec.schema as any,
@@ -75,7 +76,7 @@ export async function prepareBackup(
   return prepared;
 }
 
-function* batchesOf(prepared: PreparedBackup, size = 500) {
+function* batchesOf(prepared: PreparedBackup, size = BATCH_SIZE) {
   for (const [collection, docs] of Object.entries(prepared)) {
     for (let i = 0; i < docs.length; i += size)
       yield { collection, docs: docs.slice(i, i + size) };
@@ -105,9 +106,9 @@ export async function replaceWithBackup(
     const extra = (await collection.find().exec()).filter(
       (doc: any) => !keep.has(doc.primary),
     );
-    for (let i = 0; i < extra.length; i += 500) {
+    for (let i = 0; i < extra.length; i += BATCH_SIZE) {
       await collection.bulkRemove(
-        extra.slice(i, i + 500).map((doc: any) => doc.primary),
+        extra.slice(i, i + BATCH_SIZE).map((doc: any) => doc.primary),
       );
     }
     const count = await collection.count().exec();

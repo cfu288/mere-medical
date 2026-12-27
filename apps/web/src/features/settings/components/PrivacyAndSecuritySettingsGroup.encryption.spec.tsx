@@ -72,7 +72,7 @@ describe('encryption toggle', () => {
     updateConfig = jest.fn(() => events.push('config'));
     jest.mocked(useRxDb).mockReturnValue(source as never);
     jest.mocked(useUpdateLocalConfig).mockReturnValue(updateConfig);
-    jest.mocked(withExclusive).mockImplementation((fn) => fn());
+    jest.mocked(withExclusive).mockImplementation((operation) => operation());
     jest.mocked(damagedRecords).mockReturnValue(0);
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,

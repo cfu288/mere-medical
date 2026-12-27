@@ -21,7 +21,7 @@ import {
 } from './encryptedRowsStorage';
 import { committed, deleteIdb, idbExists, openExisting } from './idb';
 import { deleteRowStore, RowStore, rowStoreIdbName } from './rowStore';
-import type { Access, Copy, Mode, Slot } from './storageState';
+import type { Access, DatabaseId, Mode, Slot } from './storageState';
 
 if (process.env.NODE_ENV === 'development') {
   addRxPlugin(RxDBDevModePlugin);
@@ -40,22 +40,28 @@ addRxPlugin(RxDBRerunFailedQueryPlugin);
 export const DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 
+const SECOND_SLOT_SUFFIX = '_b';
+
 export type AppDatabase = RxDatabase<DatabaseCollections>;
 
-export const ALL_COPIES: Copy[] = [
+export const ALL_DATABASE_IDS: DatabaseId[] = [
   { mode: 'plain', slot: 0 },
   { mode: 'plain', slot: 1 },
   { mode: 'encrypted', slot: 0 },
   { mode: 'encrypted', slot: 1 },
 ];
-export const sameCopy = (a: Copy, b: Copy) =>
-  a.mode === b.mode && a.slot === b.slot;
-export const nameOf = (copy: Copy) =>
-  (copy.mode === 'plain' ? DATABASE_NAME : ENCRYPTED_DATABASE_NAME) +
-  (copy.slot ? '_b' : '');
-export const copyNamed = (name: string) =>
-  ALL_COPIES.find((copy) => nameOf(copy) === name);
+export const sameDatabase = (left: DatabaseId, right: DatabaseId) =>
+  left.mode === right.mode && left.slot === right.slot;
+export const nameOf = (id: DatabaseId) =>
+  (id.mode === 'plain' ? DATABASE_NAME : ENCRYPTED_DATABASE_NAME) +
+  (id.slot === 1 ? SECOND_SLOT_SUFFIX : '');
+export const databaseIdOf = (name: string) =>
+  ALL_DATABASE_IDS.find((id) => nameOf(id) === name);
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
+const plainInternalIdb = (name: string) =>
+  `${plainIdbPrefix(name)}0--_rxdb_internal`;
+const DEXIE_ATTACHMENTS_STORE = 'attachments';
+const FLUSH_MARKER_ID = '__mere_flush';
 
 const rowStores = new Map<
   string,
@@ -109,7 +115,7 @@ async function overRowStore(store: RowStore) {
   }
 }
 
-export async function openCopy(
+export async function openDatabase(
   slot: Slot,
   access: Access,
   createNew: boolean,
@@ -122,8 +128,8 @@ export async function openCopy(
   return store && overRowStore(store);
 }
 
-export async function openOrCreateCopy(slot: Slot, access: Access) {
-  const db = await openCopy(slot, access, true);
+export async function openOrCreateDatabase(slot: Slot, access: Access) {
+  const db = await openDatabase(slot, access, true);
   if (!db) throw new Error(`could not create the ${access.mode} database`);
   return db;
 }
@@ -138,21 +144,22 @@ export async function flushDatabase(db: AppDatabase) {
   // A strict no-op commit in each DB's unused attachments store flushes prior writes.
   const prefix = plainIdbPrefix(db.name);
   const names = [
-    `${prefix}0--_rxdb_internal`,
+    plainInternalIdb(db.name),
     ...Object.values(db.collections).map(
-      (c: any) => `${prefix}${c.schema.version}--${c.name}`,
+      (collection: any) =>
+        `${prefix}${collection.schema.version}--${collection.name}`,
     ),
   ];
   for (const name of names) {
     if (!(await idbExists(name))) continue;
     const idb = await openExisting(name);
     try {
-      if (!idb.objectStoreNames.contains('attachments')) continue;
-      const tx = idb.transaction('attachments', 'readwrite', {
+      if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) continue;
+      const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
         durability: 'strict',
       });
-      tx.objectStore('attachments').put({ id: '__mere_flush' });
-      tx.objectStore('attachments').delete('__mere_flush');
+      tx.objectStore(DEXIE_ATTACHMENTS_STORE).put({ id: FLUSH_MARKER_ID });
+      tx.objectStore(DEXIE_ATTACHMENTS_STORE).delete(FLUSH_MARKER_ID);
       await committed(tx);
     } finally {
       idb.close();
@@ -180,12 +187,12 @@ export async function closeDatabase(db: AppDatabase) {
   }
 }
 
-export async function deleteCopy(copy: Copy) {
-  const name = nameOf(copy);
-  if (copy.mode === 'encrypted') return deleteRowStore(name);
+export async function deleteDatabase(id: DatabaseId) {
+  const name = nameOf(id);
+  if (id.mode === 'encrypted') return deleteRowStore(name);
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
-    const internal = `${plainIdbPrefix(name)}0--_rxdb_internal`;
+    const internal = plainInternalIdb(name);
     for (const { name: idb } of listed) {
       if (idb?.startsWith(plainIdbPrefix(name)) && idb !== internal)
         await deleteIdb(idb);
@@ -197,21 +204,25 @@ export async function deleteCopy(copy: Copy) {
   await db.remove();
 }
 
-export async function deleteCopiesOf(mode: Mode) {
-  for (const copy of ALL_COPIES) if (copy.mode === mode) await deleteCopy(copy);
+export async function deleteDatabasesOf(mode: Mode) {
+  for (const id of ALL_DATABASE_IDS)
+    if (id.mode === mode) await deleteDatabase(id);
 }
 
-export const copyExists = (copy: Copy) =>
+export const databaseExists = (id: DatabaseId) =>
   idbExists(
-    copy.mode === 'plain'
-      ? `${plainIdbPrefix(nameOf(copy))}0--_rxdb_internal`
-      : rowStoreIdbName(nameOf(copy)),
+    id.mode === 'plain'
+      ? plainInternalIdb(nameOf(id))
+      : rowStoreIdbName(nameOf(id)),
   );
 
-export async function createEncryptedLike(current: AppDatabase, copy: Copy) {
+export async function createEncryptedLike(
+  current: AppDatabase,
+  id: DatabaseId,
+) {
   const rows = rowStores.get(current.name);
   if (!rows) throw new Error(`${current.name} is not open`);
-  return overRowStore(await RowStore.createLike(rows.store, nameOf(copy)));
+  return overRowStore(await RowStore.createLike(rows.store, nameOf(id)));
 }
 
 export async function syncDatabase(db: AppDatabase) {

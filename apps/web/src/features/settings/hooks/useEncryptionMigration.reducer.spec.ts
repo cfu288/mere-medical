@@ -2,7 +2,9 @@ import { encryptionMigrationReducer } from './useEncryptionMigration';
 
 type State = Parameters<typeof encryptionMigrationReducer>[0];
 
-const at = (step: Extract<State, { status: 'processing' }>['step']): State => ({
+const processingAt = (
+  step: Extract<State, { status: 'processing' }>['step'],
+): State => ({
   status: 'processing',
   encrypting: true,
   step,
@@ -16,13 +18,13 @@ describe('encryption migration state', () => {
       type: 'START',
       encrypting: true,
     });
-    expect(state).toEqual(at('checking'));
+    expect(state).toEqual(processingAt('checking'));
     state = encryptionMigrationReducer(state, { type: 'COPYING' });
-    expect(state).toEqual(at('copying'));
+    expect(state).toEqual(processingAt('copying'));
     state = encryptionMigrationReducer(state, { type: 'SOURCE_CLOSED' });
-    expect(state).toEqual(at('source-closed'));
+    expect(state).toEqual(processingAt('source-closed'));
     state = encryptionMigrationReducer(state, { type: 'SWITCHED' });
-    expect(state).toEqual(at('switched'));
+    expect(state).toEqual(processingAt('switched'));
     state = encryptionMigrationReducer(state, { type: 'SUCCEEDED' });
     expect(state).toEqual({ status: 'done' });
   });
@@ -37,7 +39,7 @@ describe('encryption migration state', () => {
     'a failure while %s (cleanup failed: %s) needs a reload: %s',
     (step, cleanupFailed, needsReload, error) => {
       expect(
-        encryptionMigrationReducer(at(step), {
+        encryptionMigrationReducer(processingAt(step), {
           type: 'FAILED',
           error: new Error(),
           cleanupFailed,
@@ -52,14 +54,16 @@ describe('encryption migration state', () => {
 
   it('says nothing changed when the switch was undone', () => {
     expect(
-      encryptionMigrationReducer(at('switched'), { type: 'SWITCH_UNDONE' }),
-    ).toEqual(at('source-closed'));
+      encryptionMigrationReducer(processingAt('switched'), {
+        type: 'SWITCH_UNDONE',
+      }),
+    ).toEqual(processingAt('source-closed'));
   });
 
   it.each<State>([
     { status: 'done' },
     { status: 'failed', error: '', needsReload: true },
-    at('copying'),
+    processingAt('copying'),
   ])('cannot start from $status', (state) => {
     expect(
       encryptionMigrationReducer(state, { type: 'START', encrypting: true }),

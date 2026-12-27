@@ -1,15 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  ALL_COPIES,
+  ALL_DATABASE_IDS,
   closeDatabase,
-  copyExists,
-  copyNamed,
+  databaseExists,
+  databaseIdOf,
   createEncryptedLike,
-  deleteCopy,
+  deleteDatabase,
   nameOf,
-  openCopy,
-  openOrCreateCopy,
-  sameCopy,
+  openDatabase,
+  openOrCreateDatabase,
+  sameDatabase,
   type AppDatabase,
 } from './database';
 import {
@@ -24,7 +24,7 @@ import {
   readStorageState,
   updateStorageState,
   type Access,
-  type Copy,
+  type DatabaseId,
   type Mode,
   type StorageState,
 } from './storageState';
@@ -87,7 +87,7 @@ async function start(
   switch (state?.phase) {
     case undefined: {
       if (await legacyHolds(mode)) return copyLegacy(access, state, onProgress);
-      const db = await openOrCreateCopy(0, access);
+      const db = await openOrCreateDatabase(0, access);
       await updateStorageState({ type: 'STARTED_EMPTY', mode });
       return db;
     }
@@ -100,15 +100,15 @@ async function start(
       const verified =
         state.phase === 'unconfirmed' && (await openVerified(state, access));
       try {
-        for (const copy of ALL_COPIES) {
-          if (!sameCopy(copy, state) && (await copyExists(copy)))
-            await deleteCopy(copy);
+        for (const id of ALL_DATABASE_IDS) {
+          if (!sameDatabase(id, state) && (await databaseExists(id)))
+            await deleteDatabase(id);
         }
       } catch (e) {
         if (verified) await closeDatabase(verified);
         throw e;
       }
-      const db = verified || (await openOrCreateCopy(state.slot, access));
+      const db = verified || (await openOrCreateDatabase(state.slot, access));
       await retireLegacy(db).catch(console.error);
       return db;
     }
@@ -125,7 +125,7 @@ async function openVerified(
 ): Promise<AppDatabase> {
   let db: AppDatabase | undefined;
   try {
-    db = await openCopy(state.slot, access, false);
+    db = await openDatabase(state.slot, access, false);
     if (db && (await holdsCounts(db, state.expectedCounts))) {
       // Confirm durably before deleting the old copy so a mid-delete crash cannot make Mere roll back to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
@@ -149,8 +149,8 @@ async function openVerified(
 export async function createOtherModeDatabase(
   access: Access,
 ): Promise<AppDatabase> {
-  await deleteCopy({ mode: access.mode, slot: 0 });
-  return openOrCreateCopy(0, access);
+  await deleteDatabase({ mode: access.mode, slot: 0 });
+  return openOrCreateDatabase(0, access);
 }
 
 export async function assertSelected(db: AppDatabase): Promise<void> {
@@ -164,13 +164,13 @@ export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
   await assertSelected(current);
-  const from = copyNamed(current.name);
+  const from = databaseIdOf(current.name);
   if (!from) throw new Error(`${current.name} is not a stored copy`);
-  const copy: Copy = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
-  await deleteCopy(copy);
-  if (copy.mode === 'plain')
-    return openOrCreateCopy(copy.slot, { mode: 'plain' });
-  return createEncryptedLike(current, copy);
+  const id: DatabaseId = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
+  await deleteDatabase(id);
+  if (id.mode === 'plain')
+    return openOrCreateDatabase(id.slot, { mode: 'plain' });
+  return createEncryptedLike(current, id);
 }
 
 export function finishModeChange(access: Access): Promise<void> {
@@ -180,7 +180,7 @@ export function finishModeChange(access: Access): Promise<void> {
 }
 
 export async function commitDatabase(target: AppDatabase): Promise<void> {
-  const to = copyNamed(target.name);
+  const to = databaseIdOf(target.name);
   if (!to) throw new Error(`${target.name} is not a stored copy`);
   await updateStorageState({
     type: 'SWITCHED',

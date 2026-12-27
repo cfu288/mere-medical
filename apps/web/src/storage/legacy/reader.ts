@@ -7,6 +7,7 @@ import { idbExists, openExisting } from '../idb';
 import type { Access } from '../storageState';
 import {
   LEGACY_DEXIE_INTERNAL_IDB,
+  LEGACY_DOCS_STORE,
   legacyDexieIdb,
   legacyLokiFile,
   lokiSignatureOf,
@@ -32,12 +33,19 @@ export class LegacyPasswordError extends Error {
 
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
 const SYLVIE_PBKDF2_ITERATIONS = 250_000;
+const SYLVIE_SALT_BYTES = 16;
+const SYLVIE_IV_BYTES = 12;
+const SYLVIE_HEADER_BYTES = SYLVIE_SALT_BYTES + SYLVIE_IV_BYTES;
+const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
+const INTERNAL_PAGE_SIZE = 1000;
+const COPY_BATCH_SIZE = 500;
 
 export function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
-  const pk = schema.primaryKey;
-  if (typeof pk === 'string') return doc[pk];
-  const get = (path: string) => path.split('.').reduce((o, k) => o?.[k], doc);
-  return pk.fields.map(get).join(pk.separator);
+  const { primaryKey } = schema;
+  if (typeof primaryKey === 'string') return doc[primaryKey];
+  const valueAt = (path: string) =>
+    path.split('.').reduce((value, field) => value?.[field], doc);
+  return primaryKey.fields.map(valueAt).join(primaryKey.separator);
 }
 
 export async function migrateDocument(
@@ -45,30 +53,30 @@ export async function migrateDocument(
   from: number,
   doc: any,
 ) {
-  let d: any = structuredClone(doc);
-  for (let v = from + 1; v <= spec.schema.version; v++) {
-    const step = spec.migrationStrategies[v];
-    if (!step) throw new Error(`missing migration strategy ${v}`);
-    d = await step(d);
-    if (d === null || d === undefined) return null;
+  let migrated: any = structuredClone(doc);
+  for (let version = from + 1; version <= spec.schema.version; version++) {
+    const migrate = spec.migrationStrategies[version];
+    if (!migrate) throw new Error(`missing migration strategy ${version}`);
+    migrated = await migrate(migrated);
+    if (migrated === null || migrated === undefined) return null;
   }
-  for (const field of META_FIELDS) delete d[field];
-  return d;
+  for (const field of META_FIELDS) delete migrated[field];
+  return migrated;
 }
 
 // RxDB 13 Dexie stored a field name that starts with "|" as "__".
 function fromDexie(value: any): any {
   if (!value || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(fromDexie);
-  const out: any = {};
-  for (const [k, v] of Object.entries(value)) {
-    const key = k
+  const restored: any = {};
+  for (const [storedName, fieldValue] of Object.entries(value)) {
+    const name = storedName
       .split('.')
       .map((part) => (part.startsWith('__') ? '|' + part.slice(2) : part))
       .join('.');
-    out[key] = fromDexie(v);
+    restored[name] = fromDexie(fieldValue);
   }
-  return out;
+  return restored;
 }
 
 async function* dexiePages(
@@ -77,14 +85,16 @@ async function* dexiePages(
 ): AsyncGenerator<any[]> {
   const db = await openExisting(idbName);
   try {
-    if (!db.objectStoreNames.contains('docs')) return;
+    if (!db.objectStoreNames.contains(LEGACY_DOCS_STORE)) return;
     let last: IDBValidKey | undefined;
     for (;;) {
       const range =
         last === undefined ? undefined : IDBKeyRange.lowerBound(last, true);
       const page = await new Promise<{ keys: IDBValidKey[]; values: any[] }>(
         (resolve, reject) => {
-          const store = db.transaction('docs').objectStore('docs');
+          const store = db
+            .transaction(LEGACY_DOCS_STORE)
+            .objectStore(LEGACY_DOCS_STORE);
           const keys = store.getAllKeys(range, size);
           const values = store.getAll(range, size);
           values.onsuccess = () =>
@@ -94,7 +104,7 @@ async function* dexiePages(
       );
       if (!page.values.length) return;
       last = page.keys[page.keys.length - 1];
-      yield page.values.map(fromDexie).filter((d) => !d._deleted);
+      yield page.values.map(fromDexie).filter((doc) => !doc._deleted);
     }
   } finally {
     db.close();
@@ -111,7 +121,7 @@ async function decryptLokiFile(
   const binary = atob(file.replace(/_/g, '+').replace(/-/g, '/'));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const base = await crypto.subtle.importKey(
+  const passwordMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password),
     'PBKDF2',
@@ -121,11 +131,11 @@ async function decryptLokiFile(
   const key = await crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt: bytes.subarray(0, 16),
+      salt: bytes.subarray(0, SYLVIE_SALT_BYTES),
       iterations: SYLVIE_PBKDF2_ITERATIONS,
       hash: 'SHA-256',
     },
-    base,
+    passwordMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
     ['decrypt'],
@@ -133,9 +143,12 @@ async function decryptLokiFile(
   let plain: ArrayBuffer;
   try {
     plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: bytes.subarray(16, 28) },
+      {
+        name: 'AES-GCM',
+        iv: bytes.subarray(SYLVIE_SALT_BYTES, SYLVIE_HEADER_BYTES),
+      },
       key,
-      bytes.subarray(28),
+      bytes.subarray(SYLVIE_HEADER_BYTES),
     );
   } catch {
     throw new LegacyPasswordError();
@@ -152,11 +165,15 @@ async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {
     docs =
-      loki.collections.find((c: any) => c.name === '_rxdb_internal-0')?.data ??
-      [];
+      loki.collections.find(
+        (collection: any) => collection.name === LOKI_INTERNAL_COLLECTION,
+      )?.data ?? [];
   } else {
     if (!(await idbExists(LEGACY_DEXIE_INTERNAL_IDB))) return undefined;
-    for await (const page of dexiePages(LEGACY_DEXIE_INTERNAL_IDB, 1000))
+    for await (const page of dexiePages(
+      LEGACY_DEXIE_INTERNAL_IDB,
+      INTERNAL_PAGE_SIZE,
+    ))
       docs.push(...page);
   }
   const listed = new Map<string, Set<number>>();
@@ -172,7 +189,7 @@ async function listedVersions(loki: any | undefined) {
 export async function streamLegacy(
   access: Access,
   specs: Record<string, CollectionSpec>,
-  batchSize = 500,
+  batchSize = COPY_BATCH_SIZE,
 ): Promise<LegacyStream> {
   const file =
     access.mode === 'encrypted'
@@ -187,7 +204,9 @@ export async function streamLegacy(
     for (let version = spec.schema.version; version >= 0; version--) {
       if (listed && !listed.get(name)?.has(version)) continue;
       const present = loki
-        ? loki.collections.some((c: any) => c.name === `${name}-${version}`)
+        ? loki.collections.some(
+            (collection: any) => collection.name === `${name}-${version}`,
+          )
         : await idbExists(legacyDexieIdb(name, version));
       if (present) plan.push({ name, spec, version });
     }
@@ -201,11 +220,13 @@ export async function streamLegacy(
     if (!loki)
       return yield* dexiePages(legacyDexieIdb(name, version), batchSize);
     const docs = loki.collections
-      .find((c: any) => c.name === `${name}-${version}`)
-      .data.filter((d: any) => !d._deleted)
-      .map(({ $loki, meta, ...d }: any) => d)
+      .find((collection: any) => collection.name === `${name}-${version}`)
+      .data.filter((doc: any) => !doc._deleted)
+      .map(({ $loki, meta, ...doc }: any) => doc)
       // Match RxDB 13's primary-key migration order so first-wins deduplication agrees.
-      .sort((a: any, b: any) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      .sort((left: any, right: any) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
     for (let i = 0; i < docs.length; i += batchSize)
       yield docs.slice(i, i + batchSize);
   }

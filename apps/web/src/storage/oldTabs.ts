@@ -2,8 +2,11 @@
 // change old records while those are being copied or deleted. Current tabs
 // identify themselves to the service worker, which counts the tabs that did not.
 
-/** Identifies tabs running this Mere release; must match BUILD_ID in service-worker.ts. */
-export const BUILD_ID = 'storage-2';
+import { BUILD_ID, TAB_MESSAGE } from './oldTabMessages';
+
+const COUNT_TIMEOUT_MS = 2000;
+const COUNT_RETRY_MS = 1000;
+const MAX_UNANSWERED_COUNTS = 8;
 
 export class OldTabsOpenError extends Error {
   constructor() {
@@ -20,9 +23,9 @@ export function watchOldTabs(): void {
     navigator.serviceWorker.addEventListener('controllerchange', sayHello);
     navigator.serviceWorker.addEventListener('message', (event) => {
       // Reply to event.source; hard-reloaded tabs have no navigator.serviceWorker.controller.
-      if (event.data?.type === 'WHO_IS_CURRENT') {
+      if (event.data?.type === TAB_MESSAGE.whoIsCurrent) {
         (event.source as ServiceWorker | null)?.postMessage({
-          type: 'HELLO',
+          type: TAB_MESSAGE.hello,
           build: BUILD_ID,
         });
       }
@@ -32,7 +35,7 @@ export function watchOldTabs(): void {
 
 function sayHello() {
   navigator.serviceWorker?.controller?.postMessage({
-    type: 'HELLO',
+    type: TAB_MESSAGE.hello,
     build: BUILD_ID,
   });
 }
@@ -42,14 +45,14 @@ function countOldTabs(): Promise<number | null> {
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== 'OLD_TABS') return;
+      if (event.data?.type !== TAB_MESSAGE.oldTabs) return;
       navigator.serviceWorker.removeEventListener('message', onMessage);
       resolve(event.data.count);
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
-    worker.postMessage({ type: 'COUNT_OLD_TABS', build: BUILD_ID });
+    worker.postMessage({ type: TAB_MESSAGE.countOldTabs, build: BUILD_ID });
     // Previous release's service worker ignores COUNT_OLD_TABS; timeout until ours takes over.
-    setTimeout(() => resolve(null), 2000);
+    setTimeout(() => resolve(null), COUNT_TIMEOUT_MS);
   });
 }
 
@@ -76,7 +79,7 @@ export async function waitForNoOldTabs(
     // Stop waiting if no service worker controls this tab (for example, after a
     // hard reload). This is safe because Mere compares the old database before
     // and after the copy.
-    if (count === null && ++unanswered >= 8) return;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) return;
+    await new Promise((resolve) => setTimeout(resolve, COUNT_RETRY_MS));
   }
 }

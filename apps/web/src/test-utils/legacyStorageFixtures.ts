@@ -11,9 +11,10 @@ async function putAll(
 ) {
   const open = indexedDB.open(name, 1);
   open.onupgradeneeded = () => {
-    const os = open.result.createObjectStore(store, options);
-    if (index) os.createIndex(index, index);
-    if (store === 'docs') os.createIndex('[_meta.lwt+id]', ['_meta.lwt', 'id']);
+    const objectStore = open.result.createObjectStore(store, options);
+    if (index) objectStore.createIndex(index, index);
+    if (store === 'docs')
+      objectStore.createIndex('[_meta.lwt+id]', ['_meta.lwt', 'id']);
   };
   const db = await request(open);
   const tx = db.transaction(store, 'readwrite');
@@ -58,7 +59,11 @@ export async function legacyEncryptedFile(
     collections: [
       ...Object.entries(collections).map(([name, data]) => ({
         name,
-        data: data.map((d, i) => ({ ...d, $loki: i + 1, meta: {} })),
+        data: data.map((doc, position) => ({
+          ...doc,
+          $loki: position + 1,
+          meta: {},
+        })),
       })),
       {
         name: '_rxdb_internal-0',
@@ -71,7 +76,7 @@ export async function legacyEncryptedFile(
   };
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const base = await crypto.subtle.importKey(
+  const passwordMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password),
     'PBKDF2',
@@ -80,7 +85,7 @@ export async function legacyEncryptedFile(
   );
   const key = await crypto.subtle.deriveKey(
     { name: 'PBKDF2', salt, iterations: 250_000, hash: 'SHA-256' },
-    base,
+    passwordMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt'],
@@ -93,14 +98,21 @@ export async function legacyEncryptedFile(
     ),
   );
   const bytes = new Uint8Array([...salt, ...iv, ...sealed]);
-  const val = btoa(String.fromCharCode(...bytes))
+  const file = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, '_')
     .replace(/\//g, '-');
   await putAll(
     'IDBCatalog',
     'IDBAKV',
     { keyPath: 'id', autoIncrement: true },
-    [{ app: 'sylvie', key: 'mere_db.db', appkey: 'sylvie,mere_db.db', val }],
+    [
+      {
+        app: 'sylvie',
+        key: 'mere_db.db',
+        appkey: 'sylvie,mere_db.db',
+        val: file,
+      },
+    ],
     'appkey',
   );
 }

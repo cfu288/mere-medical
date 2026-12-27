@@ -10,7 +10,12 @@ export const legacyDexieIdb = (collection: string, version: number) =>
 export const LEGACY_DEXIE_INTERNAL_IDB = legacyDexieIdb('_rxdb_internal', 0);
 const LOKI_CATALOG_IDB = 'IDBCatalog';
 const LOKI_STORE = 'IDBAKV';
-const LOKI_APPKEY = `sylvie,${LEGACY_DATABASE_NAME}.db`;
+const LOKI_FILE_KEY = `sylvie,${LEGACY_DATABASE_NAME}.db`;
+const LOKI_FILE_KEY_INDEX = 'appkey';
+const LOKI_SIGNATURE_LENGTH = 64;
+
+export const LEGACY_DOCS_STORE = 'docs';
+export const LEGACY_DELETED_DOCS_STORE = 'deleted-docs';
 
 const LEGACY_COLLECTIONS = [
   'clinical_documents',
@@ -32,7 +37,12 @@ async function lokiRow<T>(
   try {
     if (!db.objectStoreNames.contains(LOKI_STORE)) return undefined;
     return await request(
-      read(db.transaction(LOKI_STORE).objectStore(LOKI_STORE).index('appkey')),
+      read(
+        db
+          .transaction(LOKI_STORE)
+          .objectStore(LOKI_STORE)
+          .index(LOKI_FILE_KEY_INDEX),
+      ),
     );
   } finally {
     db.close();
@@ -40,11 +50,12 @@ async function lokiRow<T>(
 }
 
 export async function legacyLokiFile(): Promise<string | undefined> {
-  return (await lokiRow<{ val: string }>((i) => i.get(LOKI_APPKEY)))?.val;
+  return (await lokiRow<{ val: string }>((index) => index.get(LOKI_FILE_KEY)))
+    ?.val;
 }
 
 export async function legacyLokiFileExists(): Promise<boolean> {
-  return (await lokiRow((i) => i.getKey(LOKI_APPKEY))) !== undefined;
+  return (await lokiRow((index) => index.getKey(LOKI_FILE_KEY))) !== undefined;
 }
 
 /**
@@ -53,7 +64,7 @@ export async function legacyLokiFileExists(): Promise<boolean> {
  * does not keep the whole file in memory (V8 sliced strings).
  */
 export const lokiSignatureOf = (file: string) =>
-  `${file.length}:${Array.from(file.slice(0, 64)).join('')}`;
+  `${file.length}:${Array.from(file.slice(0, LOKI_SIGNATURE_LENGTH)).join('')}`;
 
 export async function legacyLokiSignature(): Promise<string | undefined> {
   const file = await legacyLokiFile();
@@ -67,7 +78,9 @@ export async function deleteLegacyLokiFile(): Promise<void> {
     const store = db
       .transaction(LOKI_STORE, 'readwrite')
       .objectStore(LOKI_STORE);
-    const key = await request(store.index('appkey').getKey(LOKI_APPKEY));
+    const key = await request(
+      store.index(LOKI_FILE_KEY_INDEX).getKey(LOKI_FILE_KEY),
+    );
     if (key !== undefined) await request(store.delete(key));
   } finally {
     db.close();
@@ -77,17 +90,17 @@ export async function deleteLegacyLokiFile(): Promise<void> {
 export async function legacyPlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];
   for (const collection of LEGACY_COLLECTIONS) {
-    for (let v = 0; v <= MAX_LEGACY_VERSION; v++)
-      candidates.push(legacyDexieIdb(collection, v));
+    for (let version = 0; version <= MAX_LEGACY_VERSION; version++)
+      candidates.push(legacyDexieIdb(collection, version));
   }
   candidates.push(LEGACY_DEXIE_INTERNAL_IDB);
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
-    const names = new Set(listed.map((d) => d.name));
-    return candidates.filter((n) => names.has(n));
+    const names = new Set(listed.map((database) => database.name));
+    return candidates.filter((name) => names.has(name));
   }
   const exists = await Promise.all(candidates.map(idbExists));
-  return candidates.filter((_, i) => exists[i]);
+  return candidates.filter((_, index) => exists[index]);
 }
 
 export async function legacyPlainHoldsRecords(): Promise<boolean> {
@@ -95,7 +108,7 @@ export async function legacyPlainHoldsRecords(): Promise<boolean> {
     if (name === LEGACY_DEXIE_INTERNAL_IDB) continue;
     const db = await openExisting(name);
     try {
-      for (const store of ['docs', 'deleted-docs']) {
+      for (const store of [LEGACY_DOCS_STORE, LEGACY_DELETED_DOCS_STORE]) {
         if (!db.objectStoreNames.contains(store)) continue;
         const count = await request(
           db.transaction(store).objectStore(store).count(),

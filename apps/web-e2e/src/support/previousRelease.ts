@@ -9,13 +9,15 @@ type Collection = {
 };
 
 const versions = hashVersions as Record<string, Record<string, number>>;
-export const demoCollections: Collection[] = demoData.collections.map((c) => ({
-  name: c.name,
-  version: versions[c.name][c.schemaHash],
-  docs: c.docs as Record<string, unknown>[],
-}));
+export const demoCollections: Collection[] = demoData.collections.map(
+  (collection) => ({
+    name: collection.name,
+    version: versions[collection.name][collection.schemaHash],
+    docs: collection.docs as Record<string, unknown>[],
+  }),
+);
 export const demoDocumentCount = demoCollections.reduce(
-  (n, c) => n + c.docs.length,
+  (total, collection) => total + collection.docs.length,
   0,
 );
 
@@ -54,17 +56,17 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
       _meta: { lwt: 1 },
       _attachments: {},
     };
-    for (const c of collections) {
+    for (const collection of collections) {
       await put(
-        `rxdb-dexie-mere_db--${c.version}--${c.name}`,
-        c.docs.map((doc) => ({ ...doc, ...meta })),
+        `rxdb-dexie-mere_db--${collection.version}--${collection.name}`,
+        collection.docs.map((doc) => ({ ...doc, ...meta })),
       );
     }
     await put(
       'rxdb-dexie-mere_db--0--_rxdb_internal',
-      collections.map((c) => ({
-        id: `collection|${c.name}-${c.version}`,
-        key: `${c.name}-${c.version}`,
+      collections.map((collection) => ({
+        id: `collection|${collection.name}-${collection.version}`,
+        key: `${collection.name}-${collection.version}`,
         context: 'collection',
         ...meta,
       })),
@@ -81,19 +83,19 @@ export async function seedEncryptedPreviousRelease(
     async ({ collections, password }) => {
       const loki = {
         collections: [
-          ...collections.map((c) => ({
-            name: `${c.name}-${c.version}`,
-            data: c.docs.map((doc, i) => ({
+          ...collections.map((collection) => ({
+            name: `${collection.name}-${collection.version}`,
+            data: collection.docs.map((doc, index) => ({
               ...doc,
               _deleted: false,
-              $loki: i + 1,
+              $loki: index + 1,
               meta: {},
             })),
           })),
           {
             name: '_rxdb_internal-0',
-            data: collections.map((c) => ({
-              key: `${c.name}-${c.version}`,
+            data: collections.map((collection) => ({
+              key: `${collection.name}-${collection.version}`,
               context: 'collection',
             })),
           },
@@ -101,7 +103,7 @@ export async function seedEncryptedPreviousRelease(
       };
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const base = await crypto.subtle.importKey(
+      const passwordMaterial = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(password),
         'PBKDF2',
@@ -110,7 +112,7 @@ export async function seedEncryptedPreviousRelease(
       );
       const key = await crypto.subtle.deriveKey(
         { name: 'PBKDF2', salt, iterations: 250_000, hash: 'SHA-256' },
-        base,
+        passwordMaterial,
         { name: 'AES-GCM', length: 256 },
         false,
         ['encrypt'],
@@ -122,15 +124,13 @@ export async function seedEncryptedPreviousRelease(
           new TextEncoder().encode(JSON.stringify(loki)),
         ),
       );
-      const bytes = new Uint8Array(28 + sealed.length);
+      const bytes = new Uint8Array(salt.length + iv.length + sealed.length);
       bytes.set(salt);
-      bytes.set(iv, 16);
-      bytes.set(sealed, 28);
+      bytes.set(iv, salt.length);
+      bytes.set(sealed, salt.length + iv.length);
       let binary = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      const val = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      const file = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
       await new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('IDBCatalog', 1);
         open.onupgradeneeded = () =>
@@ -144,7 +144,7 @@ export async function seedEncryptedPreviousRelease(
             app: 'sylvie',
             key: 'mere_db.db',
             appkey: 'sylvie,mere_db.db',
-            val,
+            val: file,
           });
           tx.oncomplete = () => {
             open.result.close();
@@ -163,16 +163,17 @@ export async function seedEncryptedPreviousRelease(
 
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>
-    (await indexedDB.databases()).map((d) => d.name ?? ''),
+    (await indexedDB.databases()).map((database) => database.name ?? ''),
   );
 
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const names = (await indexedDB.databases())
-      .map((d) => d.name ?? '')
+      .map((database) => database.name ?? '')
       .filter(
-        (n) =>
-          n.startsWith('rxdb-dexie-mere_db--') && !n.endsWith('_rxdb_internal'),
+        (name) =>
+          name.startsWith('rxdb-dexie-mere_db--') &&
+          !name.endsWith('_rxdb_internal'),
       );
     let total = 0;
     for (const name of names) {

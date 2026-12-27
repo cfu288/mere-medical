@@ -38,7 +38,7 @@ describe('copyInto', () => {
         { collection: 'notes', docs: [{ id: 'b', text: 'two' }] },
         { collection: 'removed_collection', docs: [{ id: 'x' }] },
       ],
-      (n) => progress.push(n),
+      (copied) => progress.push(copied),
     );
 
     expect(total).toBe(2);
@@ -80,7 +80,7 @@ describe('copyInto', () => {
     jest
       .spyOn(db.notes, 'bulkInsert')
       .mockImplementation(((docs: any[]) =>
-        insert(docs.map((d) => ({ ...d, text: 'altered' })))) as any);
+        insert(docs.map((doc) => ({ ...doc, text: 'altered' })))) as any);
 
     await expect(
       copyInto(db, [{ collection: 'notes', docs: [{ id: 'a', text: 'one' }] }]),

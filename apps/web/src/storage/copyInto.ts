@@ -13,7 +13,7 @@ export function holds(stored: unknown, source: unknown): boolean {
     return (
       Array.isArray(stored) &&
       stored.length === source.length &&
-      source.every((item, i) => holds(stored[i], item))
+      source.every((item, index) => holds(stored[index], item))
     );
   }
   if (source && typeof source === 'object') {
@@ -34,13 +34,14 @@ export async function copyInto(
   onProgress: (copied: number) => void = () => undefined,
   options: { replaceExisting?: boolean } = {},
 ): Promise<number> {
-  const before = new Map<string, number>();
+  const countsBefore = new Map<string, number>();
   const inserted = new Map<string, number>();
   let total = 0;
   for await (const { collection: name, docs } of batches) {
     const collection: any = target.collections[name];
     if (!collection || !docs.length) continue;
-    if (!before.has(name)) before.set(name, await collection.count().exec());
+    if (!countsBefore.has(name))
+      countsBefore.set(name, await collection.count().exec());
     const result = options.replaceExisting
       ? await collection.bulkUpsert(docs)
       : await collection.bulkInsert(docs);
@@ -51,7 +52,7 @@ export async function copyInto(
     }
     const primaryPath: string = collection.schema.primaryPath;
     const stored: Map<string, any> = await collection
-      .findByIds(docs.map((d) => d[primaryPath]))
+      .findByIds(docs.map((doc) => doc[primaryPath]))
       .exec();
     for (const doc of docs) {
       const copy = stored.get(doc[primaryPath]);
@@ -67,9 +68,11 @@ export async function copyInto(
   }
   if (options.replaceExisting) return total;
   for (const [name, count] of inserted) {
-    const now = await target.collections[name].count().exec();
-    if (now !== (before.get(name) ?? 0) + count) {
-      throw new Error(`${name} holds ${now} records after copying ${count}`);
+    const countAfter = await target.collections[name].count().exec();
+    if (countAfter !== (countsBefore.get(name) ?? 0) + count) {
+      throw new Error(
+        `${name} holds ${countAfter} records after copying ${count}`,
+      );
     }
   }
   return total;

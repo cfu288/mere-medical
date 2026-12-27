@@ -4,9 +4,9 @@ import { copyInto } from '../copyInto';
 import {
   closeDatabase,
   damagedRecords,
-  deleteCopy,
+  deleteDatabase,
   flushDatabase,
-  openOrCreateCopy,
+  openOrCreateDatabase,
   type AppDatabase,
 } from '../database';
 import {
@@ -18,12 +18,14 @@ import {
   readStorageState,
   updateStorageState,
   type Access,
-  type Copy,
+  type DatabaseId,
   type LegacyDatabase,
   type Mode,
   type StorageState,
 } from '../storageState';
 import {
+  LEGACY_DELETED_DOCS_STORE,
+  LEGACY_DOCS_STORE,
   deleteLegacyLokiFile,
   deleteLegacyPlain,
   legacyLokiFileExists,
@@ -72,8 +74,8 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
       req.onerror = () => resolve('unreadable');
       req.onsuccess = () => {
         const idb = req.result;
-        const stores = ['docs', 'deleted-docs'].filter((store) =>
-          idb.objectStoreNames.contains(store),
+        const stores = [LEGACY_DOCS_STORE, LEGACY_DELETED_DOCS_STORE].filter(
+          (store) => idb.objectStoreNames.contains(store),
         );
         if (!stores.length) {
           idb.close();
@@ -83,9 +85,9 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
         const counts = stores.map((store) => tx.objectStore(store).count());
         // Counts miss in-place edits; RxDB 13's [_meta.lwt+id] index advances on every write.
         const newest = stores.map((store) => {
-          const os = tx.objectStore(store);
-          return os.indexNames.contains(LAST_WRITE_INDEX)
-            ? os.index(LAST_WRITE_INDEX).openKeyCursor(null, 'prev')
+          const objectStore = tx.objectStore(store);
+          return objectStore.indexNames.contains(LAST_WRITE_INDEX)
+            ? objectStore.index(LAST_WRITE_INDEX).openKeyCursor(null, 'prev')
             : undefined;
         });
         tx.oncomplete = () => {
@@ -93,8 +95,8 @@ export async function legacyFingerprint(mode: Mode): Promise<string> {
           resolve(
             stores
               .map(
-                (_, i) =>
-                  `${counts[i].result}@${(newest[i]?.result?.key as unknown[] | undefined)?.[0] ?? null}`,
+                (_, index) =>
+                  `${counts[index].result}@${(newest[index]?.result?.key as unknown[] | undefined)?.[0] ?? null}`,
               )
               .join(','),
           );
@@ -126,7 +128,7 @@ export async function copyLegacy(
   onProgress: OnProgress,
 ): Promise<AppDatabase> {
   const { mode } = access;
-  const into: Copy = { mode, slot: state?.slot ?? 0 };
+  const into: DatabaseId = { mode, slot: state?.slot ?? 0 };
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
   await waitForNoOldTabs((tabs) =>
@@ -137,7 +139,7 @@ export async function copyLegacy(
   onProgress({ name: 'starting' });
   const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
   if (state && !(await legacyHolds(mode)) && (await legacyHolds(other))) {
-    await deleteCopy(into);
+    await deleteDatabase(into);
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: other });
     throw new ModeChangedError();
   }
@@ -147,8 +149,8 @@ export async function copyLegacy(
   // Identify the exact old file that was read so a later save by an old tab is noticed.
   const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
   await updateStorageState({ type: 'COPY_STARTED', mode });
-  await deleteCopy(into);
-  const db = await openOrCreateCopy(into.slot, access);
+  await deleteDatabase(into);
+  const db = await openOrCreateDatabase(into.slot, access);
   try {
     const copied = await copyInto(db, legacy.batches, (copied) =>
       onProgress({ name: 'copying', copied }),
@@ -178,10 +180,10 @@ export async function copyLegacy(
 async function hasDocuments(db: AppDatabase) {
   const counts = await Promise.all(
     Object.values(db.collections).map(
-      (c: any) => c.count().exec() as Promise<number>,
+      (collection: any) => collection.count().exec() as Promise<number>,
     ),
   );
-  return counts.some((n) => n > 0);
+  return counts.some((count) => count > 0);
 }
 
 // Deletes the RxDB 13 copy on the first start after the copy, once the new

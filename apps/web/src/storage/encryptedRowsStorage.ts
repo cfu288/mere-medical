@@ -54,14 +54,17 @@ export function getRxStorageEncryptedRows(
   }
 
   async function applyNewRows() {
-    const byNs = new Map<string, RowDoc[]>();
+    const byNamespace = new Map<string, RowDoc[]>();
     for (const row of await store.readSince()) {
-      (byNs.get(row.ns) ?? byNs.set(row.ns, []).get(row.ns)!).push(row);
+      (
+        byNamespace.get(row.namespace) ??
+        byNamespace.set(row.namespace, []).get(row.namespace)!
+      ).push(row);
     }
-    for (const [ns, rows] of byNs) {
-      const inner = open.get(ns)?.[0];
+    for (const [namespace, rows] of byNamespace) {
+      const inner = open.get(namespace)?.[0];
       if (!inner) {
-        for (const row of rows) store.park(ns, row.id, row.doc);
+        for (const row of rows) store.park(namespace, row.id, row.doc);
         continue;
       }
       inner.ensurePersistence?.();
@@ -76,7 +79,7 @@ export function getRxStorageEncryptedRows(
       const result = await inner.bulkWrite(writes, 'encrypted-rows-catch-up');
       if (result.error.length) {
         throw new Error(
-          `could not apply ${result.error.length} ${ns} changes from another tab`,
+          `could not apply ${result.error.length} ${namespace} changes from another tab`,
         );
       }
     }
@@ -116,17 +119,17 @@ export function getRxStorageEncryptedRows(
     if ((await store.seqOnDisk().catch(() => store.seq)) > store.seq) later();
   }, POLL_MS);
 
-  function forget(ns: string, inner: Inner) {
-    const left = (open.get(ns) ?? []).filter((i) => i !== inner);
-    if (left.length) open.set(ns, left);
-    else open.delete(ns);
+  function forget(namespace: string, inner: Inner) {
+    const left = (open.get(namespace) ?? []).filter((i) => i !== inner);
+    if (left.length) open.set(namespace, left);
+    else open.delete(namespace);
   }
 
   function wrap(
     inner: Inner,
     params: RxStorageInstanceCreationParams<any, any>,
   ) {
-    const ns = namespaceOf(params);
+    const namespace = namespaceOf(params);
     const primaryPath = getPrimaryFieldOfPrimaryKey(
       params.schema.primaryKey,
     ) as string;
@@ -158,7 +161,7 @@ export function getRxStorageEncryptedRows(
             ...categorized.bulkInsertDocs,
             ...categorized.bulkUpdateDocs,
           ].map((r) => ({
-            ns,
+            namespace,
             id: (r.document as any)[primaryPath],
             doc: r.document,
           }));
@@ -190,10 +193,10 @@ export function getRxStorageEncryptedRows(
             if (!store.closed)
               await store.write(
                 [],
-                ids.map((id) => ({ ns, id })),
+                ids.map((id) => ({ namespace, id })),
               );
-            forget(ns, inner);
-            hydrated.delete(ns);
+            forget(namespace, inner);
+            hydrated.delete(namespace);
             await inner.remove();
           }),
         );
@@ -202,15 +205,15 @@ export function getRxStorageEncryptedRows(
       close: () => (closed ??= closeOnce()),
     };
     const closeOnce = async () => {
-      forget(ns, inner);
-      if (open.has(ns)) return inner.close();
+      forget(namespace, inner);
+      if (open.has(namespace)) return inner.close();
       // Return decrypted records to RowStore when the last open copy of a
       // collection closes, so reopening it before the app reloads still finds them.
-      hydrated.delete(ns);
+      hydrated.delete(namespace);
       inner.ensurePersistence?.();
       const documents: Map<string, unknown> = inner.internals.documents;
       if (!store.closed)
-        for (const [id, doc] of documents) store.park(ns, id, doc);
+        for (const [id, doc] of documents) store.park(namespace, id, doc);
       await inner.remove();
       documents.clear();
       for (const index of Object.values<any>(inner.internals.byIndex)) {
@@ -227,7 +230,7 @@ export function getRxStorageEncryptedRows(
       params: RxStorageInstanceCreationParams<any, any>,
     ) {
       if (store.closed) throw new Error('row store closed');
-      const ns = namespaceOf(params);
+      const namespace = namespaceOf(params);
       const inner = (await memory.createStorageInstance({
         ...params,
         databaseName: `${params.databaseName}~${session}`,
@@ -235,10 +238,10 @@ export function getRxStorageEncryptedRows(
       })) as Inner;
       // Load a collection version's decrypted records into memory once under the
       // write lock, so this tab cannot miss another tab's save while loading.
-      let hydration = hydrated.get(ns);
+      let hydration = hydrated.get(namespace);
       if (!hydration) {
         hydration = locked(async () => {
-          const docs = store.take(ns);
+          const docs = store.take(namespace);
           if (docs.length) {
             const result = await inner.bulkWrite(
               docs.map((document) => ({ document }) as any),
@@ -246,18 +249,18 @@ export function getRxStorageEncryptedRows(
             );
             if (result.error.length) {
               throw new Error(
-                `could not load ${result.error.length} ${ns} records`,
+                `could not load ${result.error.length} ${namespace} records`,
               );
             }
           }
-          open.set(ns, [inner]);
+          open.set(namespace, [inner]);
         });
-        hydrated.set(ns, hydration);
-        hydration.catch(() => hydrated.delete(ns));
+        hydrated.set(namespace, hydration);
+        hydration.catch(() => hydrated.delete(namespace));
         await hydration;
       } else {
         await hydration;
-        open.set(ns, [...(open.get(ns) ?? []), inner]);
+        open.set(namespace, [...(open.get(namespace) ?? []), inner]);
       }
       return wrap(inner, params);
     },

@@ -2,7 +2,7 @@ import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
 import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';
 import type { CollectionSpec } from './legacy/reader';
-import { deleteCopiesOf } from './database';
+import { deleteDatabasesOf } from './database';
 import { legacyHolds, legacyIntact } from './legacy/copyLegacy';
 import { START_LOCK } from './openDatabase';
 import {
@@ -12,6 +12,8 @@ import {
   type Mode,
 } from './storageState';
 import { withExclusive } from './tabLock';
+
+const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
 export function retryUpdate(): Promise<void> {
   return navigator.locks.request(START_LOCK, async () => {
@@ -29,7 +31,7 @@ export async function downloadLegacy(access: Access): Promise<void> {
   link.href = URL.createObjectURL(blob);
   link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_LIFETIME_MS);
 }
 
 /**
@@ -40,7 +42,7 @@ export async function startFresh(mode: Mode): Promise<void> {
   await withExclusive(async () => {
     const state = await readStorageState();
     if (state && state.phase !== 'copying') return;
-    await deleteCopiesOf(mode);
+    await deleteDatabasesOf(mode);
     await updateStorageState({ type: 'STARTED_EMPTY', mode });
   });
 }

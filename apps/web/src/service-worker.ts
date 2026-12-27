@@ -4,6 +4,7 @@
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { clientsClaim, setCacheNameDetails } from 'workbox-core';
 import { pageCache, imageCache, staticResourceCache } from 'workbox-recipes';
+import { BUILD_ID, TAB_MESSAGE } from './storage/oldTabMessages';
 
 // ServiceWorkerGlobalScope is a type from the workbox-precaching module
 declare const self: Window & ServiceWorkerGlobalScope;
@@ -40,18 +41,14 @@ pageCache();
 staticResourceCache();
 imageCache();
 
-/**
- * Identifies this Mere release, so the service worker can count tabs that
- * still run an older one. Must match BUILD_ID in storage/oldTabs.ts.
- */
-const BUILD_ID = 'storage-2';
+const TAB_REPLY_WAIT_MS = 300;
 const currentTabs = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;
 worker.addEventListener('message', (event) => {
   const source = event.source as Client | null;
   if (!source || event.data?.build !== BUILD_ID) return;
-  if (event.data.type === 'HELLO') currentTabs.add(source.id);
-  if (event.data.type === 'COUNT_OLD_TABS') {
+  if (event.data.type === TAB_MESSAGE.hello) currentTabs.add(source.id);
+  if (event.data.type === TAB_MESSAGE.countOldTabs) {
     event.waitUntil(
       (async () => {
         const tabs = await worker.clients.matchAll({
@@ -59,10 +56,11 @@ worker.addEventListener('message', (event) => {
           includeUncontrolled: true,
         });
         // Service worker restarts clear currentTabs; re-poll live tabs before counting.
-        for (const tab of tabs) tab.postMessage({ type: 'WHO_IS_CURRENT' });
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        for (const tab of tabs)
+          tab.postMessage({ type: TAB_MESSAGE.whoIsCurrent });
+        await new Promise((resolve) => setTimeout(resolve, TAB_REPLY_WAIT_MS));
         source.postMessage({
-          type: 'OLD_TABS',
+          type: TAB_MESSAGE.oldTabs,
           count: tabs.filter(
             (tab) => tab.id !== source.id && !currentTabs.has(tab.id),
           ).length,
