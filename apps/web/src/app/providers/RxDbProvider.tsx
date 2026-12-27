@@ -12,7 +12,7 @@ import { Transition } from '@headlessui/react';
 import { useNotificationDispatch } from './NotificationProvider';
 import { AppLoadingSkeleton } from './AppLoadingSkeleton';
 import logo from '../../assets/img/white-logo.svg';
-import { useLocalConfig, useUpdateLocalConfig } from './LocalConfigProvider';
+import { useLocalConfig } from './LocalConfigProvider';
 import { DatabaseCollections } from './DatabaseCollections';
 import { openErrorMessage, startupReducer } from './startupReducer';
 import { UpdateRecovery } from './UpdateRecovery';
@@ -120,9 +120,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
   const notifyDispatch = useNotificationDispatch();
   const [password, setPassword] = useState<string>('');
   const localConfig = useLocalConfig();
-  const updateLocalConfig = useUpdateLocalConfig();
-  const mode: Mode =
-    localConfig.use_encrypted_database === true ? 'encrypted' : 'plain';
+  const [mode, setMode] = useState<Mode>(
+    localConfig.use_encrypted_database ? 'encrypted' : 'plain',
+  );
 
   // Stops a double click from opening the database twice before React re-renders.
   const openStarted = useRef(false);
@@ -221,11 +221,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     startupReady.current = holdShared()
       .then(() => selectedMode(mode === 'encrypted'))
       .then((durable) => {
-        if (durable !== mode) {
-          updateLocalConfig({
-            use_encrypted_database: durable === 'encrypted',
-          });
-        }
+        setMode(durable);
         dispatch({ type: 'MODE_FOUND', mode: durable });
         if (durable === 'plain') open({ mode: 'plain' });
       });

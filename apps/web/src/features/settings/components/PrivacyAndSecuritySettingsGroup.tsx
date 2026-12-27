@@ -5,7 +5,7 @@ import { updateUserPreferences } from '../../../repositories/UserPreferencesRepo
 import { useUser } from '../../../app/providers/UserProvider';
 import { useRef, useState } from 'react';
 import { classNames } from '../../../shared/utils/StyleUtils';
-import { useLocalConfig } from '../../../app/providers/LocalConfigProvider';
+import { isEncrypted } from '../../../storage/database';
 import { Modal } from '../../../shared/components/Modal';
 import { ModalHeader } from '../../../shared/components/ModalHeader';
 import { useEncryptionMigration } from '../hooks/useEncryptionMigration';
@@ -17,7 +17,7 @@ export function PrivacyAndSecuritySettingsGroup() {
     user = useUser(),
     userPreferences = useUserPreferences(),
     ref = useRef<HTMLDivElement | null>(null),
-    localConfig = useLocalConfig(),
+    encrypted = isEncrypted(db),
     [showPasswordPrompModal, setShowPasswordPromptModal] = useState(false),
     [showDecryptConfirmModal, setShowDecryptConfirmModal] = useState(false);
 
@@ -52,10 +52,10 @@ export function PrivacyAndSecuritySettingsGroup() {
                     </Switch.Description>
                   </div>
                   <Switch
-                    checked={localConfig.use_encrypted_database}
+                    checked={encrypted}
                     disabled={IS_DEMO === 'enabled'}
                     onChange={async () => {
-                      if (localConfig.use_encrypted_database === false) {
+                      if (!encrypted) {
                         // If we are enabling encrypted storage, we need to set a password
                         setShowPasswordPromptModal(true);
                       } else {
@@ -63,7 +63,7 @@ export function PrivacyAndSecuritySettingsGroup() {
                       }
                     }}
                     className={classNames(
-                      localConfig.use_encrypted_database
+                      encrypted
                         ? 'bg-primary-500'
                         : 'bg-gray-200 dark:bg-gray-700',
                       'focus:ring-primary-500 relative ml-4 inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full disabled:cursor-not-allowed disabled:opacity-50 border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2',
@@ -72,9 +72,7 @@ export function PrivacyAndSecuritySettingsGroup() {
                     <span
                       aria-hidden="true"
                       className={classNames(
-                        localConfig.use_encrypted_database
-                          ? 'translate-x-5'
-                          : 'translate-x-0',
+                        encrypted ? 'translate-x-5' : 'translate-x-0',
                         'inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
                       )}
                     />

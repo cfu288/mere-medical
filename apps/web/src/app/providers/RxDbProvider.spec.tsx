@@ -42,7 +42,7 @@ function renderApp(children: React.ReactNode = <p>the app</p>) {
 
 function useEncryptedMode() {
   localStorage.setItem(
-    'config_v2',
+    'config',
     JSON.stringify({ use_encrypted_database: true }),
   );
   jest.mocked(selectedMode).mockResolvedValue('encrypted');
@@ -177,9 +177,9 @@ describe('RxDbProvider', () => {
     await screen.findByText('That password is not correct.');
   });
 
-  it('if the saved setting disagrees with the durable encrypted mode, then the password prompt is shown', async () => {
+  it('if the RxDB 13 value disagrees with encrypted mode, then the password prompt is shown without changing it', async () => {
     localStorage.setItem(
-      'config_v2',
+      'config',
       JSON.stringify({ use_encrypted_database: false }),
     );
     jest.mocked(selectedMode).mockResolvedValue('encrypted');
@@ -187,6 +187,9 @@ describe('RxDbProvider', () => {
 
     await screen.findByPlaceholderText('Password');
     expect(openAppDatabase).not.toHaveBeenCalled();
+    expect(localStorage.getItem('config')).toBe(
+      JSON.stringify({ use_encrypted_database: false }),
+    );
   });
 
   it('if other tabs still run the previous release, then a prompt asks to close them until opening starts', async () => {

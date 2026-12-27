@@ -6,8 +6,8 @@ import {
   assertSelected,
   commitDatabase,
   createOtherModeDatabase,
+  finishModeChange,
 } from '../../../storage/openDatabase';
-import { useUpdateLocalConfig } from '../../../app/providers/LocalConfigProvider';
 import { bulkUpsertDocuments } from '../../../repositories/ClinicalDocumentRepository';
 import * as clinicalDocuments from '../../../repositories/ClinicalDocumentRepository';
 import {
@@ -36,7 +36,6 @@ jest.mock('../../../storage/tabLock', () => ({
   listenForReload: jest.fn(),
   withExclusive: (fn: () => unknown) => fn(),
 }));
-jest.mock('../../../app/providers/LocalConfigProvider');
 jest.mock('../../../app/providers/AppConfigProvider', () => ({
   useAppConfig: () => ({ isLoading: true }),
 }));
@@ -120,7 +119,6 @@ describe('encryption migration with background sync', () => {
     response = deferred();
     written = deferred();
     jest.mocked(useRxDb).mockReturnValue(source as never);
-    jest.mocked(useUpdateLocalConfig).mockReturnValue(jest.fn());
     jest.mocked(createOtherModeDatabase).mockResolvedValue(target as never);
     jest.mocked(copyInto).mockImplementation(async (into) => {
       await (into as unknown as typeof target).importJSON(
@@ -336,10 +334,8 @@ describe('encryption migration with background sync', () => {
     expect(commitDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('if saving the setting fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
-    jest.mocked(useUpdateLocalConfig).mockReturnValue(() => {
-      throw new Error('Storage unavailable');
-    });
+  it('if finishing the switch fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
+    jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
     const { result } = setup();
     await act(async () => {
       await result.current.migration.migrate(withPassword);
@@ -351,7 +347,7 @@ describe('encryption migration with background sync', () => {
     expect(result.current.migration.needsReload).toBe(true);
   });
 
-  it.each(['incomplete target cleanup', 'saving the setting'])(
+  it.each(['incomplete target cleanup', 'finishing the switch'])(
     'if %s fails, then reload is required and a second migrate call is ignored',
     async (failure) => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -359,9 +355,7 @@ describe('encryption migration with background sync', () => {
         target.importJSON.mockRejectedValue(new Error('Import failed'));
         target.remove.mockRejectedValue(new Error('Cleanup failed'));
       } else {
-        jest.mocked(useUpdateLocalConfig).mockReturnValue(() => {
-          throw new Error('Storage unavailable');
-        });
+        jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
       }
       const { result } = setup();
       const { migrate } = result.current.migration;

@@ -61,6 +61,8 @@ export const nameOf = (id: DatabaseId) =>
   (id.slot === 1 ? SECOND_SLOT_SUFFIX : '');
 export const databaseIdOf = (name: string) =>
   ALL_DATABASE_IDS.find((id) => nameOf(id) === name);
+export const isEncrypted = (db: AppDatabase) =>
+  databaseIdOf(db.name)?.mode === 'encrypted';
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
 const plainInternalIdb = (name: string) =>
   `${plainIdbPrefix(name)}0--_rxdb_internal`;

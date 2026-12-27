@@ -16,6 +16,10 @@ import {
 } from '../../shared/utils/theme';
 
 interface LocalConfig {
+  /**
+   * RxDB 13 password setting, read only on first start after an update and never
+   * changed so rollbacks open the right database; current mode is in storage state.
+   */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;
   theme?: ThemePreference;
@@ -41,14 +45,6 @@ const defaultLocalConfig: LocalConfig = {
 };
 
 /**
- * Names the localStorage key for settings. Mere no longer writes the old
- * `config` key, so that an older version still finds its own settings there
- * after a rollback.
- */
-const CONFIG_KEY = 'config_v2';
-const LEGACY_CONFIG_KEY = 'config';
-
-/**
  * Reads the saved local config outside React. Components use useLocalConfig.
  *
  * @returns the saved config merged over the defaults
@@ -56,15 +52,14 @@ const LEGACY_CONFIG_KEY = 'config';
  */
 export function getLocalConfig(): LocalConfig {
   // Outside the try: a storage error is not a bad config, see LocalConfigProvider.
-  const raw =
-    localStorage.getItem(CONFIG_KEY) ?? localStorage.getItem(LEGACY_CONFIG_KEY);
+  const raw = localStorage.getItem('config');
   if (!raw) return defaultLocalConfig;
   try {
     const parsed = JSON.parse(raw) as Partial<LocalConfig>;
     return { ...defaultLocalConfig, ...parsed };
   } catch {
     // If there's an error parsing, reset to defaults
-    localStorage.removeItem(CONFIG_KEY);
+    localStorage.removeItem('config');
     return defaultLocalConfig;
   }
 }
@@ -81,15 +76,15 @@ export function LocalConfigProvider(props: LocalConfigProviderProps) {
     hasRun = useRef(false);
 
   // DO NOT catch storage errors here or in getLocalConfig and fall back to the
-  // defaults. use_encrypted_database picks which database opens, and callers
-  // such as the encryption toggle reload the page right after saving it: a
-  // read that silently returns the defaults opens the unencrypted database, and
-  // a save that silently fails reloads into the old mode. Mere keeps records in
-  // IndexedDB, so it cannot run without site storage anyway.
+  // defaults. A read that silently returns the defaults would make the first
+  // start after an update look for an unencrypted database and miss the
+  // encrypted records; a save that silently fails would lose the setting the
+  // user just changed. Mere keeps records in IndexedDB, so it cannot run
+  // without site storage anyway.
   const updateLocalConfig = useCallback((config: Partial<LocalConfig>) => {
     const currentConfig = getLocalConfig();
     const newConfig = { ...currentConfig, ...config };
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(newConfig));
+    localStorage.setItem('config', JSON.stringify(newConfig));
     setConfig(newConfig);
   }, []);
 

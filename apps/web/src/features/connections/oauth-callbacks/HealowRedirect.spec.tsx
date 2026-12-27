@@ -59,10 +59,7 @@ function renderCallback(db: RxDatabase<DatabaseCollections>) {
 }
 
 function saveKey(key: string) {
-  localStorage.setItem(
-    'config_v2',
-    JSON.stringify({ registration_token: key }),
-  );
+  localStorage.setItem('config', JSON.stringify({ registration_token: key }));
   localStorage.setItem(
     'healowBaseUrl',
     'https://fhir4.eclinicalworks.com/fhir/r4/AAAABA',
@@ -80,8 +77,7 @@ function saveKey(key: string) {
 }
 
 function savedKey(): string | undefined {
-  return JSON.parse(localStorage.getItem('config_v2') ?? '{}')
-    .registration_token;
+  return JSON.parse(localStorage.getItem('config') ?? '{}').registration_token;
 }
 
 describe('HealowRedirect app key', () => {

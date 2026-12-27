@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { RxCollection } from 'rxdb';
 import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
-import { useUpdateLocalConfig } from '../../../app/providers/LocalConfigProvider';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
 import { copyInto, holds, type CopyBatch } from '../../../storage/copyInto';
 import {
@@ -173,7 +172,6 @@ export function encryptionMigrationReducer(
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const pauseSyncJobs = usePauseSyncJobs();
-  const updateLocalConfig = useUpdateLocalConfig();
   // Holds the state between renders so a second call before React re-renders sees the current one.
   const latest = useRef<MigrationState>({ status: 'idle' });
   const [state, setState] = useState(latest.current);
@@ -224,7 +222,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
           uncommitted = undefined;
           // Sync stays paused through the reload: queued jobs still hold the source.
           resumeSyncJobs = undefined;
-          updateLocalConfig({ use_encrypted_database: encrypting });
           await closeDatabase(target);
           await finishModeChange(access);
           if ((await legacyStatus()).unprotected) {
@@ -238,7 +235,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
         console.error(error);
         if ((error as Error)?.name === 'ModeChangeLostError') {
           dispatch({ type: 'SWITCH_UNDONE' });
-          updateLocalConfig({ use_encrypted_database: !encrypting });
         }
         let cleanupFailed = false;
         if (uncommitted) {
@@ -253,7 +249,7 @@ export function useEncryptionMigration(onSuccess: () => void) {
         dispatch({ type: 'FAILED', error, cleanupFailed });
       }
     },
-    [db, dispatch, onSuccess, pauseSyncJobs, updateLocalConfig],
+    [db, dispatch, onSuccess, pauseSyncJobs],
   );
 
   return {
