@@ -71,7 +71,7 @@ describe('LocalConfigProvider', () => {
     expect(localStorage.getItem('config_v2')).toBeNull();
   });
 
-  it('starts from the setting the previous release saved and leaves that copy alone', async () => {
+  it('if the previous release saved a config, then LocalConfigProvider loads that setting and keeps the saved entry', async () => {
     const previous = JSON.stringify({ use_encrypted_database: true });
     localStorage.setItem('config', previous);
     renderProvider();

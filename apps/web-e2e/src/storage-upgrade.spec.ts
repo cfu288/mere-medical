@@ -110,7 +110,7 @@ test.describe('storage update from the previous release', () => {
     'demo mode uses in-memory storage, which has nothing to update',
   );
 
-  test("moves an unencrypted user's records, losing nothing and leaving the old copy", async ({
+  test('if an unencrypted RxDB 13 database is updated, then all records are copied and it is kept', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -126,7 +126,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test("moves an encrypted user's records after the right password only", async ({
+  test('when a user unlocks the encrypted RxDB 13 database, then only the right password copies all records', async ({
     page,
   }) => {
     await seedEncryptedPreviousRelease(page, password);
@@ -151,7 +151,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test('offers recovery when the update keeps failing, and can try again', async ({
+  test('if the update fails repeatedly, then recovery is offered and retrying copies the records', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -187,7 +187,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test('keeps the old copy until the user deletes it in Settings', async ({
+  test('when a user deletes the RxDB 13 database in Settings, then its records are removed and current records stay', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -204,7 +204,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test('shows a change made in one tab of an encrypted database in the other', async ({
+  test('when a user disconnects a source in one encrypted tab, then the second tab updates to show the removal', async ({
     context,
     page,
   }) => {
@@ -237,7 +237,7 @@ test.describe('storage update from the previous release', () => {
     });
   });
 
-  test('refuses a file that is not a backup and keeps the records', async ({
+  test('when a user imports a non-backup JSON file, then an error appears and existing records are kept', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -259,7 +259,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test('starts empty and ready on a device with no earlier data', async ({
+  test('if a device has no earlier data, then the app creates state storage and prompts to link records', async ({
     page,
   }) => {
     await openBlankPage(page);

@@ -75,34 +75,37 @@ describe('storage state', () => {
         LEGACY_DELETED: { ...unconfirmed, legacy: undefined },
       },
     ],
-  ])('allows only these moves from: %s', (_name, state, allowed) => {
-    const moves: Record<string, StorageState> = {};
-    for (const action of actions) {
-      try {
-        moves[action.type] = storageStateReducer(state, action);
-      } catch (e) {
-        expect((e as Error).message).toMatch(/is not allowed from/);
+  ])(
+    'if storageStateReducer runs from %s, then only the allowed transitions succeed',
+    (_name, state, allowed) => {
+      const moves: Record<string, StorageState> = {};
+      for (const action of actions) {
+        try {
+          moves[action.type] = storageStateReducer(state, action);
+        } catch (e) {
+          expect((e as Error).message).toMatch(/is not allowed from/);
+        }
       }
-    }
 
-    expect(moves).toEqual(allowed);
-  });
+      expect(moves).toEqual(allowed);
+    },
+  );
 
   describe('on disk', () => {
     beforeEach(installFakeBrowserStorage);
 
-    it('is absent on a first start', async () => {
+    it('if no storage state is saved on disk, then readStorageState returns undefined', async () => {
       expect(await readStorageState()).toBeUndefined();
     });
 
-    it('keeps the result of each action', async () => {
+    it('if updateStorageState runs sequential actions, then readStorageState returns the final state', async () => {
       await updateStorageState({ type: 'COPY_STARTED', mode: 'plain' });
       await updateStorageState({ type: 'COPY_FINISHED', legacy });
 
       expect(await readStorageState()).toEqual(ready);
     });
 
-    it('does not change when an action is not allowed', async () => {
+    it('if an action is not allowed from the saved state, then updateStorageState throws and keeps the state', async () => {
       await saveStorageState(ready);
 
       await expect(
@@ -112,7 +115,7 @@ describe('storage state', () => {
       expect(await readStorageState()).toEqual(ready);
     });
 
-    it('applies two overlapping changes, losing neither', async () => {
+    it('if two updateStorageState calls run concurrently, then both changes are saved on disk', async () => {
       await saveStorageState(ready);
 
       await Promise.all([
@@ -135,15 +138,18 @@ describe('storage state', () => {
       { ...encrypted, phase: 'unconfirmed', expectedCounts: {} },
       { mode: 'plain', phase: 'ready' },
       'ready',
-    ])('refuses a state it does not know: %j', async (saved) => {
-      await saveStorageState(saved);
+    ])(
+      'if disk contains unknown state %j, then reading or updating throws UnknownStorageStateError',
+      async (saved) => {
+        await saveStorageState(saved);
 
-      await expect(readStorageState()).rejects.toBeInstanceOf(
-        UnknownStorageStateError,
-      );
-      await expect(
-        updateStorageState({ type: 'LEGACY_DELETED' }),
-      ).rejects.toBeInstanceOf(UnknownStorageStateError);
-    });
+        await expect(readStorageState()).rejects.toBeInstanceOf(
+          UnknownStorageStateError,
+        );
+        await expect(
+          updateStorageState({ type: 'LEGACY_DELETED' }),
+        ).rejects.toBeInstanceOf(UnknownStorageStateError);
+      },
+    );
   });
 });

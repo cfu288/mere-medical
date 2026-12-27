@@ -17,7 +17,7 @@ const failed = (name: string, mode: 'plain' | 'encrypted'): StartupAction => ({
 });
 
 describe('startup state', () => {
-  it('starts a new try without the count from the failed one', () => {
+  it('if opening restarts after a failed copy, then the startup state resets to the starting step', () => {
     let state: StartupState = {
       status: 'opening',
       step: { name: 'copying', copied: 500 },
@@ -29,7 +29,7 @@ describe('startup state', () => {
     expect(state).toEqual(starting);
   });
 
-  it('stops asking to close tabs once it is copying', () => {
+  it('when copying progress arrives while waiting for tabs, then the startup state switches to copying', () => {
     const waiting: StartupState = {
       status: 'opening',
       step: { name: 'waiting-for-tabs', tabs: 2 },
@@ -48,11 +48,14 @@ describe('startup state', () => {
     ['UnknownError', 'plain', 'failed'],
     ['UpdateFailedError', 'encrypted', 'needs-recovery'],
     ['UpdateFailedError', 'plain', 'needs-recovery'],
-  ] as const)('after %s (%s) it is %s', (name, mode, status) => {
-    expect(startupReducer(starting, failed(name, mode)).status).toBe(status);
-  });
+  ] as const)(
+    'if %s causes opening in %s mode to fail, then the startup status becomes %s',
+    (name, mode, status) => {
+      expect(startupReducer(starting, failed(name, mode)).status).toBe(status);
+    },
+  );
 
-  it('clears the error, and only the error, when the password is edited', () => {
+  it('when a user edits the password, then the startup error is cleared without changing the status', () => {
     const edited: StartupAction = { type: 'PASSWORD_EDITED' };
 
     expect(
@@ -70,9 +73,12 @@ describe('startup state', () => {
     { type: 'OPEN' },
     { type: 'PROGRESS', step: { name: 'starting' } },
     failed('WrongPasswordError', 'encrypted'),
-  ])('keeps the app open whatever arrives late: $type', (action) => {
-    const ready: StartupState = { status: 'ready', db };
+  ])(
+    'if $type arrives after the app is ready, then the ready startup state is kept unchanged',
+    (action) => {
+      const ready: StartupState = { status: 'ready', db };
 
-    expect(startupReducer(ready, action)).toBe(ready);
-  });
+      expect(startupReducer(ready, action)).toBe(ready);
+    },
+  );
 });

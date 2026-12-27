@@ -12,7 +12,7 @@ addRxPlugin(RxDBMigrationSchemaPlugin);
 describe('collection schemas', () => {
   // Mere enables RxDB's AJV write validation only in development builds, so these
   // specs wrap storage explicitly to catch schema errors that other tests skip.
-  it('accept every record of the demo data', async () => {
+  it('when prepared demo data is bulk-inserted with AJV validation, every record is accepted without errors', async () => {
     const db = await createRxDatabase({
       name: `schemas${Math.random().toString(36).slice(2)}`,
       storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }),
@@ -32,7 +32,7 @@ describe('collection schemas', () => {
     await db.close();
   });
 
-  it('accept a new connection that has not synced yet', async () => {
+  it('if a connection document that has not synced yet is inserted, then the insert succeeds without schema errors', async () => {
     const db = await createRxDatabase({
       name: `schemas${Math.random().toString(36).slice(2)}`,
       storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }),

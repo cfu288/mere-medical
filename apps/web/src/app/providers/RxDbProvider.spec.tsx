@@ -69,20 +69,23 @@ describe('RxDbProvider', () => {
   it.each([
     ['unprotected', /not protected by your password/],
     ['uncopiedMode', /saved records on this device that are not shown/],
-  ])('tells the user about an older copy that is %s', async (what, text) => {
-    jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(legacyStatus).mockResolvedValue({
-      exists: true,
-      unprotected: false,
-      [what]: what === 'uncopiedMode' ? 'plain' : true,
-    });
+  ])(
+    'if the RxDB 13 database is %s, then a warning is shown',
+    async (what, text) => {
+      jest.mocked(openAppDatabase).mockResolvedValue(database);
+      jest.mocked(legacyStatus).mockResolvedValue({
+        exists: true,
+        unprotected: false,
+        [what]: what === 'uncopiedMode' ? 'plain' : true,
+      });
 
-    renderApp();
+      renderApp();
 
-    await screen.findByText(text);
-  });
+      await screen.findByText(text);
+    },
+  );
 
-  it('reports damaged records and an unprotected older copy together', async () => {
+  it('if records are damaged and an unprotected RxDB 13 database exists, then both warnings are shown', async () => {
     useEncryptedMode();
     jest.mocked(damagedRecords).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
@@ -137,7 +140,7 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the encrypted database only once this tab holds the app lock', async () => {
+  it('when a user unlocks in encrypted mode, then the database opens only after this tab holds the app lock', async () => {
     useEncryptedMode();
     let grant: () => void = () => undefined;
     jest
@@ -157,7 +160,7 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('says so when the password is wrong', async () => {
+  it('when a user enters the wrong password, then an incorrect password message is shown', async () => {
     useEncryptedMode();
     jest.mocked(openAppDatabase).mockRejectedValue(
       Object.assign(new Error('wrong password'), {
@@ -174,7 +177,7 @@ describe('RxDbProvider', () => {
     await screen.findByText('That password is not correct.');
   });
 
-  it('follows the durable mode when the saved setting disagrees', async () => {
+  it('if the saved setting disagrees with the durable encrypted mode, then the password prompt is shown', async () => {
     localStorage.setItem(
       'config_v2',
       JSON.stringify({ use_encrypted_database: false }),
@@ -186,7 +189,7 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).not.toHaveBeenCalled();
   });
 
-  it('asks the user to close tabs that still run the previous version', async () => {
+  it('if other tabs still run the previous release, then a prompt asks to close them until opening starts', async () => {
     let progress: (step: OpeningStep) => void = () => undefined;
     jest.mocked(openAppDatabase).mockImplementation((_access, onProgress) => {
       progress = onProgress ?? progress;
@@ -204,7 +207,7 @@ describe('RxDbProvider', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('offers recovery when moving the records keeps failing', async () => {
+  it('if updating the database fails, then retry and record download options are shown', async () => {
     jest
       .mocked(openAppDatabase)
       .mockRejectedValue(
@@ -217,7 +220,7 @@ describe('RxDbProvider', () => {
     screen.getByRole('button', { name: 'Download my records' });
   });
 
-  it('keeps recovery on screen while the password is edited', async () => {
+  it('when a user edits the password after an update failure, then the recovery button stays visible', async () => {
     useEncryptedMode();
     jest
       .mocked(openAppDatabase)
@@ -235,7 +238,7 @@ describe('RxDbProvider', () => {
     screen.getByRole('button', { name: 'Download my records' });
   });
 
-  it('offers a reload when the saved storage state cannot be read', async () => {
+  it('if the saved storage state is unrecognized, then an alert is shown and the database does not open', async () => {
     jest.mocked(selectedMode).mockRejectedValue(
       Object.assign(new Error('unknown'), {
         name: 'UnknownStorageStateError',
@@ -249,7 +252,7 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).not.toHaveBeenCalled();
   });
 
-  it('says that it needs HTTPS on an insecure address', async () => {
+  it('if the page is in an insecure context, then a secure-address alert is shown without opening the database', async () => {
     Object.defineProperty(window, 'isSecureContext', {
       configurable: true,
       value: false,

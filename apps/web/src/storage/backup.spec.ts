@@ -32,7 +32,7 @@ const hashOfVersion = (version: number) =>
   )?.[0];
 
 describe('backups', () => {
-  it('migrates a collection from the version its schema hash names', async () => {
+  it('if a backup has a schema hash for version 1, then prepareBackup migrates the collection to version 2', async () => {
     const prepared = await prepareBackup(
       {
         collections: [
@@ -54,7 +54,7 @@ describe('backups', () => {
     expect(prepared).toEqual({ user_documents: [{ id: 'a', two: true }] });
   });
 
-  it('refuses a backup with a schema it does not know', async () => {
+  it('if a backup has an unknown schema hash, then UnknownBackupError is thrown', async () => {
     await expect(
       prepareBackup(
         {
@@ -76,7 +76,7 @@ describe('backups', () => {
     { collections: [{ name: 'user_documents' }] },
     { collections: [{ name: 'vector_storage', docs: [] }] },
   ])(
-    'refuses %j, which is not a backup, instead of importing nothing',
+    'if prepareBackup receives %j instead of a backup, then NotABackupError is thrown',
     async (file) => {
       await expect(prepareBackup(file, specs)).rejects.toBeInstanceOf(
         NotABackupError,
@@ -84,7 +84,7 @@ describe('backups', () => {
     },
   );
 
-  it("does not take a version on a file's word: only a known schema hash proves it", async () => {
+  it('if a backup gives only a schemaVersion without a schemaHash, then UnknownBackupError is thrown', async () => {
     await expect(
       prepareBackup(
         {
@@ -95,7 +95,7 @@ describe('backups', () => {
     ).rejects.toBeInstanceOf(UnknownBackupError);
   });
 
-  it('refuses a version this release does not have, even in its own export format', async () => {
+  it('if a backup in the pre-update format names an unknown schema version, then UnknownBackupError is thrown', async () => {
     await expect(
       prepareBackup(
         {
@@ -107,7 +107,7 @@ describe('backups', () => {
     ).rejects.toBeInstanceOf(UnknownBackupError);
   });
 
-  it('maps no hash to two versions', () => {
+  it('if schemaHashVersions.json is checked, then each schema hash maps to only one version', () => {
     for (const hashes of Object.values(hashVersions)) {
       expect(new Set(Object.keys(hashes)).size).toBe(
         Object.keys(hashes).length,
@@ -115,7 +115,7 @@ describe('backups', () => {
     }
   });
 
-  it('turns data from before the upgrade into a backup it can import', async () => {
+  it('if exportLegacyBackup exports the RxDB 13 database, then prepareBackup imports and migrates the docs', async () => {
     installFakeBrowserStorage();
     await legacyPlainCollection('user_documents', 1, [{ id: 'a' }]);
 

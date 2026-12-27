@@ -11,7 +11,7 @@ const processingAt = (
 });
 
 describe('encryption migration state', () => {
-  it('goes through every step in order', () => {
+  it('if migration actions are dispatched in order, then the state advances through every step to done', () => {
     let state: State = { status: 'idle' };
 
     state = encryptionMigrationReducer(state, {
@@ -36,7 +36,7 @@ describe('encryption migration state', () => {
     ['source-closed', false, true, /weren't changed.*Reload/],
     ['switched', false, true, /protection is on.*Reload/],
   ] as const)(
-    'a failure while %s (cleanup failed: %s) needs a reload: %s',
+    'if migration fails during %s and cleanup failure is %s, then the failed state sets reload to %s',
     (step, cleanupFailed, needsReload, error) => {
       expect(
         encryptionMigrationReducer(processingAt(step), {
@@ -52,7 +52,7 @@ describe('encryption migration state', () => {
     },
   );
 
-  it('says nothing changed when the switch was undone', () => {
+  it('if the switch is undone from the switched step, then the state returns to source-closed', () => {
     expect(
       encryptionMigrationReducer(processingAt('switched'), {
         type: 'SWITCH_UNDONE',
@@ -64,9 +64,12 @@ describe('encryption migration state', () => {
     { status: 'done' },
     { status: 'failed', error: '', needsReload: true },
     processingAt('copying'),
-  ])('cannot start from $status', (state) => {
-    expect(
-      encryptionMigrationReducer(state, { type: 'START', encrypting: true }),
-    ).toBe(state);
-  });
+  ])(
+    'if migration is started from the $status state, then the current state is kept',
+    (state) => {
+      expect(
+        encryptionMigrationReducer(state, { type: 'START', encrypting: true }),
+      ).toBe(state);
+    },
+  );
 });

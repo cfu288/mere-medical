@@ -232,7 +232,7 @@ describe('encryption migration with background sync', () => {
     },
   );
 
-  it('leaves every copy alone when an import has just replaced the open one', async () => {
+  it('if an import just replaced the open database, then migration creates or commits nothing and sets an error', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest
       .mocked(assertSelected)
@@ -336,7 +336,7 @@ describe('encryption migration with background sync', () => {
     expect(commitDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps jobs paused if saving the setting fails after committing the target', async () => {
+  it('if saving the setting fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
     jest.mocked(useUpdateLocalConfig).mockReturnValue(() => {
       throw new Error('Storage unavailable');
     });
@@ -352,7 +352,7 @@ describe('encryption migration with background sync', () => {
   });
 
   it.each(['incomplete target cleanup', 'saving the setting'])(
-    'ignores a second call before the reload notice renders (%s fails)',
+    'if %s fails, then reload is required and a second migrate call is ignored',
     async (failure) => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       if (failure === 'incomplete target cleanup') {

@@ -28,7 +28,7 @@ describe('copyInto', () => {
 
   afterEach(() => db.close());
 
-  it('copies batches, reports progress and returns the total', async () => {
+  it('when copyInto copies batches, then valid docs are saved, progress is reported, and the total is returned', async () => {
     const progress: number[] = [];
 
     const total = await copyInto(
@@ -46,13 +46,13 @@ describe('copyInto', () => {
     expect(await db.notes.count().exec()).toBe(2);
   });
 
-  it('accepts schema defaults RxDB adds to a copy', async () => {
+  it('if RxDB adds schema defaults to a copied doc, then copyInto accepts the document and returns 1', async () => {
     await expect(
       copyInto(db, [{ collection: 'notes', docs: [{ id: 'a', text: 'one' }] }]),
     ).resolves.toBe(1);
   });
 
-  it('fails when a document is already there', async () => {
+  it('if a document already exists in the collection, then copyInto throws a copy error', async () => {
     await db.notes.insert({ id: 'a', text: 'existing' });
 
     await expect(
@@ -62,7 +62,7 @@ describe('copyInto', () => {
     ).rejects.toThrow(/could not be copied/);
   });
 
-  it('replaces existing documents when asked to', async () => {
+  it('if replaceExisting is true, then copyInto overwrites existing documents with the new copy', async () => {
     await db.notes.insert({ id: 'a', text: 'existing' });
 
     await copyInto(
@@ -75,7 +75,7 @@ describe('copyInto', () => {
     expect((await db.notes.findOne('a').exec()).text).toBe('copy');
   });
 
-  it('fails when what was stored differs from the source', async () => {
+  it('if the stored document differs from the source, then copyInto throws an error', async () => {
     const insert = db.notes.bulkInsert.bind(db.notes);
     jest
       .spyOn(db.notes, 'bulkInsert')

@@ -16,7 +16,7 @@ describe('LegacyDataSetting', () => {
 
   afterEach(() => jest.resetAllMocks());
 
-  it('shows nothing when no old copy exists', async () => {
+  it('if no RxDB 13 database exists, then LegacyDataSetting renders nothing', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: false,
       unprotected: false,
@@ -27,7 +27,7 @@ describe('LegacyDataSetting', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('deletes the old copy only after a second, explicit click', async () => {
+  it('when a user confirms deletion with a second click, then the RxDB 13 database is deleted', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
       unprotected: false,
@@ -47,7 +47,7 @@ describe('LegacyDataSetting', () => {
   });
 
   it.each([undefined, 'plain'] as const)(
-    'promises automatic deletion only when it will happen (records not copied: %s)',
+    'when rendered, then the automatic deletion notice is shown only if every record was copied (uncopied mode: %s)',
     async (uncopiedMode) => {
       jest.mocked(legacyStatus).mockResolvedValue({
         exists: true,
@@ -63,7 +63,7 @@ describe('LegacyDataSetting', () => {
     },
   );
 
-  it('warns when the older copy is readable although a password is set', async () => {
+  it('if the RxDB 13 database is unprotected, then LegacyDataSetting shows a password warning', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
       unprotected: true,
@@ -77,7 +77,7 @@ describe('LegacyDataSetting', () => {
     { mode: 'plain' },
     { mode: 'encrypted', password: 'old password' },
   ] as const)(
-    'offers to download records the previous version changed ($mode)',
+    'when a user downloads $mode records from the previous release, then downloadLegacy is called',
     async (access) => {
       jest.mocked(legacyStatus).mockResolvedValue({
         exists: true,
@@ -100,7 +100,7 @@ describe('LegacyDataSetting', () => {
     },
   );
 
-  it('reports a failed delete and keeps the section', async () => {
+  it('if deleting the RxDB 13 database fails, then LegacyDataSetting shows an error alert', async () => {
     jest.mocked(legacyStatus).mockResolvedValue({
       exists: true,
       unprotected: false,

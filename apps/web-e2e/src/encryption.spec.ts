@@ -141,7 +141,7 @@ test.describe('database encryption toggle', () => {
     ]);
   });
 
-  test('turning encryption off keeps the records and deletes the encrypted database', async ({
+  test('when a user turns encryption off, then the records are kept unencrypted and the encrypted database is deleted', async ({
     page,
   }) => {
     await importDemoRecords(page);

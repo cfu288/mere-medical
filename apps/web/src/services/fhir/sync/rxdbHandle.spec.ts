@@ -17,7 +17,7 @@ describe('rxdb document handle staleness', () => {
     await cleanupTestDatabase(db);
   });
 
-  it('keeps a separately fetched handle at its snapshot until getLatest()', async () => {
+  it('if another handle updates a document, then a separate handle keeps its snapshot until getLatest() is called', async () => {
     const conn = createEpicConnection({ access_token: 'stale-token' });
     await db.connection_documents.insert(conn);
 

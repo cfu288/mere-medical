@@ -37,7 +37,7 @@ describe('handleJSONDataImport', () => {
     expect(user).toBeTruthy();
   });
 
-  it('replaces the records: what the backup lacks is gone, what it has is its version', async () => {
+  it('when a backup is imported over existing data, records are overwritten and extra records are deleted', async () => {
     await handleJSONDataImport(JSON.stringify(demoData), db);
     const user = await db.user_documents.findOne().exec();
     const original = user?.first_name;
@@ -55,7 +55,7 @@ describe('handleJSONDataImport', () => {
     );
   });
 
-  it('keeps every earlier record when writing the backup fails part way', async () => {
+  it('if writing a backup fails mid-import, an error is thrown and existing records are kept', async () => {
     await handleJSONDataImport(JSON.stringify(demoData), db);
     const before = await db.clinical_documents.count().exec();
     jest
@@ -71,7 +71,7 @@ describe('handleJSONDataImport', () => {
     jest.restoreAllMocks();
   });
 
-  it('changes nothing when the backup comes from an unknown version', async () => {
+  it('if a backup uses an unknown schema version, a version error is thrown and existing records are kept', async () => {
     await handleJSONDataImport(JSON.stringify(demoData), db);
     const before = await db.clinical_documents.count().exec();
     const unknown = JSON.parse(JSON.stringify(demoData));
