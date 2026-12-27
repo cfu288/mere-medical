@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 17 refuses to open an RxDB 13 database. Opening one with RxDB 17's
-// newer Dexie version can alter the stored data so the old release cannot open
-// it. This file reads records directly from IndexedDB without writing and
-// migrates each record to the current schema version.
+// RxDB 17 refuses to open an RxDB 13 database. Even a failed attempt to open
+// one with RxDB 17's newer Dexie version can alter the stored data so that the
+// old release can no longer open it. This file reads records directly from
+// IndexedDB without writing and migrates each record to the current schema
+// version.
 
 import type { CollectionSpec } from '../collections';
 import type { CopyBatch } from '../copyInto';
