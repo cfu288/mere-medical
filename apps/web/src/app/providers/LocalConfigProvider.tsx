@@ -55,9 +55,10 @@ const defaultLocalConfig: LocalConfig = {
  * @example const { registration_token } = getLocalConfig();
  */
 export function getLocalConfig(): LocalConfig {
-  // Let this throw if the browser blocks localStorage. With the default
-  // settings instead, Mere could look for the records in the wrong database
-  // after an update and show an empty app.
+  // Keep this outside the try below. Its catch falls back to defaults for
+  // unparseable settings. If localStorage is blocked, those defaults say
+  // password protection was off, so after an update Mere could look in the
+  // wrong database and show an empty app.
   const raw = localStorage.getItem('config');
   if (!raw) return defaultLocalConfig;
   try {
@@ -84,8 +85,6 @@ export function LocalConfigProvider(props: LocalConfigProviderProps) {
   const updateLocalConfig = useCallback((config: Partial<LocalConfig>) => {
     const currentConfig = getLocalConfig();
     const newConfig = { ...currentConfig, ...config };
-    // Let this throw if the browser cannot save, so that the app does not show
-    // a change that will be gone after a reload.
     localStorage.setItem('config', JSON.stringify(newConfig));
     setConfig(newConfig);
   }, []);
