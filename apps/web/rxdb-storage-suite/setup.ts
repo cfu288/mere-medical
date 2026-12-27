@@ -1,6 +1,6 @@
-// RxDB's storage tests ask a config file which storage to test. This file
-// gives them Mere's encrypted storage, to check that it behaves the way RxDB
-// expects.
+// Mere wrote its own encrypted storage for RxDB, and a mistake in it could
+// lose records or return wrong search results. RxDB publishes tests that any
+// storage must pass. This file makes those tests run against Mere's storage.
 import type { RxStorageInstanceCreationParams } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { setConfig } from 'rxdb/plugins/test-utils';

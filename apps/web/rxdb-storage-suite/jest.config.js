@@ -1,6 +1,8 @@
-// Runs RxDB's own storage tests against Mere's encrypted storage. The tests
-// import RxDB by paths inside RxDB's own repository, so this config points
-// those imports at the installed package.
+// This config runs RxDB's own storage tests against Mere's encrypted storage,
+// to catch mistakes that could lose records. Those tests were written to run
+// inside RxDB's repository, so their import paths do not exist here. The
+// mappings below (moduleNameMapper) point them to the installed RxDB package
+// and to Mere's setup file.
 const { join } = require('path');
 const base = require('../jest.config.ts');
 
