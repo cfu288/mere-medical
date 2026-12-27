@@ -63,12 +63,6 @@ export const clinicalDocumentSchemaLiteral = {
     type: {
       type: 'string',
     },
-    loinc_coding: {
-      type: 'array',
-      items: { type: 'string' },
-      description:
-        'Deprecated: some older records stored this at the top level. Read metadata.loinc_coding instead.',
-    },
     metadata: {
       type: 'object',
       properties: {
