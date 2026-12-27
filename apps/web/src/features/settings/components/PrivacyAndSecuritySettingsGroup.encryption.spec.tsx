@@ -18,7 +18,7 @@ import { withExclusiveTabLock } from '../../../storage/tabLock';
 import { PrivacyAndSecuritySettingsGroup } from './PrivacyAndSecuritySettingsGroup';
 
 jest.mock('../../sync/SyncJobProvider', () => ({
-  usePauseSyncJobs: () => async () => () => undefined,
+  useRunWithSyncPaused: () => (operation: () => unknown) => operation(),
 }));
 jest.mock('../../../app/providers/RxDbProvider');
 jest.mock('../../../storage/database');

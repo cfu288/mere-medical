@@ -17,7 +17,7 @@ import {
   requestPersistentStorage,
 } from '../../../shared/utils/storagePermissionUtils';
 import React from 'react';
-import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
+import { useRunWithSyncPaused } from '../../sync/SyncJobProvider';
 import { exportBackup } from '../../../storage/backup';
 
 export type ImportFields = {
@@ -81,7 +81,7 @@ export function UserDataSettingsGroup() {
   const db = useRxDb(),
     [fileDownloadLink, setFileDownloadLink] = useState(''),
     notifyDispatch = useNotificationDispatch(),
-    pauseSyncJobs = usePauseSyncJobs(),
+    runWithSyncPaused = useRunWithSyncPaused(),
     [backupInProgress, setBackupInProgress] = useState(false),
     [quotaDetails, setQuotaDetails] = useState({} as StorageEstimate),
     [hasPersistentStorageEnabled, setHasPersistentStorageEnabled] =
@@ -92,10 +92,8 @@ export function UserDataSettingsGroup() {
   const importData: SubmitHandler<ImportFields> = useCallback(
     async (fields) => {
       setBackupInProgress(true);
-      let resumeSyncJobs: (() => void) | undefined;
       try {
-        resumeSyncJobs = await pauseSyncJobs();
-        const message = await handleImport(fields, db);
+        const message = await runWithSyncPaused(() => handleImport(fields, db));
         notifyDispatch({
           type: 'set_notification',
           message: `${message}, this webpage will be reloaded automatically`,
@@ -103,7 +101,6 @@ export function UserDataSettingsGroup() {
         });
         setTimeout(() => window.location.reload(), 2000);
       } catch (e) {
-        resumeSyncJobs?.();
         setBackupInProgress(false);
         notifyDispatch({
           type: 'set_notification',
@@ -112,7 +109,7 @@ export function UserDataSettingsGroup() {
         });
       }
     },
-    [db, notifyDispatch, pauseSyncJobs],
+    [db, notifyDispatch, runWithSyncPaused],
   );
 
   const {

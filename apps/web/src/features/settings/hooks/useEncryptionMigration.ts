@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { RxCollection } from 'rxdb';
-import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
+import { useRunWithSyncPaused } from '../../sync/SyncJobProvider';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
 import {
   copyInto,
@@ -189,7 +189,7 @@ export function encryptionMigrationReducer(
  */
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
-  const pauseSyncJobs = usePauseSyncJobs();
+  const runWithSyncPaused = useRunWithSyncPaused();
   // Updated immediately, unlike React state, so a second call before the next
   // render sees the current step.
   const stateRef = useRef<MigrationState>({ status: 'idle' });
@@ -207,36 +207,36 @@ export function useEncryptionMigration(onSuccess: () => void) {
       const encrypting = credentials.mode === 'encrypted';
       dispatch({ type: 'START', encrypting });
       let unswitchedTarget: AppDatabase | undefined;
-      let resumeSyncJobs: (() => void) | undefined;
 
       try {
         if (damagedRecordCount(db) > 0) {
           throw new UnsafeChange('damaged');
         }
         await withExclusiveTabLock(async () => {
-          resumeSyncJobs = await pauseSyncJobs();
-          await assertIsCurrentDatabase(db);
-          if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
-            throw new UnsafeChange('diverged');
-          }
-          // Another tab can save records right before it releases its shared
-          // lock. Read them now, or the copy would miss them.
-          await syncDatabase(db);
-          // Syncing can reveal damaged records.
-          if (damagedRecordCount(db) > 0) {
-            throw new UnsafeChange('damaged');
-          }
-          const target = await createOtherModeDatabase(credentials);
-          unswitchedTarget = target;
-          await copyInto(target, allDocuments(db));
-          // withExclusiveTabLock blocks only other tabs. Watch for local
-          // writes until closeDatabase stops the source database.
           let lateWrites = 0;
-          const writeSubscription = db.$.subscribe(() => lateWrites++);
-          await assertSameContent(db, target);
+          const target = await runWithSyncPaused(async () => {
+            await assertIsCurrentDatabase(db);
+            if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
+              throw new UnsafeChange('diverged');
+            }
+            // Another tab can save records right before it releases its shared
+            // lock. Read them now, or the copy would miss them.
+            await syncDatabase(db);
+            // Syncing can reveal damaged records.
+            if (damagedRecordCount(db) > 0) {
+              throw new UnsafeChange('damaged');
+            }
+            const copy = await createOtherModeDatabase(credentials);
+            unswitchedTarget = copy;
+            await copyInto(copy, allDocuments(db));
+            // withExclusiveTabLock blocks only other tabs. Watch for local
+            // writes until closeDatabase stops the source database.
+            db.$.subscribe(() => lateWrites++);
+            await assertSameContent(db, copy);
+            return copy;
+          });
           dispatch({ type: 'SOURCE_CLOSED' });
           await closeDatabase(db);
-          writeSubscription.unsubscribe();
           if (lateWrites > 0) {
             throw new Error(
               'records changed while encryption was being changed',
@@ -245,9 +245,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
           await switchToDatabase(target);
           dispatch({ type: 'SWITCHED' });
           unswitchedTarget = undefined;
-          // Leave sync paused until the page reloads because queued jobs still
-          // reference the closed source database.
-          resumeSyncJobs = undefined;
           await closeDatabase(target);
           await finishSwitch(credentials);
           if ((await getRxDb13DatabaseStatus())?.unprotected) {
@@ -271,11 +268,10 @@ export function useEncryptionMigration(onSuccess: () => void) {
             cleanupFailed = true;
           }
         }
-        resumeSyncJobs?.();
         dispatch({ type: 'FAILED', error, cleanupFailed });
       }
     },
-    [db, dispatch, onSuccess, pauseSyncJobs],
+    [db, dispatch, onSuccess, runWithSyncPaused],
   );
 
   return {

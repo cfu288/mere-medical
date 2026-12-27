@@ -13,7 +13,7 @@ import { TestProviders } from '../../../test-utils/TestProviders';
 import { PrivacyAndSecuritySettingsGroup } from './PrivacyAndSecuritySettingsGroup';
 
 jest.mock('../../sync/SyncJobProvider', () => ({
-  usePauseSyncJobs: () => async () => () => undefined,
+  useRunWithSyncPaused: () => (operation: () => unknown) => operation(),
 }));
 
 describe('PrivacyAndSecuritySettingsGroup', () => {

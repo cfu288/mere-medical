@@ -26,8 +26,8 @@ import SettingsTab, { fetchPatientRecords } from './SettingsTab';
 import * as UserSwitchDrawer from './components/UserSwitchDrawer';
 
 jest.mock('../sync/SyncJobProvider', () => {
-  const pause = async () => () => undefined;
-  return { usePauseSyncJobs: () => pause };
+  const runWithSyncPaused = (operation: () => unknown) => operation();
+  return { useRunWithSyncPaused: () => runWithSyncPaused };
 });
 
 describe('fetchPatientRecords', () => {

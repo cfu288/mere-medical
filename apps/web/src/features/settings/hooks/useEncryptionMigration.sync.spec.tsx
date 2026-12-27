@@ -347,6 +347,20 @@ describe('encryption migration with background sync', () => {
     expect(result.current.migration.needsReload).toBe(true);
   });
 
+  it('if changing password protection fails after the old database was closed, then sync jobs stay paused until the page reloads', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest.mocked(switchToDatabase).mockRejectedValueOnce(new Error());
+    const { result } = setup();
+    await act(async () => {
+      await result.current.migration.migrate(withPassword);
+    });
+    await act(async () => {
+      result.current.dispatch(job());
+    });
+    expect(epicSync.syncAllRecords).not.toHaveBeenCalled();
+    expect(result.current.migration.needsReload).toBe(true);
+  });
+
   it.each(['incomplete target', 'committed source'])(
     'ignores a second call before the reload notice renders (%s cleanup fails)',
     async (failure) => {

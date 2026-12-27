@@ -20,7 +20,7 @@ jest.mock('../../../storage/copyInto', () => {
   return { ...actual, copyInto: jest.fn(actual.copyInto) };
 });
 jest.mock('../../sync/SyncJobProvider', () => ({
-  usePauseSyncJobs: () => async () => () => undefined,
+  useRunWithSyncPaused: () => (operation: () => unknown) => operation(),
 }));
 
 it('if a record changes after it was copied, then the database is not switched and an error is shown', async () => {
