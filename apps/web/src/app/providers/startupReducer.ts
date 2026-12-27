@@ -56,9 +56,10 @@ export function getOpenErrorMessage(
 }
 
 /**
- * Chooses which startup screen the app shows as initialization progresses. It
- * ignores events that do not fit the current screen, so a late event cannot
- * replace a newer screen.
+ * Chooses what the user sees while Mere starts: the password prompt, the
+ * progress screen, an error, the recovery screen, or the app itself. Once the
+ * app is open, it ignores any remaining startup action so the user is not sent
+ * back to a loading or password screen.
  */
 export function startupReducer(
   state: StartupState,
