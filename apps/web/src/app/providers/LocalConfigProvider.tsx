@@ -17,8 +17,12 @@ import {
 
 interface LocalConfig {
   /**
-   * RxDB 13 password setting, read only on first start after an update and never
-   * changed so rollbacks open the right database; current mode is in storage state.
+   * Indicates whether the user had password protection on in the previous
+   * release of Mere, which stored records with RxDB 13. After an update, Mere
+   * uses it once to find the records of that release. Do not change it: if the
+   * user goes back to that release, Mere needs this value to open the right
+   * database. To learn whether password protection is on now, call
+   * isEncrypted(db).
    */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;
