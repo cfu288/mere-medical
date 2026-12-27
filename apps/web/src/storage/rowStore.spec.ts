@@ -32,12 +32,12 @@ async function editRows(
 describe('RowStore', () => {
   beforeEach(installFakeBrowserStorage);
 
-  it('returns undefined for a store that does not exist, without creating it', async () => {
+  it('if a store does not exist, then RowStore.open returns undefined without creating one', async () => {
     expect(await RowStore.open(NAME, 'pw')).toBeUndefined();
     expect(await RowStore.open(NAME, 'pw')).toBeUndefined();
   });
 
-  it('gives back what was written after a reopen with the password', async () => {
+  it('when a store is reopened with the password, then written documents are returned with no damaged records', async () => {
     const store = await create();
     await store.write([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', text: 'hello' } },
@@ -50,15 +50,18 @@ describe('RowStore', () => {
     expect(reopened.stats).toEqual({ rows: 1, damagedRecords: 0 });
   });
 
-  it.each(['wrong', ''])('rejects the password %p', async (password) => {
-    (await create()).close();
+  it.each(['wrong', ''])(
+    'if a store is opened with password %p, then WrongPasswordError is thrown',
+    async (password) => {
+      (await create()).close();
 
-    await expect(RowStore.open(NAME, password)).rejects.toBeInstanceOf(
-      WrongPasswordError,
-    );
-  });
+      await expect(RowStore.open(NAME, password)).rejects.toBeInstanceOf(
+        WrongPasswordError,
+      );
+    },
+  );
 
-  it('stores nothing readable: no id, namespace or content in a row', async () => {
+  it('when a document is written, then no id, namespace, or content is readable in stored rows', async () => {
     const store = await create();
     await store.write([
       { namespace: NAMESPACE, id: 'patient-123', doc: { name: 'Jane Roe' } },
@@ -72,7 +75,7 @@ describe('RowStore', () => {
     });
   });
 
-  it('leaves out and counts a damaged record, and still opens', async () => {
+  it('if a stored row is damaged, then the store opens without that row and counts one damaged record', async () => {
     const store = await create();
     await store.write([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a' } },
@@ -90,7 +93,7 @@ describe('RowStore', () => {
     expect(reopened.take(NAMESPACE)).toHaveLength(1);
   });
 
-  it('treats a row moved under another key as damaged', async () => {
+  it('if sealed data is moved under another key, then reopening counts one damaged record', async () => {
     const store = await create();
     await store.write([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a' } },
@@ -106,7 +109,7 @@ describe('RowStore', () => {
     expect(reopened.stats.damagedRecords).toBe(1);
   });
 
-  it('refuses to open when RxDB bookkeeping is damaged', async () => {
+  it('if RxDB internal bookkeeping is damaged, then RowStore.open throws DamagedDatabaseError', async () => {
     const store = await create();
     await store.write([
       { namespace: '_rxdb_internal@0', id: 'x', doc: { id: 'x' } },
@@ -122,7 +125,7 @@ describe('RowStore', () => {
     );
   });
 
-  it('lets a second tab read what the first wrote since it last looked', async () => {
+  it('when one tab writes updates, then readSince on a second tab returns unread changes and syncs seq', async () => {
     const first = await create();
     const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
@@ -140,7 +143,7 @@ describe('RowStore', () => {
     expect(second.seq).toBe(first.seq);
   });
 
-  it('counts a row from another tab that it cannot read, and reads the rest', async () => {
+  it('if a row from another tab is damaged, then readSince returns valid rows and counts the damaged record', async () => {
     const first = await create();
     const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
     await first.write([
@@ -156,10 +159,10 @@ describe('RowStore', () => {
     expect(second.stats.damagedRecords).toBe(1);
   });
 
-  it('deletes rows and removes everything on destroy', async () => {
+  it('when erase and destroy are called, then stored rows are deleted and RowStore.open returns undefined', async () => {
     const store = await create();
     await store.write([{ namespace: NAMESPACE, id: 'a', doc: { id: 'a' } }]);
-    await store.write([], [{ namespace: NAMESPACE, id: 'a' }]);
+    await store.erase(NAMESPACE, ['a'], { remember: true });
     await editRows('rows', (rows) => expect(rows).toHaveLength(0));
 
     await store.destroy();

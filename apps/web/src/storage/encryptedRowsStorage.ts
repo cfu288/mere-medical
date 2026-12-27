@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   categorizeBulkWriteRows,
+  createRevision,
   getPrimaryFieldOfPrimaryKey,
+  now,
   type BulkWriteRow,
   type RxStorage,
   type RxStorageInstance,
@@ -17,6 +19,11 @@ export const namespaceOf = (p: {
   collectionName: string;
   schema: { version: number };
 }) => `${p.collectionName}@${p.schema.version}`;
+
+// Compare save times as well as revisions because erasing a record and adding
+// it again can produce the same revision as the original.
+const isSameSave = (a: any, b: any) =>
+  a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
 export type EncryptedRowsStorage = RxStorage<any, any> & {
   stop: () => void;
@@ -47,6 +54,7 @@ export function getRxStorageEncryptedRows(
     const applied = store.seq;
     try {
       await applyNewRows();
+      if (store.seq > applied) await applyErasedRows(applied);
     } catch (e) {
       store.seq = applied;
       throw e;
@@ -70,7 +78,7 @@ export function getRxStorageEncryptedRows(
       inner.ensurePersistence?.();
       const current: Map<string, any> = inner.internals.documents;
       const writes = rows
-        .filter((row) => current.get(row.id)?._rev !== (row.doc as any)._rev)
+        .filter(({ id, doc }) => !isSameSave(current.get(id), doc))
         .map((row) => ({
           previous: current.get(row.id),
           document: row.doc as any,
@@ -80,6 +88,38 @@ export function getRxStorageEncryptedRows(
       if (result.error.length) {
         throw new Error(
           `could not apply ${result.error.length} ${namespace} changes from another tab`,
+        );
+      }
+    }
+  }
+
+  // Mark records erased by another tab as deleted here so open screens drop
+  // them; an erased row leaves nothing for applyNewRows() to read.
+  async function applyErasedRows(since: number) {
+    await store.unparkErasedSince(since);
+    for (const [namespace, [inner]] of open) {
+      inner.ensurePersistence?.();
+      const current: Map<string, any> = inner.internals.documents;
+      const erased = await store.erasedSince(since, namespace, [
+        ...current.keys(),
+      ]);
+      const writes = erased
+        .map((id) => current.get(id))
+        .filter((previous) => !previous._deleted)
+        .map((previous) => ({
+          previous,
+          document: {
+            ...previous,
+            _deleted: true,
+            _meta: { ...previous._meta, lwt: now() },
+            _rev: createRevision(session, previous),
+          },
+        }));
+      if (!writes.length) continue;
+      const result = await inner.bulkWrite(writes, 'encrypted-rows-erased');
+      if (result.error.length) {
+        throw new Error(
+          `could not apply ${result.error.length} ${namespace} deletions from another tab`,
         );
       }
     }
@@ -181,8 +221,18 @@ export function getRxStorageEncryptedRows(
       count: (q) => inner.count(q),
       getAttachmentData: (a, b, c) => inner.getAttachmentData(a, b, c),
       changeStream: () => inner.changeStream(),
-      // Keep tombstones as rows; purging them would hide deletions from lagging tabs.
-      cleanup: async () => true,
+      cleanup: (minimumDeletedTime) =>
+        locked(async () => {
+          inner.ensurePersistence?.();
+          const deletedBefore = now() - minimumDeletedTime;
+          const documents: Map<string, any> = inner.internals.documents;
+          const ids = [...documents]
+            .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
+            .map(([id]) => id);
+          if (!ids.length) return true;
+          await store.erase(namespace, ids, { remember: true });
+          return failStop(() => inner.cleanup(minimumDeletedTime));
+        }),
       remove: async () => {
         await locked(() =>
           failStop(async () => {
@@ -191,10 +241,7 @@ export function getRxStorageEncryptedRows(
               ...(inner.internals.documents as Map<string, unknown>).keys(),
             ];
             if (!store.closed)
-              await store.write(
-                [],
-                ids.map((id) => ({ namespace, id })),
-              );
+              await store.erase(namespace, ids, { remember: false });
             forget(namespace, inner);
             hydrated.delete(namespace);
             await inner.remove();

@@ -21,6 +21,7 @@ const INTERNAL_STORE = 'internal';
 const HEADER_KEY = 'header';
 const SEQ_KEY = 'seq';
 const FLUSHED_KEY = 'flushed';
+const ERASED_KEY_PREFIX = 'erased:';
 const SEQ_INDEX = 'seq';
 const RXDB_INTERNAL_PREFIX = '_rxdb_internal@';
 
@@ -374,6 +375,10 @@ export class RowStore {
     return toHex(new Uint8Array(digest));
   }
 
+  private async erasedKey(namespace: string) {
+    return `${ERASED_KEY_PREFIX}${await this.rowKey(namespace, '')}`;
+  }
+
   park(namespace: string, id: string, doc: unknown) {
     let docs = this.parked.get(namespace);
     if (!docs) this.parked.set(namespace, (docs = new Map()));
@@ -422,12 +427,9 @@ export class RowStore {
    * Encrypts and saves the given records in one transaction. The caller must
    * already hold the cross-tab write lock and have applied other tabs' saves.
    */
-  async write(
-    puts: RowDoc[],
-    deletes: { namespace: string; id: string }[] = [],
-  ) {
+  async write(puts: RowDoc[]) {
     if (this.closed) throw new Error('row store closed');
-    if (!puts.length && !deletes.length) return;
+    if (!puts.length) return;
     const sealedRows = await Promise.all(
       puts.map(async ({ namespace, id, doc }) => {
         const key = await this.rowKey(namespace, id);
@@ -444,12 +446,6 @@ export class RowStore {
         };
       }),
     );
-    const removedRows = await Promise.all(
-      deletes.map(async ({ namespace, id }) => ({
-        store: storeOf(namespace),
-        key: await this.rowKey(namespace, id),
-      })),
-    );
     // Ask the browser to flush to disk so committed writes survive a crash, not just tab close.
     const tx = this.idb.transaction(
       [META_STORE, ROWS_STORE, INTERNAL_STORE],
@@ -465,12 +461,62 @@ export class RowStore {
         (((event.target as IDBRequest).result as number | undefined) ?? 0) + 1;
       for (const { store, key, sealed } of sealedRows)
         tx.objectStore(store).put({ key, sealed, seq: next } satisfies Row);
-      for (const { store, key } of removedRows)
-        tx.objectStore(store).delete(key);
       meta.put(next, SEQ_KEY);
     };
     await committed(tx);
     this.seq = next;
+  }
+
+  /**
+   * Permanently deletes the given records' rows; caller must hold the cross-tab write lock.
+   * Saves the prior save number when `remember` is true (deleted-record cleanup) so lagging
+   * tabs spot missed deletions, or clears it when false (version removal) to avoid false ones.
+   */
+  async erase(
+    namespace: string,
+    ids: string[],
+    { remember }: { remember: boolean },
+  ) {
+    if (this.closed) throw new Error('row store closed');
+    const keys = await Promise.all(ids.map((id) => this.rowKey(namespace, id)));
+    const erasedKey = await this.erasedKey(namespace);
+    const store = storeOf(namespace);
+    const tx = this.idb.transaction([META_STORE, store], 'readwrite', {
+      durability: 'strict',
+    });
+    for (const key of keys) tx.objectStore(store).delete(key);
+    const meta = tx.objectStore(META_STORE);
+    if (remember) meta.put(this.seq, erasedKey);
+    else meta.delete(erasedKey);
+    await committed(tx);
+  }
+
+  /** Returns which `ids` were erased after `seq` by comparing with disk rows, as erased rows leave nothing to read. */
+  async erasedSince(
+    seq: number,
+    namespace: string,
+    ids: string[],
+  ): Promise<string[]> {
+    const erasedKey = await this.erasedKey(namespace);
+    const store = storeOf(namespace);
+    const tx = this.idb.transaction([META_STORE, store]);
+    const erasedUpTo = (await request(
+      tx.objectStore(META_STORE).get(erasedKey),
+    )) as number | undefined;
+    if (erasedUpTo === undefined || erasedUpTo <= seq) return [];
+    const savedKeys = new Set(
+      await request(tx.objectStore(store).getAllKeys()),
+    );
+    const keys = await Promise.all(ids.map((id) => this.rowKey(namespace, id)));
+    return ids.filter((_, i) => !savedKeys.has(keys[i]));
+  }
+
+  /** Removes from memory parked records that another tab erased after `seq` before their collection opens. */
+  async unparkErasedSince(seq: number) {
+    for (const [namespace, docs] of this.parked) {
+      const erased = await this.erasedSince(seq, namespace, [...docs.keys()]);
+      for (const id of erased) docs.delete(id);
+    }
   }
 
   async flush() {

@@ -45,6 +45,9 @@ Accepted limits:
   record's row name never changes.
 - Turning encryption on cannot guarantee earlier unencrypted traces are gone
   from disk, because browsers do not let a page force that cleanup.
+- Records the user deletes stay on the device as encrypted rows, marked as
+  deleted, because Mere does not install the RxDB cleanup plugin that would
+  erase them.
 - No outside cryptographer has reviewed the design.
 
 ## Storage state and slots
@@ -103,9 +106,8 @@ previous-release tabs and has the user close them before their data is copied.
 can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
 the unit tests after bumping the version and before merging; it downloads
 RxDB's storage tests for the installed version and runs them on encrypted
-storage (CI runs it on every PR). Two cleanup tests are skipped because deleted
-records are kept on purpose, and attachment tests do not run because the
-storage refuses attachments.
+storage (CI runs it on every PR). Only the attachment tests do not run, because
+the storage refuses attachments.
 
 ## Files
 

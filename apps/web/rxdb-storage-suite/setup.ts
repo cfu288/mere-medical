@@ -9,25 +9,12 @@ import {
 import { RowStore } from '../src/storage/rowStore';
 import { installFakeBrowserStorage } from '../src/test-utils/fakeBrowserStorage';
 
-/**
- * Lists RxDB cleanup tests to skip because they expect cleanup to erase
- * deleted records for good. In Mere's encrypted storage, each tab keeps an
- * in-memory copy and reads rows other tabs saved since it last checked.
- * Erasing a row leaves nothing to read, so a lagging tab keeps showing the
- * deleted record. With RxDB's Dexie storage, tabs read the same database
- * directly.
- */
-const NOT_SUPPORTED = [
-  'should have cleaned up the deleted document',
-  'should clean up all deleted documents when multiple are deleted',
-];
-
 installFakeBrowserStorage();
 jest.setTimeout(30000);
 
 const jestIt = globalThis.it;
 globalThis.it = ((name: string, fn: (this: unknown) => unknown) =>
-  (NOT_SUPPORTED.includes(name) ? jestIt.skip : jestIt)(
+  jestIt(
     name,
     () => fn.call({ timeout: () => undefined }) as Promise<void>,
   )) as typeof jestIt;
