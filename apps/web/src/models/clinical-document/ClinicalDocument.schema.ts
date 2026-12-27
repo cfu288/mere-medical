@@ -92,8 +92,10 @@ export const clinicalDocumentSchemaLiteral = {
   },
   // RxDB 17 Dexie requires top-level indexed fields in `required` (error DXE1).
   required: ['id', 'user_id', 'connection_record_id'],
-  // Keep a field every record has first, because RxDB leaves records without
-  // it out of lists and backups.
+  // Keep `user_id` first, because RxDB reads all records for a backup through
+  // the first index. An index leaves out records that lack its field, so
+  // putting `metadata.date` first would drop records without a date from
+  // backups.
   indexes: [
     'user_id',
     'connection_record_id',
