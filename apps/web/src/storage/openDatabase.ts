@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Decides which database is in use and changes it safely.
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
@@ -68,9 +69,10 @@ export async function readEncryptionMode(
 }
 
 /**
- * Opens the user's database at startup, one tab at a time. Finishes or undoes
- * any interrupted change before opening, and copies RxDB 13 records on the
- * first start after an update.
+ * Opens the user's database one tab at a time. Copies RxDB 13 records on the
+ * first start after an update. Tries again on the next start if that copy did
+ * not finish. Finishes any interrupted switch, or undoes it and throws
+ * `SwitchUndoneError`.
  */
 export function openAppDatabase(
   credentials: DatabaseCredentials,
@@ -129,10 +131,6 @@ async function deleteDatabasesExcept(databaseInUse: DatabaseId) {
   }
 }
 
-/**
- * Opens the database that Mere just switched to and checks its record counts.
- * Goes back to the previous database if that fails.
- */
 async function openAndVerifySwitch(
   state: Extract<StorageState, { phase: 'unconfirmed' }>,
   credentials: DatabaseCredentials,
@@ -141,7 +139,8 @@ async function openAndVerifySwitch(
   try {
     db = await openDatabase(state.slot, credentials, false);
     if (db && (await hasExpectedCounts(db, state.expectedCounts))) {
-      // Confirm durably before deleting the old copy so a mid-delete crash cannot make Mere roll back to a half-deleted copy.
+      // Confirm the switch before deleting the old database so a crash during
+      // deletion cannot revert Mere to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
       return db;
     }
@@ -155,10 +154,9 @@ async function openAndVerifySwitch(
 }
 
 /**
- * Starts turning password protection on or off by creating an empty database
- * of the other mode beside the current one, which stays in use. The caller
- * copies records into it; `switchToDatabase` switches to it and
- * `finishSwitch` checks it and deletes the old one.
+ * Creates an empty database for turning password protection on or off without
+ * changing the active database. After copying records into it, call
+ * `switchToDatabase` and `finishSwitch` to verify it and delete the old copy.
  */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,

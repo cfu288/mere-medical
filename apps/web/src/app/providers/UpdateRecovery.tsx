@@ -1,3 +1,6 @@
+// Renders the recovery screen when copying RxDB 13 records fails on this
+// device.
+
 import { useState } from 'react';
 import {
   downloadRxDb13Records,
@@ -8,7 +11,10 @@ import type { DatabaseCredentials } from '../../storage/storageState';
 
 type UpdateRecoveryProps = {
   credentials: DatabaseCredentials;
-  /** Provides diagnostic text that Mere copies to the clipboard; must not include record content. */
+  /**
+   * Provides diagnostic text that Mere copies to the clipboard. Callers must
+   * not include record content.
+   */
   details: string;
 };
 

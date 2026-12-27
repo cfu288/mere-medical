@@ -1,6 +1,5 @@
-// Detects open tabs still running the previous Mere release, because they could
-// change old records while those are being copied or deleted. Current tabs
-// identify themselves to the service worker, which counts the tabs that did not.
+// Detects open tabs still running the RxDB 13 release of Mere.
+// Those tabs could change old records while the update copies or deletes them.
 
 import { STORAGE_VERSION, TAB_MESSAGE } from './oldTabMessages';
 
@@ -27,8 +26,9 @@ export function announceCurrentTab(): void {
       announceToServiceWorker,
     );
     navigator.serviceWorker.addEventListener('message', (event) => {
-      // Reply to event.source; hard-reloaded tabs have no navigator.serviceWorker.controller.
       if (event.data?.type === TAB_MESSAGE.askRelease) {
+        // Reply to event.source because a hard-reloaded tab has no
+        // navigator.serviceWorker.controller.
         (event.source as ServiceWorker | null)?.postMessage({
           type: TAB_MESSAGE.runningThisRelease,
           storageVersion: STORAGE_VERSION,
@@ -59,7 +59,8 @@ function countOldTabs(): Promise<number | null> {
       type: TAB_MESSAGE.countOldTabs,
       storageVersion: STORAGE_VERSION,
     });
-    // Previous release's service worker ignores COUNT_OLD_TABS; timeout until ours takes over.
+    // The RxDB 13 service worker ignores this message. Resolve with null after
+    // COUNT_TIMEOUT_MS so this call does not hang.
     setTimeout(() => resolve(null), COUNT_TIMEOUT_MS);
   });
 }
@@ -84,9 +85,10 @@ export async function waitForNoOldTabs(
     const count = await countOldTabs();
     if (count !== null) onCount(count);
     if (count === 0) return;
-    // Stop waiting if no service worker controls this tab (for example, after a
-    // hard reload). This is safe because Mere compares the old database before
-    // and after the copy.
+    // Stop waiting after a hard reload because no service worker controls
+    // this tab, so no count arrives. Continuing is safe because the update
+    // compares the copy with the old records afterwards and discards it if
+    // they changed.
     if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) return;
     await new Promise((resolve) => setTimeout(resolve, COUNT_RETRY_MS));
   }

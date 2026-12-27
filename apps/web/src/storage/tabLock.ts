@@ -1,9 +1,13 @@
-// Tabs hold a shared lock while running. An exclusive operation asks other tabs to
-// reload and relies on the browser's Web Locks FIFO ordering so they wait until it finishes.
+// Every open tab holds a shared lock. An exclusive operation asks other tabs
+// to reload. The browser makes reloaded tabs wait for the lock until the
+// operation finishes.
 const TAB_LOCK = 'mere-db';
 const RELOAD_CHANNEL = 'mere-app';
 const OTHER_TABS_TIMEOUT_MS = 15_000;
-/** Identifies this tab because BroadcastChannel also delivers to other instances in the same tab. */
+/**
+ * Lets a tab ignore its own reload message. BroadcastChannel also delivers
+ * messages to other channel objects in the same tab.
+ */
 const TAB_ID = Math.random().toString(36).slice(2);
 
 let releaseSharedLock: (() => void) | undefined;
@@ -44,7 +48,8 @@ export async function withExclusiveTabLock<T>(
     { mode: 'exclusive', signal: AbortSignal.timeout(timeoutMs) },
     operation,
   );
-  // Request exclusive lock before releasing shared so no other tab slips in.
+  // Release the shared lock after queuing the exclusive request so no other tab
+  // can acquire a shared lock first.
   releaseSharedLock?.();
   releaseSharedLock = undefined;
   try {

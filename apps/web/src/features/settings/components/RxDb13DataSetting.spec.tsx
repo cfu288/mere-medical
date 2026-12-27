@@ -77,7 +77,7 @@ describe('RxDb13DataSetting', () => {
     { mode: 'plain' },
     { mode: 'encrypted', password: 'old password' },
   ] as const)(
-    'when a user downloads $mode records from the previous release, then downloadLegacy is called',
+    'when a user downloads $mode records from the previous release, then downloadRxDb13Records is called',
     async (credentials) => {
       jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
         exists: true,

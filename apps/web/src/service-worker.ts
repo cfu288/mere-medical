@@ -56,7 +56,8 @@ worker.addEventListener('message', (event) => {
           type: 'window',
           includeUncontrolled: true,
         });
-        // Service worker restarts clear tabIdsOnThisRelease; re-poll live tabs before counting.
+        // The browser can restart the service worker, which empties
+        // tabIdsOnThisRelease. Ask every tab for its release before counting.
         for (const tab of tabs)
           tab.postMessage({ type: TAB_MESSAGE.askRelease });
         await new Promise((resolve) => setTimeout(resolve, TAB_REPLY_WAIT_MS));

@@ -254,7 +254,7 @@ describe('opening the app database', () => {
     });
   });
 
-  it('if startFresh is called when no recovery is pending, then existing records are kept', async () => {
+  it('if startEmpty is called when no recovery is pending, then existing records are kept', async () => {
     const db = await start();
     await db.user_documents.insert({ id: 'a', name: 'Ada' });
     await close(db);
@@ -309,7 +309,7 @@ describe('opening the app database', () => {
     expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
   });
 
-  it('if both legacy databases exist with an encrypted fingerprint, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
+  it('if both RxDB 13 databases exist with an encrypted fingerprint, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'x', name: 'Leftover' },
     ]);
@@ -549,7 +549,7 @@ describe('opening the app database', () => {
       expect(await names(await start())).toEqual(['Ada']);
     });
 
-    it('when finishModeChange completes encryption, then all plain IndexedDB databases are deleted', async () => {
+    it('when finishSwitch completes encryption, then all plain IndexedDB databases are deleted', async () => {
       await rxDb13PlainCollection('user_documents', 0, [
         { id: 'a', name: 'Ada' },
       ]);

@@ -9,9 +9,8 @@ const IV_BYTES = 12;
 const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
 const HMAC_KEY_INFO = 'mere-rows/mac';
 /**
- * Separates the namespace from the record ID in the text that Mere hashes
- * into a row key, so that two different pairs never form the same text.
- * Changing it makes every saved row unreadable.
+ * Joins the namespace and record ID before hashing them into a row key.
+ * Changing this value makes every saved row unreadable.
  */
 const NAMESPACE_SEPARATOR = '\u0000';
 
@@ -203,13 +202,17 @@ async function subKeys(dataKey: Uint8Array) {
 }
 
 /**
- * Stores each record as its own encrypted row in IndexedDB. The password only
- * unlocks a random data key, which yields one key to encrypt rows and another to
- * hash collection and record IDs into row keys so IDs are not readable on disk.
+ * Stores each record as its own encrypted row in IndexedDB.
+ * The password unlocks a random data key that derives an encryption key and
+ * an HMAC key. The HMAC key hashes each namespace and record ID so IDs are
+ * not readable on disk.
  */
 export class RowStore {
   closed = false;
-  /** Holds the error when a disk save leaves memory out of sync, so Mere blocks saves until reload. */
+  /**
+   * Records the error when a write reached the disk but not memory. Callers
+   * refuse further saves until reload.
+   */
   failure?: Error;
   seq = 0;
   readonly stats: RowStoreStats = { rows: 0, damagedRecordCount: 0 };
@@ -317,7 +320,8 @@ export class RowStore {
   }
 
   private async load() {
-    // Read seq before scanning rows so the first readSince() catches writes from other tabs.
+    // Read seq before scanning rows so the first readUnreadRows() catches
+    // concurrent writes from other tabs.
     this.seq = await this.seqOnDisk();
     const internal = (await awaitRequest(
       this.idb.transaction(INTERNAL_STORE).objectStore(INTERNAL_STORE).getAll(),
@@ -325,7 +329,7 @@ export class RowStore {
     const damagedInternal = await this.decryptRows(internal);
     if (damagedInternal) throw new DamagedDatabaseError(damagedInternal);
     this.stats.rows = internal.length;
-    // Page rows to avoid holding all ciphertext and plaintext in memory at once.
+    // Read rows in pages so the encrypted rows are not all in memory at once.
     let lastKey: string | undefined;
     for (;;) {
       const range =
@@ -433,7 +437,7 @@ export class RowStore {
 
   /**
    * Encrypts and saves the given records in one transaction. The caller must
-   * already hold the cross-tab write lock and have applied other tabs' saves.
+   * already own the cross-tab write lock and apply other tabs' saves first.
    */
   async write(records: RowDoc[]) {
     if (this.closed) throw new Error('row store closed');
@@ -454,7 +458,8 @@ export class RowStore {
         };
       }),
     );
-    // Ask the browser to flush to disk so committed writes survive a crash, not just tab close.
+    // Ask the browser to flush writes to disk so committed data survives a
+    // crash, not just a tab close.
     const tx = this.idb.transaction(
       [META_STORE, ROWS_STORE, INTERNAL_STORE],
       'readwrite',
@@ -476,9 +481,11 @@ export class RowStore {
   }
 
   /**
-   * Permanently deletes the given records' rows; caller must hold the cross-tab write lock.
-   * Saves the prior save number when `remember` is true (deleted-record cleanup) so lagging
-   * tabs spot missed deletions, or clears it when false (version removal) to avoid false ones.
+   * Deletes the given records' rows permanently. The caller must have acquired
+   * the cross-tab write lock. When `recordErasure` is true, `erase()` saves
+   * `this.seq` as the erasure number. Other tabs read that number to detect
+   * erasures since they last read. When `recordErasure` is false, `erase()`
+   * clears the erasure number.
    */
   async erase(
     namespace: string,
@@ -499,7 +506,7 @@ export class RowStore {
     await awaitTransaction(tx);
   }
 
-  /** Returns which `ids` were erased after `seq` by comparing with disk rows, as erased rows leave nothing to read. */
+  /** Returns the `ids` missing from disk after an erasure past `seq`. */
   async erasedSince(
     seq: number,
     namespace: string,
@@ -519,7 +526,10 @@ export class RowStore {
     return ids.filter((_, i) => !savedKeys.has(keys[i]));
   }
 
-  /** Removes from memory parked records that another tab erased after `seq` before their collection opens. */
+  /**
+   * Removes waiting records from memory if another tab erased them after
+   * `seq`.
+   */
   async dropErasedWaitingRecords(seq: number) {
     for (const [namespace, docs] of this.waitingRecords) {
       const erased = await this.erasedSince(seq, namespace, [...docs.keys()]);

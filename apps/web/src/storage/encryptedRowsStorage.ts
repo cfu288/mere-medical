@@ -36,14 +36,15 @@ type MemoryInstance = RxStorageInstance<any, any, any> & {
 };
 
 /**
- * Creates an RxDB storage backed by encrypted rows in `store`. The storage
- * decrypts records into RxDB memory for queries, writes to `store` before
- * memory, and uses a lock so each tab applies other tabs' writes first.
+ * Creates an RxDB storage backed by encrypted rows in `store`. It loads
+ * decrypted records into RxDB memory for queries and writes to `store` before
+ * memory under a cross-tab lock.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,
 ): EncryptedRowsStorage {
-  // RxDB memory storage keys global state by databaseName; isolate each session.
+  // RxDB memory storage shares global state by databaseName, so each session
+  // needs its own suffix.
   const sessionId = Math.random().toString(36).slice(2, 10);
   const openInstances = new Map<string, MemoryInstance[]>();
   const loadedNamespaces = new Map<string, Promise<void>>();
@@ -97,8 +98,8 @@ export function getRxStorageEncryptedRows(
     }
   }
 
-  // Mark records erased by another tab as deleted here so open screens drop
-  // them; an erased row leaves nothing for applySavedRows() to read.
+  // Mark records erased by another tab as deleted so open screens drop them.
+  // An erased row leaves nothing for applySavedRows() to read.
   async function applyErasedRows(since: number) {
     await store.dropErasedWaitingRecords(since);
     for (const [namespace, [memoryInstance]] of openInstances) {
@@ -200,8 +201,8 @@ export function getRxStorageEncryptedRows(
             throw new Error('the encrypted storage does not store attachments');
           }
           memoryInstance.ensurePersistence?.();
-          // Find writes that conflict with newer data before saving, so rejected
-          // writes never reach the disk.
+          // Find writes that conflict with newer data before saving so rejected
+          // writes never reach disk.
           const categorized = categorizeBulkWriteRows(
             memoryInstance as any,
             primaryPath as any,
@@ -272,8 +273,8 @@ export function getRxStorageEncryptedRows(
     const closeOnce = async () => {
       removeInstance(namespace, memoryInstance);
       if (openInstances.has(namespace)) return memoryInstance.close();
-      // Return decrypted records to RowStore when the last open copy of a
-      // collection closes, so reopening it before the app reloads still finds them.
+      // Return decrypted records to RowStore when the last open copy closes so
+      // reopening the collection before reload still finds them.
       loadedNamespaces.delete(namespace);
       memoryInstance.ensurePersistence?.();
       const documents: Map<string, unknown> =

@@ -1,7 +1,7 @@
 // Browser tests use this file to check that updates keep existing user data.
 // Because the previous RxDB 13 release is not in this build, these helpers
-// write the plain or password-protected databases it would have left, filled
-// with demo records, and count remaining records in the plain stores.
+// write the plain or password-protected databases that it saved, filled with
+// demo records, and count remaining records in the plain stores.
 
 import { Page } from '@playwright/test';
 import demoData from '../../../web/src/assets/demo.json';
@@ -16,8 +16,8 @@ type Collection = {
 const versions = hashVersions as Record<string, Record<string, number>>;
 /**
  * Gives the seeds and the checks the same records, so a test can compare every
- * field after an update. The schema version is included because the previous
- * release put it in its database and collection names.
+ * field after an update. RxDB 13 included the schema version in its database
+ * and collection names.
  */
 export const demoCollections: Collection[] = demoData.collections.map(
   (collection) => ({
@@ -26,7 +26,7 @@ export const demoCollections: Collection[] = demoData.collections.map(
     docs: collection.docs as Record<string, unknown>[],
   }),
 );
-/** Lets a test tell a complete old copy from one that lost some records. */
+/** Lets a test distinguish a complete old copy from one that lost records. */
 export const demoDocumentCount = demoCollections.reduce(
   (total, collection) => total + collection.docs.length,
   0,
@@ -34,8 +34,8 @@ export const demoDocumentCount = demoCollections.reduce(
 
 /**
  * Opens the app's origin without starting the app. IndexedDB belongs to an
- * origin, so the old data must be written from there, and the app would start
- * its update or create its own databases before the old data is in place.
+ * origin, so tests must write old data there. Loading the app first would
+ * start an update or create new databases.
  */
 export async function openBlankPage(page: Page) {
   await page.route('**/__blank', (route) =>
@@ -50,7 +50,7 @@ export async function openBlankPage(page: Page) {
 /**
  * Puts the browser in the state of a user without a password who has not
  * updated yet. It writes to IndexedDB directly because the RxDB in this build
- * cannot create the stores that RxDB 13 left behind.
+ * cannot create the stores that RxDB 13 used.
  */
 export async function seedUnencryptedPreviousRelease(page: Page) {
   await openBlankPage(page);
@@ -97,9 +97,8 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
 
 /**
  * Puts the browser in the state of a user with a password who has not updated
- * yet. These users need their own seed because the previous release kept all
- * their records in one encrypted file, so the update reads them another way
- * and has to ask for the password first.
+ * yet. RxDB 13 stored all records for these users in one encrypted file. The
+ * update reads that file differently and asks for the password first.
  */
 export async function seedEncryptedPreviousRelease(
   page: Page,
@@ -189,8 +188,8 @@ export async function seedEncryptedPreviousRelease(
 }
 
 /**
- * Shows which databases an update created or kept, such as none for a wrong
- * password. It lists names because opening a missing database creates it.
+ * Shows which databases an update created or kept. It lists names because
+ * opening a missing database creates it.
  */
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>
@@ -198,9 +197,8 @@ export const databaseNames = (page: Page) =>
   );
 
 /**
- * Checks that an update leaves the old records in place until the user deletes
- * them. The app shows records from the new database, so its screens cannot
- * reveal that the old copy is gone.
+ * Counts old records left in the plain stores. The app shows records from
+ * the new database, so its screens cannot reveal that the old copy is gone.
  */
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {

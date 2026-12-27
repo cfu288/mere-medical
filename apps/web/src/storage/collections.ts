@@ -1,3 +1,5 @@
+// Registers the schema and migration strategies for each database collection.
+
 import { ClinicalDocumentSchema } from '../models/clinical-document/ClinicalDocument.collection';
 import { ClinicalDocumentMigrations } from '../models/clinical-document/ClinicalDocument.migration';
 import { ConnectionDocumentSchema } from '../models/connection-document/ConnectionDocument.collection';

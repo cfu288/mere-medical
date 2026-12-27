@@ -115,7 +115,7 @@ describe('backups', () => {
     }
   });
 
-  it('if exportLegacyBackup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
+  it('if exportRxDb13Backup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
     installFakeBrowserStorage();
     await rxDb13PlainCollection('user_documents', 1, [{ id: 'a' }]);
 

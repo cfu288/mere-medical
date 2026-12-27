@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Opens, closes, and deletes a single Mere database. This module isolates
-// which RxDB storage each mode uses (Dexie without a password, encrypted rows
-// with one), while openDatabase.ts decides which database is in use.
+// Opens, closes, and deletes a single Mere database. This module selects the
+// RxDB storage for each encryption mode: Dexie for plain databases and
+// encrypted rows for encrypted ones.
 
 import {
   addRxPlugin,
@@ -42,9 +42,8 @@ addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
- * Names the database Mere uses without a password. Never open the old
- * `mere_db` with this version: Dexie 4 rewrites its RxDB 13 stores in place,
- * so a rollback could no longer read them.
+ * Never open `mere_db` with this version. Dexie 4 rewrites RxDB 13 stores in
+ * place, so a rollback cannot read them.
  */
 export const PLAIN_DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
@@ -81,10 +80,10 @@ const openEncryptedDatabases = new Map<
   { store: RowStore; storage: EncryptedRowsStorage }
 >();
 
+// RxDB's dev-mode plugin rejects storage without a schema validator.
 async function withDevValidation<A, B>(
   storage: RxStorage<A, B>,
 ): Promise<RxStorage<A, B>> {
-  // RxDB's dev-mode refuses a storage without a schema validator.
   if (process.env.NODE_ENV !== 'development') return storage;
   const { wrappedValidateAjvStorage } = await import(
     'rxdb/plugins/validate-ajv'
@@ -117,7 +116,7 @@ export const openDemoDatabase = () =>
 async function openEncryptedDatabase(store: RowStore) {
   const storage = getRxStorageEncryptedRows(store);
   try {
-    // multiInstance is false: encrypted tabs sync through RowStore, not RxDB.
+    // Encrypted tabs sync through RowStore instead of RxDB multi-instance.
     const db = await openRxDatabase(store.name, storage, false);
     openEncryptedDatabases.set(store.name, { store, storage });
     return db;
@@ -157,8 +156,8 @@ export const damagedRecordCount = (db: AppDatabase) =>
 export async function flushDatabase(db: AppDatabase) {
   const encryptedDatabase = openEncryptedDatabases.get(db.name);
   if (encryptedDatabase) return encryptedDatabase.store.flush();
-  // Mere leaves RxDB's Dexie storage at default (possibly relaxed) durability.
-  // A strict no-op commit in each DB's unused attachments store flushes prior writes.
+  // Mere leaves RxDB's Dexie storage at default durability. A strict no-op
+  // commit in each database's unused attachments store flushes prior writes.
   const prefix = plainIdbPrefix(db.name);
   const names = [
     plainInternalIdb(db.name),
@@ -251,6 +250,6 @@ export async function createEncryptedWithSameKey(
 }
 
 export async function syncDatabase(db: AppDatabase) {
-  // Plain Dexie reads directly from IndexedDB; only encrypted databases can lag.
+  // Plain Dexie reads from IndexedDB. Only encrypted databases can lag.
   await openEncryptedDatabases.get(db.name)?.storage.sync();
 }

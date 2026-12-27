@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Reads the backup files that people export from Mere, including those from
-// earlier versions. Brings their records up to the current schemas and writes
-// them to a database. Also exports the records of the previous release when an
-// update cannot copy them.
+// This module reads Mere backup files and migrates records to the current
+// schemas. It writes migrated records into a database. It also exports RxDB 13
+// records when an update cannot copy them.
 
 import { createRxSchema, defaultHashSha256, type RxDatabase } from 'rxdb';
 import { copyInto } from './copyInto';
@@ -15,11 +14,6 @@ import {
 import hashVersions from './schemaHashVersions.json';
 import type { DatabaseCredentials } from './storageState';
 
-/**
- * Signals that a backup came from a schema this version of Mere does not
- * know. RxDB backups name schemas by hash, so Mere looks them up in
- * schemaHashVersions.json to pick migrations; add every shipped hash there.
- */
 export class UnknownBackupError extends Error {
   constructor(public readonly collection: string) {
     super(
@@ -96,7 +90,10 @@ export function copyBackupInto(
   return copyInto(db, batchesOf(records));
 }
 
-/** Upserts backup docs before removing extras so a mid-import failure never empties the DB. */
+/**
+ * Upserts backup documents before removing extra records. A mid-import failure
+ * then leaves existing data intact instead of emptying the database.
+ */
 export async function replaceRecordsInPlace(
   db: RxDatabase<any>,
   records: BackupRecords,

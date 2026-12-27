@@ -12,7 +12,6 @@ type PasswordFormProps = {
   onSubmitPassword: () => void;
 };
 
-/** Selects the screen for each startup state until the database is ready and the app replaces it. */
 export function StartupScreen({
   state,
   ...passwordForm
@@ -118,7 +117,6 @@ function PasswordScreen({
                 Unlock
               </button>
             </div>
-            {/* error message */}
             {error && (
               <div className="text-center text-red-500 dark:text-red-400">
                 {error}
@@ -150,7 +148,10 @@ function FailedScreen({ message }: { message: string }) {
   );
 }
 
-/** Covers the screen while waiting for previous-version tabs to close or copying RxDB 13 records; shows nothing on a normal start. */
+/**
+ * Covers the screen while waiting for previous-version tabs to close or
+ * copying RxDB 13 records. Shows nothing on a normal start.
+ */
 export function UpdateProgress({ step }: { step: OpeningStep }) {
   switch (step.name) {
     case 'starting':

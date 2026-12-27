@@ -1,17 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Copies records into another database for every flow that needs it: updating
-// from the previous release, turning the password on or off, and importing a
-// backup. Reads each record back and stops if one is missing or differs, so
-// that no flow continues with an incomplete copy.
+// Copies record batches into a target database and verifies every written
+// record. Throws on any mismatch so callers do not proceed with an incomplete
+// copy.
 
 import type { RxDatabase } from 'rxdb';
 
 export type CopyBatch = { collection: string; docs: any[] };
 
 /**
- * Checks that a copied record kept everything the source record had; extra
- * fields in the stored record are fine because RxDB can add schema defaults
- * on insert.
+ * Verifies that `stored` has every defined field from `source`. It allows
+ * extra fields in `stored` because RxDB can add schema defaults on insert.
  */
 export function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {

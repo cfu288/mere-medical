@@ -127,7 +127,7 @@ describe('RowStore', () => {
     );
   });
 
-  it('when one tab writes updates, then readSince on a second tab returns unread changes and syncs seq', async () => {
+  it('when one tab writes updates, then readUnreadRows on a second tab returns unread changes and syncs seq', async () => {
     const first = await create();
     const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
@@ -145,7 +145,7 @@ describe('RowStore', () => {
     expect(second.seq).toBe(first.seq);
   });
 
-  it('if a row from another tab is damaged, then readSince returns valid rows and counts the damaged record', async () => {
+  it('if a row from another tab is damaged, then readUnreadRows returns valid rows and counts the damaged record', async () => {
     const first = await create();
     const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
     await first.write([

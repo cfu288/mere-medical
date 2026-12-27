@@ -51,19 +51,6 @@ export function getOpenErrorMessage(
   }
 }
 
-/**
- * Tracks what the unlock/startup screen shows while the database opens. Each
- * action only works from the states listed here and does nothing from any other
- * state.
- *
- * - ENCRYPTION_CHECKED: checking-encryption -> locked | opening
- * - CANNOT_START: any state except ready -> failed
- * - PASSWORD_EDITED: stays locked
- * - PASSWORD_SUBMITTED: locked | needs-recovery -> opening
- * - PROGRESS: stays opening
- * - OPENED: opening -> ready
- * - OPEN_FAILED: opening -> needs-recovery | locked | failed
- */
 export function startupReducer(
   state: StartupState,
   action: StartupAction,

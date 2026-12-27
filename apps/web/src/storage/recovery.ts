@@ -1,7 +1,6 @@
-// Gives people a way forward when copying records from the previous release
-// fails or leaves old records behind. The recovery screen and Settings call
-// these helpers to retry the copy, download old records, start empty, or
-// delete the old records.
+// Provides recovery helpers when copying RxDB 13 records fails or leaves old
+// databases on the device. The recovery screen and Settings call them to retry
+// the copy, download old records, start empty, or delete RxDB 13 databases.
 
 import { exportRxDb13Backup } from './backup';
 import { databaseCollections } from './collections';
@@ -45,8 +44,8 @@ export async function downloadRxDb13Records(
 }
 
 /**
- * Deletes `mode`'s new databases and marks Mere ready to start empty; Mere
- * leaves the RxDB 13 records on the device.
+ * Deletes the new databases for `mode` and marks storage ready to start empty.
+ * Mere leaves the RxDB 13 records on the device.
  */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
@@ -58,8 +57,8 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Deletes the RxDB 13 databases permanently from the device and clears Mere's
- * saved legacy reference once copying is done.
+ * Permanently deletes all RxDB 13 databases from the device. If copying is
+ * finished, this also clears the saved `rxDb13Database` entry from state.
  */
 export async function deleteRxDb13Databases(): Promise<void> {
   await deleteRxDb13Plain();

@@ -1,3 +1,6 @@
+// Jest uses this config to run RxDB's storage test suite against Mere's
+// encrypted storage. It remaps RxDB's internal test imports to the
+// installed rxdb package.
 const { join } = require('path');
 const base = require('../jest.config.ts');
 

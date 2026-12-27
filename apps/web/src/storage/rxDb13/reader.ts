@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Reads documents from the previous Mere release (RxDB 13) directly from IndexedDB without
-// loading RxDB 13 (unencrypted Dexie databases or encrypted LokiJS decrypted with the user's
-// password), runs Mere's schema migration strategies to the current version, and never writes.
+// Reads RxDB 13 documents from IndexedDB without loading RxDB 13. It migrates
+// each document to the current schema version. It never writes to IndexedDB.
 
 import { idbExists, openExistingIdb } from '../idb';
 import type { DatabaseCredentials } from '../storageState';
@@ -64,7 +63,7 @@ export async function migrateDocument(
   return migrated;
 }
 
-// RxDB 13 Dexie stored a field name that starts with "|" as "__".
+// RxDB 13 Dexie encoded a leading "|" in a field name or segment as "__".
 function restoreDexieFieldNames(value: any): any {
   if (!value || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(restoreDexieFieldNames);
@@ -119,7 +118,7 @@ async function decryptLokiFile(
   const file = await rxDb13LokiFile();
   if (file === undefined) return undefined;
   if (!password) throw new RxDb13PasswordError();
-  // sylviejs swaps URL-safe base64 chars: "_" is "+" and "-" is "/".
+  // sylviejs swaps URL-safe base64 characters: "_" is "+" and "-" is "/".
   const binary = atob(file.replace(/_/g, '+').replace(/-/g, '/'));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -161,8 +160,8 @@ async function decryptLokiFile(
   };
 }
 
-// Returns the collection versions listed in _rxdb_internal so Mere skips unlisted stores,
-// which can hold removed docs.
+// Reads active collection versions from _rxdb_internal. Callers skip unlisted
+// stores because they can contain removed documents.
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {
@@ -225,7 +224,8 @@ export async function streamRxDb13Records(
       .find((collection: any) => collection.name === `${name}-${version}`)
       .data.filter((doc: any) => !doc._deleted)
       .map(({ $loki, meta, ...doc }: any) => doc)
-      // Match RxDB 13's primary-key migration order so first-wins deduplication agrees.
+      // RxDB 13 migrated records in ascending ID order. Matching that order
+      // ensures first-wins deduplication keeps the same record.
       .sort((left: any, right: any) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );
@@ -254,7 +254,7 @@ export async function streamRxDb13Records(
   }
   return {
     batches: batches(),
-    yieldedCounts: yieldedCounts,
+    yieldedCounts,
     signature: file?.signature,
   };
 }

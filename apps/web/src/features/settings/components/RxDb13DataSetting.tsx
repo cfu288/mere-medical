@@ -1,3 +1,6 @@
+// This component renders a Settings row when RxDB 13 databases remain on the
+// device. Users can download uncopied records or delete the old databases.
+
 import { useEffect, useState } from 'react';
 import {
   deleteRxDb13Databases,

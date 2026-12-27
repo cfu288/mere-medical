@@ -8,16 +8,16 @@ export function awaitRequest<T>(idbRequest: IDBRequest<T>): Promise<T> {
 export function awaitTransaction(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    // The browser leaves tx.error null after an explicit tx.abort().
     tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
+    // The browser leaves tx.error null after an explicit tx.abort().
     tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
   });
 }
 
 /**
  * Checks whether an IndexedDB database exists without creating it.
- * Firefox < 126 lacks `indexedDB.databases()`; aborting the initial versionchange
- * leaves no database in the browser.
+ * Firefox < 126 lacks `indexedDB.databases()`.
+ * Aborting the initial versionchange leaves no database in the browser.
  */
 export function idbExists(name: string): Promise<boolean> {
   return new Promise((resolve, reject) => {

@@ -1,7 +1,5 @@
-// Seeds IndexedDB with any saved app state so tests can start from states
-// Mere would refuse to write itself, such as an unknown phase. It writes
-// directly to the database without going through the reducer.
-
+// Writes any value as the saved storage state, including invalid ones
+// that the app would refuse to save.
 export function saveStorageState(state: unknown): Promise<void> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('mere_app_state', 1);

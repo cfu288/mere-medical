@@ -1,12 +1,12 @@
 /**
- * Identifies this Mere release, so the service worker can count tabs that
- * still run an older one.
+ * Identifies the current Mere release so the service worker can count tabs
+ * running an older release.
  */
 export const STORAGE_VERSION = 'storage-2';
 
 /**
- * Names the messages that Mere tabs and the service worker send each other to
- * find tabs still running an older release.
+ * Mere tabs and the service worker exchange these messages to find tabs
+ * running an older release.
  */
 export const TAB_MESSAGE = {
   runningThisRelease: 'RUNNING_THIS_RELEASE',

@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Moves a user's records from the previous release (RxDB 13) into the new
-// database once during an update, without losing any. Keeps the old
-// database until a later start confirms the new one works and the old one
-// has not changed.
+// Copies RxDB 13 records into the new database during an update. Retries on a
+// later start if needed. Keeps the RxDB 13 database until a later start finds
+// that the new database opens with records and the old one is unchanged.
 
 import { databaseCollections } from '../collections';
 import { copyInto } from '../copyInto';
@@ -65,6 +64,8 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
+// An encrypted file counts as having records, because Mere cannot look inside
+// it without the password.
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
@@ -88,7 +89,8 @@ export async function rxDb13Fingerprint(mode: EncryptionMode): Promise<string> {
         }
         const tx = idb.transaction(stores);
         const counts = stores.map((store) => tx.objectStore(store).count());
-        // Counts miss in-place edits; RxDB 13's [_meta.lwt+id] index advances on every write.
+        // A count does not change on an in-place edit, so also read the newest
+        // save time from the [_meta.lwt+id] index.
         const newest = stores.map((store) => {
           const objectStore = tx.objectStore(store);
           return objectStore.indexNames.contains(LAST_WRITE_INDEX)
@@ -154,13 +156,15 @@ export async function copyRxDb13Records(
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
     throw new EncryptionModeChangedError();
   }
-  // Read the old records first so a wrong password fails before anything is changed or deleted.
+  // Read the old records first so a wrong password fails before anything is
+  // changed or deleted.
   const rxDb13Records = await streamRxDb13Records(
     credentials,
     databaseCollections as any,
   );
   console.debug('storage: copying the records from before the update');
-  // Identify the exact old file that was read so a later save by an old tab is noticed.
+  // Identify the exact old file that was read so a later save by an old tab is
+  // noticed.
   const fingerprint =
     rxDb13Records.signature ?? (await rxDb13Fingerprint(mode));
   await updateStorageState({ type: 'COPY_STARTED', mode });
@@ -183,7 +187,8 @@ export async function copyRxDb13Records(
   } catch (e) {
     await closeDatabase(db);
     if (e instanceof OldTabChangedRecordsError) {
-      // An open old tab is not a failed copy, so do not count this try toward the attempt limit.
+      // An open old tab is not a failed copy, so do not count this attempt
+      // toward the attempt limit.
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }
@@ -201,10 +206,12 @@ async function hasRecords(db: AppDatabase) {
   return counts.some((count) => count > 0);
 }
 
-// Deletes the RxDB 13 copy on the first start after the copy, once the new
-// database opens with records.
-// Keeps it, with no time limit, whenever it might hold records the new database
-// lacks.
+/**
+ * Runs at each start. Deletes the RxDB 13 database only when the new database
+ * has records with none damaged, no old tab may be open, and the RxDB 13
+ * database has not changed since the copy. Otherwise keeps the RxDB 13
+ * database, because it might contain records that the new one lacks.
+ */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,
 ): Promise<void> {
