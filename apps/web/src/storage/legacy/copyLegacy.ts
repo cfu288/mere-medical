@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Moves a user's records from the previous release (RxDB 13) into the new
+// database once during an update, without losing any. Keeps the old
+// database until a later start confirms the new one works and the old one
+// has not changed.
+
 import { databaseCollections } from '../collections';
 import { copyInto } from '../copyInto';
 import {

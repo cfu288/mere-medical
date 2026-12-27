@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Opens, closes, and deletes a single Mere database. This module isolates
+// which RxDB storage each mode uses (Dexie without a password, encrypted rows
+// with one), while openDatabase.ts decides which database is in use.
+
 import {
   addRxPlugin,
   createRxDatabase,

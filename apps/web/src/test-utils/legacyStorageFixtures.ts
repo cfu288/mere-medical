@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Builds test fixtures that match the IndexedDB data left by the previous
+// Mere release (RxDB 13), in plain or password-protected form. Because RxDB 13
+// is no longer installed, these helpers write the raw databases by hand so
+// unit tests can verify that Mere reads and migrates them without losing data.
+
 import { request } from '../storage/idb';
 import { legacyDexieIdb } from '../storage/legacy/names';
 

@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Copies records into another database for every flow that needs it: updating
+// from the previous release and importing a backup. Reads each record back and
+// stops if one is missing or differs, so that no flow continues with an
+// incomplete copy.
+
 import type { RxDatabase } from 'rxdb';
 
 export type CopyBatch = { collection: string; docs: any[] };

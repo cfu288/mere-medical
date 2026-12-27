@@ -1,3 +1,8 @@
+// Gives people a way forward when copying records from the previous release
+// fails or leaves old records behind. The recovery screen and Settings call
+// these helpers to retry the copy, download old records, start empty, or
+// delete the old records.
+
 import { exportLegacyBackup } from './backup';
 import { databaseCollections } from './collections';
 import { deleteLegacyLokiFile, deleteLegacyPlain } from './legacy/names';

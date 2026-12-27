@@ -1,3 +1,8 @@
+// Browser tests use this file to check that updates keep existing user data.
+// Because the previous RxDB 13 release is not in this build, these helpers
+// write the plain or password-protected databases it would have left, filled
+// with demo records, and count remaining records in the plain stores.
+
 import { Page } from '@playwright/test';
 import demoData from '../../../web/src/assets/demo.json';
 import hashVersions from '../../../web/src/storage/schemaHashVersions.json';

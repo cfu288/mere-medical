@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Reads the backup files that people export from Mere, including those from
+// earlier versions. Brings their records up to the current schemas and writes
+// them to a database. Also exports the records of the previous release when an
+// update cannot copy them.
+
 import { createRxSchema, defaultHashSha256, type RxDatabase } from 'rxdb';
 import { copyInto } from './copyInto';
 import {

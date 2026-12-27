@@ -1,3 +1,8 @@
+// Downloads RxDB's own storage tests for CI to run against Mere's custom
+// RxDB storage. Mere's storage relies on RxDB internals that can change in
+// any release, and the RxDB npm package omits these test files, so this
+// script fetches them for the installed version.
+
 const { mkdirSync, writeFileSync } = require('fs');
 const { join } = require('path');
 const { version } = require('rxdb/package.json');
@@ -8,7 +13,6 @@ const FILES = [
 ];
 const dir = join(__dirname, '../../../tmp/rxdb-storage-suite');
 
-/** Fetches test files from the installed RxDB release because the npm package omits them. */
 async function download() {
   mkdirSync(dir, { recursive: true });
   for (const file of FILES) {

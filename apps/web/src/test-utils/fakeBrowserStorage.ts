@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Provides browser storage stand-ins for Jest tests running in jsdom, which
+// lacks APIs that Mere storage code needs to coordinate tabs on one device.
+// Installs fresh IndexedDB and Web Locks, plus Node's BroadcastChannel.
+
 import { Dexie } from 'dexie';
 import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
