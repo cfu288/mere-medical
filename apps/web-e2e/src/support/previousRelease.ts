@@ -15,8 +15,9 @@ type Collection = {
 
 const versions = hashVersions as Record<string, Record<string, number>>;
 /**
- * The demo records with the schema version of each collection. The seed
- * functions below write them in the RxDB 13 format.
+ * Stores the demo data alongside each collection's schema version. RxDB 13 put
+ * that version in its database and collection names, so tests need it to
+ * recreate the old data.
  */
 export const demoCollections: Collection[] = demoData.collections.map(
   (collection) => ({
@@ -45,8 +46,9 @@ export async function openBlankPage(page: Page) {
 }
 
 /**
- * Sets up a browser as a user without a password who has not updated yet, for
- * update tests. Navigates the page to a blank route before writing data.
+ * Stores the demo data the way RxDB 13 did for a user without a password, so a
+ * test can check that the update keeps every record. Call it before opening
+ * the app, because opening the app starts the update.
  */
 export async function seedUnencryptedPreviousRelease(page: Page) {
   await openBlankPage(page);
@@ -92,8 +94,9 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
 }
 
 /**
- * Sets up a browser as a user with a password who has not updated yet, for
- * update tests. Encrypts the old records into one file and navigates first.
+ * Stores the demo data the way RxDB 13 did for a user with a password, in one
+ * encrypted file, so a test can check that the update keeps every record. Call
+ * it before opening the app.
  */
 export async function seedEncryptedPreviousRelease(
   page: Page,
