@@ -78,7 +78,9 @@ export function getRxStorageEncryptedRows(
     const seqBefore = store.seq;
     try {
       await applySavedRows();
-      if (store.seq > seqBefore) await applyErasedRows(seqBefore);
+      if (store.seq > seqBefore) {
+        await applyErasedRows(seqBefore);
+      }
     } catch (e) {
       store.seq = seqBefore;
       throw e;
@@ -96,8 +98,9 @@ export function getRxStorageEncryptedRows(
     for (const [namespace, rows] of byNamespace) {
       const memoryInstance = openInstances.get(namespace)?.[0];
       if (!memoryInstance) {
-        for (const row of rows)
+        for (const row of rows) {
           store.addWaitingRecord(namespace, row.id, row.doc);
+        }
         continue;
       }
       const documents = currentDocuments(memoryInstance);
@@ -107,7 +110,9 @@ export function getRxStorageEncryptedRows(
           previous: documents.get(row.id),
           document: row.doc as any,
         }));
-      if (!writes.length) continue;
+      if (!writes.length) {
+        continue;
+      }
       const result = await memoryInstance.bulkWrite(
         writes,
         'encrypted-rows-catch-up',
@@ -141,7 +146,9 @@ export function getRxStorageEncryptedRows(
             _rev: createRevision(sessionId, previous),
           },
         }));
-      if (!writes.length) continue;
+      if (!writes.length) {
+        continue;
+      }
       const result = await memoryInstance.bulkWrite(
         writes,
         'encrypted-rows-erased',
@@ -156,7 +163,9 @@ export function getRxStorageEncryptedRows(
 
   function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
     return navigator.locks.request(writeLock, async () => {
-      if (writeFailure) throw writeFailure;
+      if (writeFailure) {
+        throw writeFailure;
+      }
       await applyOtherTabsSaves();
       return fn();
     }) as Promise<T>;
@@ -175,26 +184,35 @@ export function getRxStorageEncryptedRows(
   }
 
   const syncInBackground = () => {
-    if (!store.closed)
+    if (!store.closed) {
       void withWriteLock(async () => undefined).catch(() => undefined);
+    }
   };
   const onVisible = () => {
-    if (document.visibilityState === 'visible') syncInBackground();
+    if (document.visibilityState === 'visible') {
+      syncInBackground();
+    }
   };
   channel.onmessage = syncInBackground;
   document.addEventListener('visibilitychange', onVisible);
   const poll = setInterval(async () => {
-    if (store.closed || document.visibilityState !== 'visible') return;
-    if ((await store.seqOnDisk().catch(() => store.seq)) > store.seq)
+    if (store.closed || document.visibilityState !== 'visible') {
+      return;
+    }
+    if ((await store.seqOnDisk().catch(() => store.seq)) > store.seq) {
       syncInBackground();
+    }
   }, POLL_MS);
 
   function removeInstance(namespace: string, memoryInstance: MemoryInstance) {
     const remaining = (openInstances.get(namespace) ?? []).filter(
       (instance) => instance !== memoryInstance,
     );
-    if (remaining.length) openInstances.set(namespace, remaining);
-    else openInstances.delete(namespace);
+    if (remaining.length) {
+      openInstances.set(namespace, remaining);
+    } else {
+      openInstances.delete(namespace);
+    }
   }
 
   function wrapMemoryInstance(
@@ -244,7 +262,9 @@ export function getRxStorageEncryptedRows(
             if (result.error.length !== categorized.errors.length) {
               throw new Error('memory and disk disagree on conflicts');
             }
-            if (acceptedWrites.length) channel.postMessage(store.seq);
+            if (acceptedWrites.length) {
+              channel.postMessage(store.seq);
+            }
             return result;
           });
         }),
@@ -261,7 +281,9 @@ export function getRxStorageEncryptedRows(
           const ids = [...currentDocuments(memoryInstance)]
             .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
             .map(([id]) => id);
-          if (!ids.length) return true;
+          if (!ids.length) {
+            return true;
+          }
           await store.erase(namespace, ids, { recordErasure: true });
           return blockSavesOnFailure(() =>
             memoryInstance.cleanup(minimumDeletedTime),
@@ -271,8 +293,9 @@ export function getRxStorageEncryptedRows(
         await withWriteLock(() =>
           blockSavesOnFailure(async () => {
             const ids = [...currentDocuments(memoryInstance).keys()];
-            if (!store.closed)
+            if (!store.closed) {
               await store.erase(namespace, ids, { recordErasure: false });
+            }
             removeInstance(namespace, memoryInstance);
             loadedNamespaces.delete(namespace);
             await memoryInstance.remove();
@@ -284,14 +307,18 @@ export function getRxStorageEncryptedRows(
     };
     const closeOnce = async () => {
       removeInstance(namespace, memoryInstance);
-      if (openInstances.has(namespace)) return memoryInstance.close();
+      if (openInstances.has(namespace)) {
+        return memoryInstance.close();
+      }
       // Return decrypted records to RowStore when the last open copy closes so
       // reopening the collection before reload still finds them.
       loadedNamespaces.delete(namespace);
       const documents = currentDocuments(memoryInstance);
-      if (!store.closed)
-        for (const [id, doc] of documents)
+      if (!store.closed) {
+        for (const [id, doc] of documents) {
           store.addWaitingRecord(namespace, id, doc);
+        }
+      }
       await memoryInstance.remove();
       documents.clear();
       for (const index of Object.values<any>(
@@ -309,7 +336,9 @@ export function getRxStorageEncryptedRows(
     async createStorageInstance(
       params: RxStorageInstanceCreationParams<any, any>,
     ) {
-      if (store.closed) throw new Error('row store closed');
+      if (store.closed) {
+        throw new Error('row store closed');
+      }
       const namespace = namespaceOf(params);
       const memoryInstance = (await memory.createStorageInstance({
         ...params,

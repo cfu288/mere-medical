@@ -58,6 +58,22 @@ describe('RowStore', () => {
     },
   );
 
+  it('if a store with the same name already exists, then createWithSameKey throws and existing records stay readable', async () => {
+    const existing = await create('correct horse');
+    await existing.write([
+      { namespace: NAMESPACE, id: 'a', doc: { id: 'a', text: 'hello' } },
+    ]);
+    existing.close();
+    const source = await RowStore.open('source', 'another password');
+
+    await expect(RowStore.createWithSameKey(source, NAME)).rejects.toThrow();
+
+    const reopened = await RowStore.open(NAME, 'correct horse');
+    expect(reopened.takeWaitingRecords(NAMESPACE)).toEqual([
+      { id: 'a', text: 'hello' },
+    ]);
+  });
+
   it('when a document is written, then no id, namespace, or content is readable in stored rows', async () => {
     const store = await create();
     await store.write([

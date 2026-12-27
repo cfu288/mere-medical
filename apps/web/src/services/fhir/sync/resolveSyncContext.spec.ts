@@ -177,7 +177,9 @@ describe('contextAfterRefresh', () => {
       connection: connectionOf(stored),
       useProxy: false,
     });
-    if (!resolved.ok) throw new Error('expected a resolved context');
+    if (!resolved.ok) {
+      throw new Error('expected a resolved context');
+    }
 
     stored['access_token'] = 'fresh-token';
 

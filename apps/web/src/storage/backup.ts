@@ -44,11 +44,17 @@ export async function readBackup(
 ): Promise<BackupRecords> {
   const versionsByHash = hashVersions as Record<string, Record<string, number>>;
   const records: BackupRecords = {};
-  if (!Array.isArray(dump?.collections)) throw new NotABackupError();
+  if (!Array.isArray(dump?.collections)) {
+    throw new NotABackupError();
+  }
   for (const collection of dump.collections) {
     const spec = specs[collection?.name];
-    if (!spec) continue;
-    if (!Array.isArray(collection.docs)) throw new NotABackupError();
+    if (!spec) {
+      continue;
+    }
+    if (!Array.isArray(collection.docs)) {
+      throw new NotABackupError();
+    }
     // Backups made with RxDB 13 name the schema only by its hash.
     const version: unknown =
       collection.schemaVersion ??
@@ -67,14 +73,17 @@ export async function readBackup(
       new Set(),
     );
   }
-  if (!Object.keys(records).length) throw new NotABackupError();
+  if (!Object.keys(records).length) {
+    throw new NotABackupError();
+  }
   return records;
 }
 
 function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
   for (const [collection, docs] of Object.entries(records)) {
-    for (let i = 0; i < docs.length; i += size)
+    for (let i = 0; i < docs.length; i += size) {
       yield { collection, docs: docs.slice(i, i + size) };
+    }
   }
 }
 

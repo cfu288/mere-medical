@@ -164,7 +164,9 @@ function PasswordPromptModal({
     () => setToggleModal(false),
   );
   const close = () => {
-    if (!isProcessing && !needsReload) setToggleModal(false);
+    if (!isProcessing && !needsReload) {
+      setToggleModal(false);
+    }
   };
 
   return (
@@ -213,7 +215,9 @@ function DatabasePasswordModal({
     () => setToggleModal(false),
   );
   const close = () => {
-    if (!isProcessing && !needsReload) setToggleModal(false);
+    if (!isProcessing && !needsReload) {
+      setToggleModal(false);
+    }
   };
 
   return (
@@ -284,7 +288,9 @@ function MigrationError({
   error: string;
   needsReload: boolean;
 }) {
-  if (!error) return null;
+  if (!error) {
+    return null;
+  }
   return (
     <div role="alert" className="px-4 py-2 text-red-600 dark:text-red-400">
       <p>{error}</p>

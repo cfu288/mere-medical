@@ -28,7 +28,8 @@
       "rules": {
         "@typescript-eslint/consistent-type-definitions": "off",
         "@typescript-eslint/no-extra-semi": "error",
-        "no-extra-semi": "off"
+        "no-extra-semi": "off",
+        "curly": ["warn", "all"]
       }
     },
     {
@@ -36,7 +37,8 @@
       "extends": ["plugin:@nx/javascript"],
       "rules": {
         "@typescript-eslint/no-extra-semi": "error",
-        "no-extra-semi": "off"
+        "no-extra-semi": "off",
+        "curly": ["warn", "all"]
       }
     }
   ]

@@ -145,8 +145,9 @@ describe('encryption migration with background sync', () => {
       () => {
         const dispatch = useSyncJobDispatchContext();
         const migration = useEncryptionMigration(jest.fn());
-        if (!dispatch)
+        if (!dispatch) {
           throw new Error('SyncJobProvider is required for this test');
+        }
         return { dispatch, migration };
       },
       { wrapper: SyncJobProvider },
@@ -171,7 +172,9 @@ describe('encryption migration with background sync', () => {
       // Keep the copy open until the in-flight request writes to the source.
       // Without the wait, this write lands after the dump and is then deleted.
       const importJSON = target.importJSON.getMockImplementation();
-      if (!importJSON) throw new Error('Import stub is required');
+      if (!importJSON) {
+        throw new Error('Import stub is required');
+      }
       target.importJSON.mockImplementation(async (dump) => {
         await written.promise;
         return importJSON(dump);
@@ -439,13 +442,17 @@ describe('encryption migration with background sync', () => {
         .mockResolvedValue(false);
       const originalInsert =
         source.clinical_documents.insert.getMockImplementation();
-      if (!originalInsert) throw new Error('Insert stub is required');
+      if (!originalInsert) {
+        throw new Error('Insert stub is required');
+      }
       source.clinical_documents.insert.mockImplementation(async (doc) => {
         await originalInsert(doc);
         written.resolve();
       });
       const originalImport = target.importJSON.getMockImplementation();
-      if (!originalImport) throw new Error('Import stub is required');
+      if (!originalImport) {
+        throw new Error('Import stub is required');
+      }
       target.importJSON.mockImplementation(async (dump) => {
         await written.promise;
         return originalImport(dump);
@@ -453,8 +460,9 @@ describe('encryption migration with background sync', () => {
       const previousFetch = globalThis.fetch;
       globalThis.fetch = jest.fn(async (input) => {
         const url = String(input);
-        if (url.endsWith('Binary/error'))
+        if (url.endsWith('Binary/error')) {
           throw new Error('Attachment request failed');
+        }
         if (url.endsWith('Binary/slow')) {
           attachmentStarted.resolve();
           await response.promise;

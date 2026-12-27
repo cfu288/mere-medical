@@ -8,7 +8,10 @@ import {
   resetCopyAttempts,
   startEmpty,
 } from '../../storage/recovery';
-import type { EncryptionMode } from '../../storage/storageState';
+import type {
+  DatabaseCredentials,
+  EncryptionMode,
+} from '../../storage/storageState';
 import { useRunWithErrorMessage } from '../../shared/hooks/useRunWithErrorMessage';
 
 type UpdateRecoveryProps = {
@@ -23,6 +26,8 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   );
   const buttonClass =
     'bg-primary-700 hover:bg-primary-500 w-full rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-50';
+  const credentials: DatabaseCredentials =
+    mode === 'encrypted' ? { mode, password } : { mode };
 
   return (
     <div
@@ -61,13 +66,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
         type="button"
         disabled={busy}
         className={buttonClass}
-        onClick={() =>
-          run(() =>
-            downloadRxDb13Records(
-              mode === 'encrypted' ? { mode, password } : { mode },
-            ),
-          )
-        }
+        onClick={() => run(() => downloadRxDb13Records(credentials))}
       >
         Download my records
       </button>

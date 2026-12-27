@@ -25,6 +25,7 @@ import {
   damagedRecordCount,
   deleteOpenDatabase,
   ENCRYPTED_DATABASE_NAME,
+  flushDatabase,
 } from './database';
 import {
   EncryptionModeChangedError,
@@ -78,7 +79,11 @@ jest.mock('./copyInto', () => {
 });
 jest.mock('./database', () => {
   const actual = jest.requireActual('./database');
-  return { ...actual, damagedRecordCount: jest.fn(actual.damagedRecordCount) };
+  return {
+    ...actual,
+    damagedRecordCount: jest.fn(actual.damagedRecordCount),
+    flushDatabase: jest.fn(actual.flushDatabase),
+  };
 });
 jest.mock('./oldTabs', () => ({
   ...jest.requireActual('./oldTabs'),
@@ -111,10 +116,15 @@ describe('opening the app database', () => {
     jest
       .mocked(damagedRecordCount)
       .mockImplementation(jest.requireActual('./database').damagedRecordCount);
+    jest
+      .mocked(flushDatabase)
+      .mockImplementation(jest.requireActual('./database').flushDatabase);
   });
 
   afterEach(async () => {
-    for (const db of [...open]) await close(db).catch(() => undefined);
+    for (const db of [...open]) {
+      await close(db).catch(() => undefined);
+    }
     jest.restoreAllMocks();
   });
 
@@ -169,6 +179,25 @@ describe('opening the app database', () => {
     expect(await readEncryptionMode(true)).toBe('plain');
   });
 
+  it('if the old setting says no password but only password-protected RxDB 13 records exist, then Mere asks for the password', async () => {
+    await rxDb13EncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'Ada' }],
+    });
+
+    expect(await readEncryptionMode(false)).toBe('encrypted');
+  });
+
+  it('if the old setting says no password and both kinds of RxDB 13 records exist, then the setting decides and the mode is plain', async () => {
+    await rxDb13EncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'old' }],
+    });
+    await rxDb13PlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+
+    expect(await readEncryptionMode(false)).toBe('plain');
+  });
+
   describe('with unencrypted data from before the upgrade', () => {
     beforeEach(() =>
       rxDb13PlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
@@ -219,7 +248,9 @@ describe('opening the app database', () => {
       const unreadable = rxDb13DexieIdb('user_documents', 0);
       const realOpen = indexedDB.open.bind(indexedDB);
       jest.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
-        if (name === unreadable) throw new Error('cannot open');
+        if (name === unreadable) {
+          throw new Error('cannot open');
+        }
         return realOpen(name, version);
       });
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -244,10 +275,11 @@ describe('opening the app database', () => {
 
     it('if the previous release writes during copying, then copying is cancelled and retried on the next start', async () => {
       const onProgress = ({ name }: OpeningStep) => {
-        if (name === 'copying')
+        if (name === 'copying') {
           void rxDb13PlainCollection('user_documents', 0, [
             { id: 'b', name: 'Bob' },
           ]);
+        }
       };
 
       await expect(
@@ -409,7 +441,9 @@ describe('opening the app database', () => {
       await close(db);
       const realOpen = indexedDB.open.bind(indexedDB);
       jest.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
-        if (name === old) throw new Error('cannot open');
+        if (name === old) {
+          throw new Error('cannot open');
+        }
         return realOpen(name, version);
       });
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -553,7 +587,9 @@ describe('opening the app database', () => {
       });
       await target.user_documents.insert({ id: 'a', name: 'Ada' });
       await switchToDatabase(target);
-      if (loseRecords) await target.user_documents.find().remove();
+      if (loseRecords) {
+        await target.user_documents.find().remove();
+      }
       await close(plain);
       await target.close();
     }
@@ -690,8 +726,9 @@ describe('opening the app database', () => {
         const spy = jest
           .spyOn(indexedDB, 'deleteDatabase')
           .mockImplementation((name) => {
-            if (name.endsWith('mere_db--0--_rxdb_internal'))
+            if (name.endsWith('mere_db--0--_rxdb_internal')) {
               throw new Error('stopped');
+            }
             return realDelete(name);
           });
         jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -781,6 +818,29 @@ describe('opening the app database', () => {
 
       jest.mocked(indexedDB.deleteDatabase).mockImplementation(realDelete);
       expect(await hasUnprotectedCopy(await start('pw'))).toBe(false);
+    });
+
+    it('if createOtherModeDatabase is given the mode in use, then it throws and the records stay', async () => {
+      const db = await start();
+      await db.user_documents.insert({ id: 'a', name: 'Ada' });
+
+      await expect(createOtherModeDatabase({ mode: 'plain' })).rejects.toThrow(
+        /in use/,
+      );
+
+      expect(await names(db)).toEqual(['Ada']);
+    });
+
+    it('if writing the new database to disk fails, then switchToDatabase throws and Mere keeps using the old database', async () => {
+      const encrypted = await start('pw');
+      const target: any = await createOtherModeDatabase({ mode: 'plain' });
+      open.push(target);
+      jest.mocked(flushDatabase).mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(switchToDatabase(target)).rejects.toThrow('disk full');
+
+      expect(await readStorageState()).toMatchObject({ mode: 'encrypted' });
+      await close(encrypted);
     });
 
     it('if an uncommitted other-mode database exists on start, then that database is deleted', async () => {

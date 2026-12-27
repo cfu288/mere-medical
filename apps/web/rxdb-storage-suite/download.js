@@ -17,7 +17,9 @@ async function download() {
   for (const file of FILES) {
     const url = `https://raw.githubusercontent.com/pubkey/rxdb/${version}/test/unit/${file}`;
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`${response.status} for ${url}`);
+    if (!response.ok) {
+      throw new Error(`${response.status} for ${url}`);
+    }
     writeFileSync(join(dir, file), await response.text());
   }
 }

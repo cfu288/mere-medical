@@ -11,6 +11,7 @@ import {
   getRxDb13DatabaseStatus,
   type RxDb13DatabaseStatus,
 } from '../../../storage/recovery';
+import type { DatabaseCredentials } from '../../../storage/storageState';
 
 const deleteButtonClass =
   'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
@@ -27,7 +28,14 @@ export function RxDb13DataSetting() {
     getRxDb13DatabaseStatus().then(setStatus, console.error);
   }, []);
 
-  if (!status) return null;
+  if (!status) {
+    return null;
+  }
+
+  const credentials: DatabaseCredentials =
+    status.uncopiedMode === 'encrypted'
+      ? { mode: 'encrypted', password }
+      : { mode: 'plain' };
 
   const deleteOldCopy = async () => {
     await run(async () => {
@@ -81,15 +89,7 @@ export function RxDb13DataSetting() {
               type="button"
               disabled={busy}
               className="mt-2 underline disabled:opacity-50"
-              onClick={() =>
-                run(() =>
-                  downloadRxDb13Records(
-                    status.uncopiedMode === 'encrypted'
-                      ? { mode: 'encrypted', password }
-                      : { mode: 'plain' },
-                  ),
-                )
-              }
+              onClick={() => run(() => downloadRxDb13Records(credentials))}
             >
               Download older records
             </button>

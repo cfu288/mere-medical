@@ -34,7 +34,9 @@ function getStorage() {
       params: RxStorageInstanceCreationParams<any, any>,
     ) {
       const name = params.databaseName;
-      if (!storages.has(name)) storages.set(name, openStorage(name));
+      if (!storages.has(name)) {
+        storages.set(name, openStorage(name));
+      }
       return (await storages.get(name)!).createStorageInstance(params);
     },
   };

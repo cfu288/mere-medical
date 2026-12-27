@@ -23,7 +23,9 @@ const specs: Record<string, CollectionSpec> = {
 async function read(credentials: DatabaseCredentials = { mode: 'plain' }) {
   const stream = await streamRxDb13Records(credentials, specs, 2);
   const docs: Doc[] = [];
-  for await (const batch of stream.batches) docs.push(...batch.docs);
+  for await (const batch of stream.batches) {
+    docs.push(...batch.docs);
+  }
   return docs;
 }
 

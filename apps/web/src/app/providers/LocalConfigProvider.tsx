@@ -48,11 +48,10 @@ const defaultLocalConfig: LocalConfig = {
  * @example const { registration_token } = getLocalConfig();
  */
 export function getLocalConfig(): LocalConfig {
-  // Not inside the try below: if the browser blocks localStorage, falling back
-  // to the defaults could open an empty database instead of the user's
-  // encrypted RxDB 13 records.
   const raw = localStorage.getItem('config');
-  if (!raw) return defaultLocalConfig;
+  if (!raw) {
+    return defaultLocalConfig;
+  }
   try {
     const parsed = JSON.parse(raw) as Partial<LocalConfig>;
     return { ...defaultLocalConfig, ...parsed };

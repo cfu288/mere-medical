@@ -113,7 +113,9 @@ describe('RxDbProvider', () => {
 
     renderApp();
 
-    await screen.findByText(/Reload Mere to delete it/);
+    await screen.findByText(
+      /could not delete the old copy of your records that has no password/,
+    );
   });
 
   it('if records are damaged and an unprotected RxDB 13 database exists, then both warnings are shown', async () => {

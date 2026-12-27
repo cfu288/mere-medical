@@ -46,9 +46,12 @@ const tabIdsOnThisRelease = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;
 worker.addEventListener('message', (event) => {
   const source = event.source as Client | null;
-  if (!source || event.data?.storageVersion !== STORAGE_VERSION) return;
-  if (event.data.type === TAB_MESSAGE.runningThisRelease)
+  if (!source || event.data?.storageVersion !== STORAGE_VERSION) {
+    return;
+  }
+  if (event.data.type === TAB_MESSAGE.runningThisRelease) {
     tabIdsOnThisRelease.add(source.id);
+  }
   if (event.data.type === TAB_MESSAGE.countOldTabs) {
     event.waitUntil(
       (async () => {
@@ -58,8 +61,9 @@ worker.addEventListener('message', (event) => {
         });
         // The browser can restart the service worker, which empties
         // tabIdsOnThisRelease. Ask every tab for its release before counting.
-        for (const tab of tabs)
+        for (const tab of tabs) {
           tab.postMessage({ type: TAB_MESSAGE.askRelease });
+        }
         await new Promise((resolve) => setTimeout(resolve, TAB_REPLY_WAIT_MS));
         source.postMessage({
           type: TAB_MESSAGE.oldTabCount,

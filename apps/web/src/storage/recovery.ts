@@ -32,8 +32,9 @@ const DOWNLOAD_URL_LIFETIME_MS = 60_000;
  */
 export async function resetCopyAttempts(): Promise<void> {
   await navigator.locks.request(START_LOCK, async () => {
-    if ((await readStorageState())?.phase === 'copying')
+    if ((await readStorageState())?.phase === 'copying') {
       await updateStorageState({ type: 'COPY_RETRIED' });
+    }
   });
 }
 
@@ -62,7 +63,9 @@ export async function downloadRxDb13Records(
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
     const state = await readStorageState();
-    if (state && state.phase !== 'copying') return;
+    if (state && state.phase !== 'copying') {
+      return;
+    }
     await deleteDatabase({ mode, slot: 0 });
     await updateStorageState({ type: 'STARTED_EMPTY', mode });
   });
@@ -77,8 +80,9 @@ export async function deleteRxDb13Databases(): Promise<void> {
   await deleteRxDb13Plain();
   await deleteRxDb13LokiFile();
   const state = await readStorageState();
-  if (state && state.phase !== 'copying')
+  if (state && state.phase !== 'copying') {
     await updateStorageState({ type: 'RXDB13_DELETED' });
+  }
 }
 
 /**
@@ -116,14 +120,20 @@ export async function getRxDb13DatabaseStatus(): Promise<
   RxDb13DatabaseStatus | undefined
 > {
   const state = await readStorageState();
-  if (!state) return undefined;
+  if (!state) {
+    return undefined;
+  }
   const copiedDatabase =
     state.phase === 'copying' ? undefined : state.rxDb13Database;
   const modesOnDevice: EncryptionMode[] = [];
   for (const mode of ['plain', 'encrypted'] as const) {
-    if (await rxDb13HasRecords(mode)) modesOnDevice.push(mode);
+    if (await rxDb13HasRecords(mode)) {
+      modesOnDevice.push(mode);
+    }
   }
-  if (!modesOnDevice.length) return undefined;
+  if (!modesOnDevice.length) {
+    return undefined;
+  }
   const unchangedMode =
     copiedDatabase &&
     modesOnDevice.includes(copiedDatabase.mode) &&

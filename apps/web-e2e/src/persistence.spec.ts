@@ -5,10 +5,7 @@ test.use({
   ignoreHTTPSErrors: true,
 });
 
-const demoDataPath = path.join(
-  __dirname,
-  '../../web/src/assets/demo.json',
-);
+const demoDataPath = path.join(__dirname, '../../web/src/assets/demo.json');
 
 test.describe('local database persistence', () => {
   test.skip(
@@ -43,7 +40,9 @@ test.describe('local database persistence', () => {
     await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByText('Cedar Grove Family Practice').first()).toBeVisible({
+    await expect(
+      page.getByText('Cedar Grove Family Practice').first(),
+    ).toBeVisible({
       timeout: 60_000,
     });
 
@@ -51,7 +50,9 @@ test.describe('local database persistence', () => {
     await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByText('Cedar Grove Family Practice').first()).toBeVisible({
+    await expect(
+      page.getByText('Cedar Grove Family Practice').first(),
+    ).toBeVisible({
       timeout: 60_000,
     });
 

@@ -86,7 +86,9 @@ describe('encrypted rows storage', () => {
   });
 
   afterEach(async () => {
-    for (const tab of [...tabs]) await closeTab(tab);
+    for (const tab of [...tabs]) {
+      await closeTab(tab);
+    }
   });
 
   it('if a tab closes and reopens, then saved documents are kept', async () => {

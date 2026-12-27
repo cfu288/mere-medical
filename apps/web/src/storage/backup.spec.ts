@@ -7,6 +7,7 @@ import {
   readBackup,
   UnknownBackupError,
 } from './backup';
+import { closeDatabase, openDatabase } from './database';
 import hashVersions from './schemaHashVersions.json';
 import { collectionSpecs, type CollectionSpec } from './collections';
 import {
@@ -129,6 +130,28 @@ describe('backups', () => {
     expect(
       (await readBackup(file, collectionSpecs))['user_preferences'],
     ).toEqual([{ id: 'user-a', user_id: 'user-a', use_proxy: true }]);
+  });
+
+  it('if a clinical record has no date, then it still appears in queries and in an exported backup', async () => {
+    installFakeBrowserStorage();
+    const db: any = await openDatabase(0, { mode: 'plain' });
+    await db.clinical_documents.insert({
+      user_id: 'user-a',
+      connection_record_id: 'connection-a',
+      data_record: { raw: {}, format: 'FHIR.R4', content_type: 'text' },
+      metadata: { id: 'no-date' },
+    });
+
+    const found = await db.clinical_documents.find().exec();
+    const { collections } = await exportBackup(db);
+    await closeDatabase(db);
+
+    expect(found.map(({ metadata }: any) => metadata.id)).toEqual(['no-date']);
+    expect(
+      collections
+        .find(({ name }: any) => name === 'clinical_documents')
+        .docs.map(({ metadata }: any) => metadata.id),
+    ).toEqual(['no-date']);
   });
 
   it('when a user exports a backup, then each schema hash is the one the RxDB 13 release expects', async () => {

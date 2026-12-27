@@ -27,7 +27,9 @@ export class OtherTabsOpenError extends Error {
  * here could be lost. It waits while another tab is replacing the database.
  */
 export function acquireSharedTabLock(): Promise<void> {
-  if (releaseSharedLock) return Promise.resolve();
+  if (releaseSharedLock) {
+    return Promise.resolve();
+  }
   return new Promise((granted) => {
     navigator.locks.request(TAB_LOCK, { mode: 'shared' }, () => {
       granted();
@@ -42,9 +44,13 @@ export function acquireSharedTabLock(): Promise<void> {
  * Call it once when the app loads.
  */
 export function listenForReload(): void {
-  if (typeof BroadcastChannel === 'undefined') return;
+  if (typeof BroadcastChannel === 'undefined') {
+    return;
+  }
   new BroadcastChannel(RELOAD_CHANNEL).onmessage = (event) => {
-    if (event.data?.from !== TAB_ID) window.location.reload();
+    if (event.data?.from !== TAB_ID) {
+      window.location.reload();
+    }
   };
 }
 
@@ -77,7 +83,9 @@ export async function withExclusiveTabLock<T>(
   try {
     return (await lockRequest) as T;
   } catch (e) {
-    if (!isLockAcquired) throw new OtherTabsOpenError();
+    if (!isLockAcquired) {
+      throw new OtherTabsOpenError();
+    }
     throw e;
   } finally {
     void acquireSharedTabLock();

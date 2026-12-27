@@ -61,7 +61,9 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const tx = open.result.transaction('docs', 'readwrite');
-          for (const row of rows) tx.objectStore('docs').put(row);
+          for (const row of rows) {
+            tx.objectStore('docs').put(row);
+          }
           tx.oncomplete = () => {
             open.result.close();
             resolve();
@@ -153,7 +155,9 @@ export async function seedEncryptedPreviousRelease(
       bytes.set(iv, salt.length);
       bytes.set(ciphertext, salt.length + iv.length);
       let binary = '';
-      for (const byte of bytes) binary += String.fromCharCode(byte);
+      for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+      }
       const encodedFile = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
       await new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('IDBCatalog', 1);

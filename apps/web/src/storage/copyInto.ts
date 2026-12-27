@@ -21,8 +21,9 @@ export function containsEveryField(stored: unknown, source: unknown): boolean {
     );
   }
   if (source && typeof source === 'object') {
-    if (!stored || typeof stored !== 'object' || Array.isArray(stored))
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
       return false;
+    }
     return Object.entries(source as Record<string, unknown>).every(
       ([key, value]) =>
         value === undefined ||
@@ -47,7 +48,9 @@ export async function copyInto(
   let writtenTotal = 0;
   for await (const { collection: name, docs } of batches) {
     const collection: any = target.collections[name];
-    if (!collection || !docs.length) continue;
+    if (!collection || !docs.length) {
+      continue;
+    }
     const writeResult = await collection.bulkInsert(docs);
     if (writeResult.error.length) {
       throw new Error(

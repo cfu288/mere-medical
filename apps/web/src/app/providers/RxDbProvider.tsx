@@ -15,6 +15,7 @@ import {
   getOpenErrorMessage,
   openingState,
   startupReducer,
+  type StartupState,
 } from './startupReducer';
 import { StartupScreen, UpdateProgress } from './StartupScreens';
 import {
@@ -28,7 +29,6 @@ import {
   closeDatabase,
   damagedRecordCount,
   deleteOpenDatabase,
-  flushDatabase,
   openDemoDatabase,
 } from '../../storage/database';
 import {
@@ -93,7 +93,6 @@ function replaceRecordsWithNewDatabase(
     let importedCount: number;
     try {
       importedCount = await copyBackupInto(newDb, backup);
-      await flushDatabase(newDb);
       await switchToDatabase(newDb);
     } catch (e) {
       await deleteOpenDatabase(newDb).catch(console.error);
@@ -124,7 +123,7 @@ function getRecordWarnings(
   }
   if (unprotectedCopy) {
     warnings.push(
-      'A copy of your records on this device is not protected by your password. Reload Mere to delete it.',
+      'Password protection is on, but Mere could not delete the old copy of your records that has no password. Close every Mere tab, then open Mere again to delete it.',
     );
   }
   if (rxDb13Database?.unprotected) {
@@ -148,12 +147,11 @@ const isEncryptionChangeError = (error: unknown) =>
   );
 
 export function RxDbProvider(props: RxDbProviderProps) {
-  const [state, dispatch] = useReducer(
-    startupReducer,
+  const initialState: StartupState =
     IS_DEMO === 'enabled'
       ? openingState('plain')
-      : { status: 'checking-encryption' },
-  );
+      : { status: 'checking-encryption' };
+  const [state, dispatch] = useReducer(startupReducer, initialState);
   const notifyDispatch = useNotificationDispatch();
   const [password, setPassword] = useState<string>('');
   const { use_encrypted_database: wasEncryptedBeforeUpdate } = useLocalConfig();
@@ -166,11 +164,13 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } catch (error) {
       console.error(error);
-      // Another tab turned password protection on or off, or a crash undid the
-      // last change. This tab holds the wrong mode and must reload to read the
-      // current one.
-      if (isEncryptionChangeError(error)) window.location.reload();
-      else dispatch({ type: 'OPEN_FAILED', error });
+      // Password protection changed after this tab started, so reload to start
+      // again with the current setting.
+      if (isEncryptionChangeError(error)) {
+        window.location.reload();
+      } else {
+        dispatch({ type: 'OPEN_FAILED', error });
+      }
       return;
     }
     setPassword('');
@@ -192,7 +192,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
       unprotectedCopy,
       rxDb13Database,
     );
-    if (!warnings.length) return;
+    if (!warnings.length) {
+      return;
+    }
     notifyDispatch({
       type: 'set_notification',
       message: warnings.join(' '),
@@ -201,7 +203,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
   };
 
   const submitPassword = () => {
-    if (state.status === 'opening') return;
+    if (state.status === 'opening') {
+      return;
+    }
     dispatch({ type: 'PASSWORD_SUBMITTED' });
     openUserDatabase({ mode: 'encrypted', password });
   };
@@ -272,7 +276,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     } else {
       openOrAskForPassword();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Open the database only once per page load; listing the functions would run it again on every render.
   }, []);
 
   return (

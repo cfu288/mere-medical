@@ -15,10 +15,12 @@ const { webcrypto } = require('crypto');
 global.TextEncoder = global.TextEncoder || NodeTextEncoder;
 global.TextDecoder = global.TextDecoder || NodeTextDecoder;
 for (const c of [global.window.crypto, global.crypto].filter(Boolean)) {
-  if (!c.subtle)
+  if (!c.subtle) {
     Object.defineProperty(c, 'subtle', { value: webcrypto.subtle });
-  if (!c.getRandomValues)
+  }
+  if (!c.getRandomValues) {
     c.getRandomValues = webcrypto.getRandomValues.bind(webcrypto);
+  }
 }
 
 if (!global.structuredClone) {

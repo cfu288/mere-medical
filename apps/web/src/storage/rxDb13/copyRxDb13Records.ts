@@ -94,11 +94,15 @@ const UNREADABLE = 'unreadable';
 
 async function summarizeDatabase(name: string): Promise<string> {
   const idb = await openExistingIdb(name);
-  if (!idb) return 'missing';
+  if (!idb) {
+    return 'missing';
+  }
   try {
     const summaries: string[] = [];
     for (const storeName of [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE]) {
-      if (!idb.objectStoreNames.contains(storeName)) continue;
+      if (!idb.objectStoreNames.contains(storeName)) {
+        continue;
+      }
       const store = idb.transaction(storeName).objectStore(storeName);
       const count = await awaitRequest(store.count());
       // A count does not change on an in-place edit, so also read the newest
@@ -168,12 +172,14 @@ export async function copyRxDb13Records(
   const { mode } = credentials;
   const targetId: DatabaseId = { mode, slot: 0 };
   const attempts = state?.attempts ?? 0;
-  if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
-  await waitForNoOldTabs((tabs) =>
-    onProgress(
-      tabs > 0 ? { name: 'waiting-for-tabs', tabs } : { name: 'starting' },
-    ),
-  );
+  if (attempts >= MAX_ATTEMPTS) {
+    throw new UpdateFailedError();
+  }
+  await waitForNoOldTabs((tabs) => {
+    const step: OpeningStep =
+      tabs > 0 ? { name: 'waiting-for-tabs', tabs } : { name: 'starting' };
+    onProgress(step);
+  });
   onProgress({ name: 'starting' });
   const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
   if (
@@ -224,7 +230,9 @@ export async function copyRxDb13Records(
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }
-    if (attempts + 1 >= MAX_ATTEMPTS) throw new UpdateFailedError(e);
+    if (attempts + 1 >= MAX_ATTEMPTS) {
+      throw new UpdateFailedError(e);
+    }
     throw e;
   }
 }
@@ -243,14 +251,25 @@ export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,
 ): Promise<void> {
   const state = await readStorageState();
-  if (state?.phase !== 'ready' || !state.rxDb13Database) return;
+  if (state?.phase !== 'ready' || !state.rxDb13Database) {
+    return;
+  }
   const { rxDb13Database } = state;
-  if (damagedRecordCount(db) > 0 || !(await hasRecords(db))) return;
+  if (damagedRecordCount(db) > 0 || !(await hasRecords(db))) {
+    return;
+  }
 
-  if (await oldTabsMayBeOpen()) return;
-  if (!(await rxDb13DatabaseUnchanged(rxDb13Database))) return;
+  if (await oldTabsMayBeOpen()) {
+    return;
+  }
+  if (!(await rxDb13DatabaseUnchanged(rxDb13Database))) {
+    return;
+  }
 
-  if (rxDb13Database.mode === 'plain') await deleteRxDb13Plain();
-  else await deleteRxDb13LokiFile();
+  if (rxDb13Database.mode === 'plain') {
+    await deleteRxDb13Plain();
+  } else {
+    await deleteRxDb13LokiFile();
+  }
   await updateStorageState({ type: 'RXDB13_DELETED' });
 }

@@ -17,11 +17,11 @@ export function useRunWithErrorMessage(failureMessage: string) {
       await action();
     } catch (error) {
       console.error(error);
-      setErrorMessage(
-        (error as Error)?.name === 'RxDb13PasswordError'
-          ? 'That password is not correct.'
-          : failureMessage,
-      );
+      const isWrongPassword = (error as Error)?.name === 'RxDb13PasswordError';
+      const message = isWrongPassword
+        ? 'That password is not correct.'
+        : failureMessage;
+      setErrorMessage(message);
     } finally {
       setBusy(false);
     }

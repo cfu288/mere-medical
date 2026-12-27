@@ -10,7 +10,9 @@ const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
 
 function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
   const { primaryKey } = schema;
-  if (typeof primaryKey === 'string') return doc[primaryKey];
+  if (typeof primaryKey === 'string') {
+    return doc[primaryKey];
+  }
   const valueAt = (path: string) =>
     path.split('.').reduce((value, field) => value?.[field], doc);
   return primaryKey.fields.map(valueAt).join(primaryKey.separator);
@@ -20,11 +22,17 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
   let migrated: any = structuredClone(doc);
   for (let version = from + 1; version <= spec.schema.version; version++) {
     const migrate = spec.migrationStrategies[version];
-    if (!migrate) throw new Error(`missing migration strategy ${version}`);
+    if (!migrate) {
+      throw new Error(`missing migration strategy ${version}`);
+    }
     migrated = await migrate(migrated);
-    if (migrated === null || migrated === undefined) return null;
+    if (migrated === null || migrated === undefined) {
+      return null;
+    }
   }
-  for (const field of META_FIELDS) delete migrated[field];
+  for (const field of META_FIELDS) {
+    delete migrated[field];
+  }
   return migrated;
 }
 
@@ -42,11 +50,17 @@ export async function migrateDocuments(
 ): Promise<any[]> {
   const migratedDocs: any[] = [];
   for (const doc of docs) {
-    if (doc._deleted) continue;
+    if (doc._deleted) {
+      continue;
+    }
     const migrated = await migrateDocument(spec, from, doc);
-    if (!migrated) continue;
+    if (!migrated) {
+      continue;
+    }
     const key = primaryOf(spec.schema, migrated);
-    if (seenKeys.has(key)) continue;
+    if (seenKeys.has(key)) {
+      continue;
+    }
     seenKeys.add(key);
     migratedDocs.push(migrated);
   }

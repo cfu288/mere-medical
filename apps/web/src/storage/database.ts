@@ -83,7 +83,9 @@ const openEncryptedDatabases = new Map<
 async function withDevValidation<A, B>(
   storage: RxStorage<A, B>,
 ): Promise<RxStorage<A, B>> {
-  if (process.env.NODE_ENV !== 'development') return storage;
+  if (process.env.NODE_ENV !== 'development') {
+    return storage;
+  }
   const { wrappedValidateAjvStorage } = await import(
     'rxdb/plugins/validate-ajv'
   );
@@ -136,8 +138,9 @@ export async function openDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
   const name = databaseNameOf({ mode: credentials.mode, slot });
-  if (credentials.mode === 'plain')
+  if (credentials.mode === 'plain') {
     return openRxDatabase(name, getRxStorageDexie(), true);
+  }
   return openEncryptedDatabase(await RowStore.open(name, credentials.password));
 }
 
@@ -160,15 +163,17 @@ export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
 /**
- * Ensures saved records are written to disk so they survive a crash. Call this
- * before switching to a new database, because the old copy is then deleted.
+ * Ensures saved records are written to disk so they survive a crash. This
+ * matters because Mere deletes the old copy after switching to a new one.
  */
 export async function flushDatabase(db: AppDatabase) {
   // RxDB does not ask the browser to flush plain records to disk, so a crash
   // could lose them. Writing and deleting a marker in a strict transaction
   // flushes the earlier writes too. Encrypted databases already flush on
   // every save.
-  if (isEncrypted(db)) return;
+  if (isEncrypted(db)) {
+    return;
+  }
   const prefix = plainIdbPrefix(db.name);
   const names = [
     plainInternalIdb(db.name),
@@ -179,9 +184,13 @@ export async function flushDatabase(db: AppDatabase) {
   ];
   for (const name of names) {
     const idb = await openExistingIdb(name);
-    if (!idb) continue;
+    if (!idb) {
+      continue;
+    }
     try {
-      if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) continue;
+      if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) {
+        continue;
+      }
       const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
         durability: 'strict',
       });
@@ -210,7 +219,9 @@ export async function closeDatabase(db: AppDatabase) {
  */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
-  if (id.mode === 'encrypted') return deleteRowStore(name);
+  if (id.mode === 'encrypted') {
+    return deleteRowStore(name);
+  }
   const listed = await indexedDB.databases?.().catch(() => undefined);
   if (listed) {
     const internalIdbName = plainInternalIdb(name);
@@ -218,8 +229,9 @@ export async function deleteDatabase(id: DatabaseId) {
       if (
         idbName?.startsWith(plainIdbPrefix(name)) &&
         idbName !== internalIdbName
-      )
+      ) {
         await deleteIdb(idbName);
+      }
     }
     await deleteIdb(internalIdbName);
     return;
@@ -231,7 +243,9 @@ export async function deleteDatabase(id: DatabaseId) {
 export async function deleteOpenDatabase(db: AppDatabase) {
   const id = databaseIdOf(db.name);
   await closeDatabase(db);
-  if (id) await deleteDatabase(id);
+  if (id) {
+    await deleteDatabase(id);
+  }
 }
 
 export const databaseExists = (id: DatabaseId) =>
@@ -243,16 +257,17 @@ export const databaseExists = (id: DatabaseId) =>
 
 /**
  * Creates an empty encrypted database at `id` with the same password as
- * `current`, so an import does not ask for it again. Delete any database at
- * `id` first, or its records become unreadable. Throws if `current` is not
- * open and encrypted.
+ * `current`, so an import does not ask for it again. Throws if a database
+ * exists at `id`, or if `current` is not open and encrypted.
  */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,
   id: DatabaseId,
 ) {
   const encryptedDatabase = openEncryptedDatabases.get(current.name);
-  if (!encryptedDatabase) throw new Error(`${current.name} is not open`);
+  if (!encryptedDatabase) {
+    throw new Error(`${current.name} is not open`);
+  }
   return openEncryptedDatabase(
     await RowStore.createWithSameKey(
       encryptedDatabase.store,

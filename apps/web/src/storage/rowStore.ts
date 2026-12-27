@@ -100,7 +100,7 @@ const readHeader = (idb: IDBDatabase): Promise<Header | undefined> =>
 
 async function writeHeader(idb: IDBDatabase, header: Header) {
   const tx = idb.transaction(META_STORE, 'readwrite', { durability: 'strict' });
-  tx.objectStore(META_STORE).put(header, HEADER_KEY);
+  tx.objectStore(META_STORE).add(header, HEADER_KEY);
   await awaitTransaction(tx);
 }
 
@@ -110,7 +110,9 @@ async function passwordKey(
   iterations: number,
 ) {
   // WebKit rejects empty PBKDF2 key material with an OperationError.
-  if (!password) throw new WrongPasswordError();
+  if (!password) {
+    throw new WrongPasswordError();
+  }
   const base = await crypto.subtle.importKey(
     'raw',
     textEncoder.encode(password),
@@ -284,8 +286,8 @@ export class RowStore {
 
   /**
    * Creates an empty store that opens with the same password as `source`, so
-   * importing a backup does not ask for the password again. Delete any store
-   * with this name first, or its records become unreadable.
+   * importing a backup does not ask for the password again. Throws if a store
+   * with this name exists.
    */
   static async createWithSameKey(
     source: RowStore,
@@ -327,7 +329,9 @@ export class RowStore {
       this.idb.transaction(INTERNAL_STORE).objectStore(INTERNAL_STORE).getAll(),
     )) as Row[];
     const damagedInternal = await this.decryptRows(internal);
-    if (damagedInternal) throw new DamagedDatabaseError(damagedInternal);
+    if (damagedInternal) {
+      throw new DamagedDatabaseError(damagedInternal);
+    }
     // Read rows in pages so the encrypted rows are not all in memory at once.
     let lastKey: string | undefined;
     for (;;) {
@@ -341,7 +345,9 @@ export class RowStore {
           .objectStore(ROWS_STORE)
           .getAll(range, LOAD_PAGE_SIZE),
       )) as Row[];
-      if (!page.length) break;
+      if (!page.length) {
+        break;
+      }
       lastKey = page[page.length - 1].key;
       this.damagedRecordCount += await this.decryptRows(page);
     }
@@ -363,10 +369,14 @@ export class RowStore {
             );
             const content: RowDoc = JSON.parse(textDecoder.decode(plain));
             const { namespace, id, doc } = content;
-            if ((await this.rowKey(namespace, id)) !== row.key)
+            if ((await this.rowKey(namespace, id)) !== row.key) {
               throw new Error('row key mismatch');
-            if (documents) documents.push(content);
-            else this.addWaitingRecord(namespace, id, doc);
+            }
+            if (documents) {
+              documents.push(content);
+            } else {
+              this.addWaitingRecord(namespace, id, doc);
+            }
           } catch {
             damaged++;
           }
@@ -396,7 +406,9 @@ export class RowStore {
    */
   addWaitingRecord(namespace: string, id: string, doc: unknown) {
     let docs = this.waitingRecords.get(namespace);
-    if (!docs) this.waitingRecords.set(namespace, (docs = new Map()));
+    if (!docs) {
+      this.waitingRecords.set(namespace, (docs = new Map()));
+    }
     docs.set(id, doc);
   }
 
@@ -428,7 +440,9 @@ export class RowStore {
    * never sees them.
    */
   async readUnreadRows(): Promise<RowDoc[]> {
-    if (this.closed) throw new Error('row store closed');
+    if (this.closed) {
+      throw new Error('row store closed');
+    }
     const range = IDBKeyRange.lowerBound(this.seq, true);
     const tx = this.idb.transaction([META_STORE, ROWS_STORE, INTERNAL_STORE]);
     const [internal, rows, seq] = await Promise.all([
@@ -456,8 +470,12 @@ export class RowStore {
    * and call `readUnreadRows` first, or this tab misses saves from other tabs.
    */
   async write(records: RowDoc[]) {
-    if (this.closed) throw new Error('row store closed');
-    if (!records.length) return;
+    if (this.closed) {
+      throw new Error('row store closed');
+    }
+    if (!records.length) {
+      return;
+    }
     const sealedRows = await Promise.all(
       records.map(async ({ namespace, id, doc }) => {
         const key = await this.rowKey(namespace, id);
@@ -488,8 +506,9 @@ export class RowStore {
     meta.get(SEQ_KEY).onsuccess = (event) => {
       nextSeq =
         (((event.target as IDBRequest).result as number | undefined) ?? 0) + 1;
-      for (const { store, key, sealed } of sealedRows)
+      for (const { store, key, sealed } of sealedRows) {
         tx.objectStore(store).put({ key, sealed, seq: nextSeq } satisfies Row);
+      }
       meta.put(nextSeq, SEQ_KEY);
     };
     await awaitTransaction(tx);
@@ -508,17 +527,24 @@ export class RowStore {
     ids: string[],
     { recordErasure }: { recordErasure: boolean },
   ) {
-    if (this.closed) throw new Error('row store closed');
+    if (this.closed) {
+      throw new Error('row store closed');
+    }
     const keys = await Promise.all(ids.map((id) => this.rowKey(namespace, id)));
     const erasedKey = await this.erasedKey(namespace);
     const store = storeOf(namespace);
     const tx = this.idb.transaction([META_STORE, store], 'readwrite', {
       durability: 'strict',
     });
-    for (const key of keys) tx.objectStore(store).delete(key);
+    for (const key of keys) {
+      tx.objectStore(store).delete(key);
+    }
     const meta = tx.objectStore(META_STORE);
-    if (recordErasure) meta.put(this.seq, erasedKey);
-    else meta.delete(erasedKey);
+    if (recordErasure) {
+      meta.put(this.seq, erasedKey);
+    } else {
+      meta.delete(erasedKey);
+    }
     await awaitTransaction(tx);
   }
 
@@ -538,7 +564,9 @@ export class RowStore {
     const erasedUpTo = (await awaitRequest(
       tx.objectStore(META_STORE).get(erasedKey),
     )) as number | undefined;
-    if (erasedUpTo === undefined || erasedUpTo <= seq) return [];
+    if (erasedUpTo === undefined || erasedUpTo <= seq) {
+      return [];
+    }
     const savedKeys = new Set(
       await awaitRequest(tx.objectStore(store).getAllKeys()),
     );
@@ -553,12 +581,16 @@ export class RowStore {
   async dropErasedWaitingRecords(seq: number) {
     for (const [namespace, docs] of this.waitingRecords) {
       const erased = await this.erasedSince(seq, namespace, [...docs.keys()]);
-      for (const id of erased) docs.delete(id);
+      for (const id of erased) {
+        docs.delete(id);
+      }
     }
   }
 
   close() {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.closed = true;
     this.waitingRecords.clear();
     this.idb.close();

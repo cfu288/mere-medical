@@ -34,9 +34,13 @@ async function readLokiIndex<T>(
   read: (index: IDBIndex) => IDBRequest<T>,
 ): Promise<T | undefined> {
   const db = await openExistingIdb(LOKI_CATALOG_IDB);
-  if (!db) return undefined;
+  if (!db) {
+    return undefined;
+  }
   try {
-    if (!db.objectStoreNames.contains(LOKI_STORE)) return undefined;
+    if (!db.objectStoreNames.contains(LOKI_STORE)) {
+      return undefined;
+    }
     return await awaitRequest(
       read(
         db
@@ -77,9 +81,13 @@ export async function rxDb13LokiSignature(): Promise<string | undefined> {
 }
 
 export async function deleteRxDb13LokiFile(): Promise<void> {
-  if (!(await rxDb13LokiFileExists())) return;
+  if (!(await rxDb13LokiFileExists())) {
+    return;
+  }
   const db = await openExistingIdb(LOKI_CATALOG_IDB);
-  if (!db) return;
+  if (!db) {
+    return;
+  }
   try {
     const store = db
       .transaction(LOKI_STORE, 'readwrite')
@@ -87,7 +95,9 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
     const key = await awaitRequest(
       store.index(LOKI_FILE_KEY_INDEX).getKey(LOKI_FILE_KEY),
     );
-    if (key !== undefined) await awaitRequest(store.delete(key));
+    if (key !== undefined) {
+      await awaitRequest(store.delete(key));
+    }
   } finally {
     db.close();
   }
@@ -101,8 +111,9 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
 export async function rxDb13PlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];
   for (const collection of RXDB13_COLLECTIONS) {
-    for (let version = 0; version <= MAX_RXDB13_VERSION; version++)
+    for (let version = 0; version <= MAX_RXDB13_VERSION; version++) {
       candidates.push(rxDb13DexieIdb(collection, version));
+    }
   }
   candidates.push(RXDB13_DEXIE_INTERNAL_IDB);
   const listed = await indexedDB.databases?.().catch(() => undefined);
@@ -116,7 +127,9 @@ export async function rxDb13PlainDatabases(): Promise<string[]> {
 
 export async function rxDb13PlainHasRecords(): Promise<boolean> {
   for (const name of await rxDb13PlainDatabases()) {
-    if (name === RXDB13_DEXIE_INTERNAL_IDB) continue;
+    if (name === RXDB13_DEXIE_INTERNAL_IDB) {
+      continue;
+    }
     let db: IDBDatabase | undefined;
     try {
       db = await openExistingIdb(name);
@@ -125,14 +138,20 @@ export async function rxDb13PlainHasRecords(): Promise<boolean> {
       // A database that fails to open might have records.
       return true;
     }
-    if (!db) continue;
+    if (!db) {
+      continue;
+    }
     try {
       for (const store of [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE]) {
-        if (!db.objectStoreNames.contains(store)) continue;
+        if (!db.objectStoreNames.contains(store)) {
+          continue;
+        }
         const count = await awaitRequest(
           db.transaction(store).objectStore(store).count(),
         );
-        if (count > 0) return true;
+        if (count > 0) {
+          return true;
+        }
       }
     } finally {
       db.close();
@@ -142,5 +161,7 @@ export async function rxDb13PlainHasRecords(): Promise<boolean> {
 }
 
 export async function deleteRxDb13Plain(): Promise<void> {
-  for (const name of await rxDb13PlainDatabases()) await deleteIdb(name);
+  for (const name of await rxDb13PlainDatabases()) {
+    await deleteIdb(name);
+  }
 }

@@ -56,10 +56,14 @@ function announceToServiceWorker() {
 
 function countOldTabs(): Promise<number | null> {
   const controller = navigator.serviceWorker?.controller;
-  if (!controller) return Promise.resolve(null);
+  if (!controller) {
+    return Promise.resolve(null);
+  }
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== TAB_MESSAGE.oldTabCount) return;
+      if (event.data?.type !== TAB_MESSAGE.oldTabCount) {
+        return;
+      }
       navigator.serviceWorker.removeEventListener('message', onMessage);
       resolve(event.data.count);
     };
@@ -81,8 +85,12 @@ function countOldTabs(): Promise<number | null> {
  * Returns false if there is no service worker to ask.
  */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
-  if (!('serviceWorker' in navigator)) return false;
-  if (!(await navigator.serviceWorker.getRegistration())) return false;
+  if (!('serviceWorker' in navigator)) {
+    return false;
+  }
+  if (!(await navigator.serviceWorker.getRegistration())) {
+    return false;
+  }
   return (await countOldTabs()) !== 0;
 }
 
@@ -94,20 +102,30 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
   const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration) return;
+  if (!registration) {
+    return;
+  }
   registration.update().catch(() => undefined);
   let unanswered = 0;
   for (;;) {
     const count = await countOldTabs();
-    if (count !== null) onCount(count);
-    if (count === 0) return;
+    if (count !== null) {
+      onCount(count);
+    }
+    if (count === 0) {
+      return;
+    }
     // Stop waiting after a hard reload because no service worker controls
     // this tab, so no count arrives. Continuing is safe because the update
     // compares the copy with the old records afterwards and discards it if
     // they changed.
-    if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) return;
+    if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, COUNT_RETRY_MS));
   }
 }

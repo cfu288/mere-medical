@@ -66,34 +66,47 @@ export function startupReducer(
 ): StartupState {
   switch (action.type) {
     case 'ENCRYPTION_CHECKED':
-      if (state.status !== 'checking-encryption') return state;
+      if (state.status !== 'checking-encryption') {
+        return state;
+      }
       return action.mode === 'encrypted'
         ? { status: 'locked' }
         : openingState('plain');
 
     case 'CANNOT_START':
-      if (state.status === 'ready') return state;
+      if (state.status === 'ready') {
+        return state;
+      }
       return { status: 'failed', message: action.message };
 
     case 'PASSWORD_EDITED':
       return state.status === 'locked' ? { status: 'locked' } : state;
 
     case 'PASSWORD_SUBMITTED':
-      if (state.status !== 'locked') return state;
+      if (state.status !== 'locked') {
+        return state;
+      }
       return openingState('encrypted');
 
     case 'PROGRESS':
-      if (state.status !== 'opening') return state;
+      if (state.status !== 'opening') {
+        return state;
+      }
       return { ...state, step: action.step };
 
     case 'OPENED':
-      if (state.status !== 'opening') return state;
+      if (state.status !== 'opening') {
+        return state;
+      }
       return { status: 'ready', db: action.db };
 
     case 'OPEN_FAILED': {
-      if (state.status !== 'opening') return state;
-      if ((action.error as Error)?.name === 'UpdateFailedError')
+      if (state.status !== 'opening') {
+        return state;
+      }
+      if ((action.error as Error)?.name === 'UpdateFailedError') {
         return { status: 'needs-recovery', mode: state.mode };
+      }
       const message = getOpenErrorMessage(action.error, state.mode);
       return state.mode === 'encrypted'
         ? { status: 'locked', error: message }

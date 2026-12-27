@@ -12,6 +12,7 @@ import {
   createEncryptedWithSameKey,
   deleteDatabase,
   databaseNameOf,
+  flushDatabase,
   openDatabase,
   sameDatabase,
   type AppDatabase,
@@ -63,16 +64,24 @@ async function hasExpectedCounts(
 }
 
 /**
- * Returns the active encryption mode so startup knows whether to ask for a
- * password. The pre-update RxDB 13 flag applies only until Mere saves state.
+ * Returns the encryption mode so startup knows whether to ask for a password.
+ * Until Mere saves state, it uses the old setting, but asks anyway if only
+ * password-protected RxDB 13 records exist because damaged settings reset to
+ * 'no password' and Mere would open empty.
  */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
 ): Promise<EncryptionMode> {
-  return (
-    (await readStorageState())?.mode ??
-    (wasEncryptedBeforeUpdate ? 'encrypted' : 'plain')
-  );
+  const state = await readStorageState();
+  if (state) {
+    return state.mode;
+  }
+  if (wasEncryptedBeforeUpdate) {
+    return 'encrypted';
+  }
+  const onlyEncryptedRecords =
+    !(await rxDb13HasRecords('plain')) && (await rxDb13HasRecords('encrypted'));
+  return onlyEncryptedRecords ? 'encrypted' : 'plain';
 }
 
 /**
@@ -97,12 +106,15 @@ async function openFromStorageState(
 ): Promise<AppDatabase> {
   const { mode } = credentials;
   const state = await readStorageState();
-  if (state && state.mode !== mode) throw new EncryptionModeChangedError();
+  if (state && state.mode !== mode) {
+    throw new EncryptionModeChangedError();
+  }
 
   switch (state?.phase) {
     case undefined: {
-      if (await rxDb13HasRecords(mode))
+      if (await rxDb13HasRecords(mode)) {
         return copyRxDb13Records(credentials, state, onProgress);
+      }
       const db = await openDatabase(0, credentials);
       await updateStorageState({ type: 'STARTED_EMPTY', mode });
       return db;
@@ -134,8 +146,9 @@ async function openFromStorageState(
 
 async function deleteDatabasesExcept(databaseInUse: DatabaseId) {
   for (const id of ALL_DATABASE_IDS) {
-    if (!sameDatabase(id, databaseInUse) && (await databaseExists(id)))
+    if (!sameDatabase(id, databaseInUse) && (await databaseExists(id))) {
       await deleteDatabase(id);
+    }
   }
 }
 
@@ -153,23 +166,29 @@ async function openAndVerifySwitch(
       return db;
     }
   } catch (e) {
-    if (e instanceof WrongPasswordError) throw e;
+    if (e instanceof WrongPasswordError) {
+      throw e;
+    }
     console.error(e);
   }
-  if (db) await closeDatabase(db);
+  if (db) {
+    await closeDatabase(db);
+  }
   await updateStorageState({ type: 'SWITCH_UNDONE' });
   throw new SwitchUndoneError();
 }
 
 /**
  * Creates an empty database to copy records into when password protection is
- * turned on or off, so the current database stays intact if the copy fails.
- * Pass the mode that is not in use, because this first deletes that mode's
- * slot 0 database, which could hold the user's records.
+ * turned on or off, so the current one stays intact if the copy fails.
+ * Throws if passed the mode in use.
  */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
+  if ((await readStorageState())?.mode === credentials.mode) {
+    throw new Error(`the ${credentials.mode} database is in use`);
+  }
   await deleteDatabase({ mode: credentials.mode, slot: 0 });
   return openDatabase(0, credentials);
 }
@@ -192,10 +211,14 @@ export async function createReplacementDatabase(
 ): Promise<AppDatabase> {
   await assertIsCurrentDatabase(current);
   const from = databaseIdOf(current.name);
-  if (!from) throw new Error(`${current.name} is not a stored copy`);
+  if (!from) {
+    throw new Error(`${current.name} is not a stored copy`);
+  }
   const id: DatabaseId = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
   await deleteDatabase(id);
-  if (id.mode === 'plain') return openDatabase(id.slot, { mode: 'plain' });
+  if (id.mode === 'plain') {
+    return openDatabase(id.slot, { mode: 'plain' });
+  }
   return createEncryptedWithSameKey(current, id);
 }
 
@@ -214,12 +237,14 @@ export async function finishSwitch(
 
 /**
  * Marks the target database as the one Mere opens from now on. Copy all
- * records into it and call `flushDatabase` first, because the next open
- * deletes the previous database.
+ * records into it first, because the next open deletes the previous database.
  */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
-  if (!to) throw new Error(`${target.name} is not a stored copy`);
+  if (!to) {
+    throw new Error(`${target.name} is not a stored copy`);
+  }
+  await flushDatabase(target);
   await updateStorageState({
     type: 'SWITCHED',
     to,

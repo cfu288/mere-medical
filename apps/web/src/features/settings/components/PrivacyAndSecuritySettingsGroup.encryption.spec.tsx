@@ -5,7 +5,6 @@ import {
   closeDatabase,
   damagedRecordCount,
   deleteOpenDatabase,
-  flushDatabase,
   isEncrypted,
   syncDatabase,
 } from '../../../storage/database';
@@ -81,9 +80,6 @@ describe('encryption toggle', () => {
       return target as never;
     });
     jest.mocked(copyInto).mockImplementation(async () => events.push('copy'));
-    jest.mocked(flushDatabase).mockImplementation(async () => {
-      events.push('flush');
-    });
     jest.mocked(switchToDatabase).mockImplementation(async (selected) => {
       events.push(`commit-${(selected as unknown as typeof target).name}`);
     });
@@ -145,7 +141,6 @@ describe('encryption toggle', () => {
       'sync',
       'create',
       'copy',
-      'flush',
       'commit-target',
       'finish',
     ]);
@@ -156,7 +151,7 @@ describe('encryption toggle', () => {
     await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith({ mode: 'plain' });
     await waitFor(() =>
-      expect(events.slice(-3)).toEqual(['flush', 'commit-target', 'finish']),
+      expect(events.slice(-2)).toEqual(['commit-target', 'finish']),
     );
     expect(source.remove).not.toHaveBeenCalled();
   });
@@ -164,7 +159,6 @@ describe('encryption toggle', () => {
   it.each([
     ['creating the target', createOtherModeDatabase, 0],
     ['copying the records', copyInto, 1],
-    ['flushing the target', flushDatabase, 1],
     ['switching to the target', switchToDatabase, 1],
   ])(
     'if %s fails when encryption is turned on, then the source is kept and an alert is shown (#449.2)',

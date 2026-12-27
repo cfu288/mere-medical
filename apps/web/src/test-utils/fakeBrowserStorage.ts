@@ -20,8 +20,9 @@ function createFakeLockManager() {
       if (
         current &&
         (current.mode === 'exclusive' || next.mode === 'exclusive')
-      )
+      ) {
         return;
+      }
       queue.shift();
       activeLocks.set(name, {
         mode: next.mode,
@@ -43,15 +44,20 @@ function createFakeLockManager() {
               .then(resolve, reject)
               .finally(() => {
                 const current = activeLocks.get(name)!;
-                if (current.count === 1) activeLocks.delete(name);
-                else current.count--;
+                if (current.count === 1) {
+                  activeLocks.delete(name);
+                } else {
+                  current.count--;
+                }
                 grantNextLocks(name);
               }),
         };
         options.signal?.addEventListener('abort', () => {
           const queue = queues.get(name) ?? [];
           const index = queue.indexOf(waiter);
-          if (index < 0) return;
+          if (index < 0) {
+            return;
+          }
           queue.splice(index, 1);
           reject(options.signal.reason);
         });

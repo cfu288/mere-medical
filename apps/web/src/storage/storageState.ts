@@ -112,29 +112,42 @@ export function storageStateReducer(
 ): StorageState {
   switch (action.type) {
     case 'STARTED_EMPTY':
-      if (state && state.phase !== 'copying') break;
+      if (state && state.phase !== 'copying') {
+        break;
+      }
       return { mode: action.mode, slot: 0, phase: 'ready' };
 
     case 'COPY_STARTED':
-      if (!state)
+      if (!state) {
         return { mode: action.mode, slot: 0, phase: 'copying', attempts: 1 };
-      if (state.phase !== 'copying' || state.mode !== action.mode) break;
+      }
+      if (state.phase !== 'copying' || state.mode !== action.mode) {
+        break;
+      }
       return { ...state, attempts: state.attempts + 1 };
 
     case 'COPY_POSTPONED':
-      if (state?.phase !== 'copying' || state.attempts === 0) break;
+      if (state?.phase !== 'copying' || state.attempts === 0) {
+        break;
+      }
       return { ...state, attempts: state.attempts - 1 };
 
     case 'COPY_RETRIED':
-      if (state?.phase !== 'copying') break;
+      if (state?.phase !== 'copying') {
+        break;
+      }
       return { ...state, attempts: 0 };
 
     case 'COPY_SOURCE_CHANGED':
-      if (state?.phase !== 'copying') break;
+      if (state?.phase !== 'copying') {
+        break;
+      }
       return { mode: action.mode, slot: 0, phase: 'copying', attempts: 0 };
 
     case 'COPY_FINISHED':
-      if (state?.phase !== 'copying') break;
+      if (state?.phase !== 'copying') {
+        break;
+      }
       return {
         mode: state.mode,
         slot: state.slot,
@@ -143,7 +156,9 @@ export function storageStateReducer(
       };
 
     case 'SWITCHED':
-      if (state?.phase !== 'ready') break;
+      if (state?.phase !== 'ready') {
+        break;
+      }
       return {
         ...action.to,
         phase: 'unconfirmed',
@@ -153,7 +168,9 @@ export function storageStateReducer(
       };
 
     case 'SWITCH_CONFIRMED':
-      if (state?.phase !== 'unconfirmed') break;
+      if (state?.phase !== 'unconfirmed') {
+        break;
+      }
       return {
         mode: state.mode,
         slot: state.slot,
@@ -162,7 +179,9 @@ export function storageStateReducer(
       };
 
     case 'SWITCH_UNDONE':
-      if (state?.phase !== 'unconfirmed') break;
+      if (state?.phase !== 'unconfirmed') {
+        break;
+      }
       return {
         ...state.previous,
         phase: 'ready',
@@ -170,7 +189,9 @@ export function storageStateReducer(
       };
 
     case 'RXDB13_DELETED':
-      if (state?.phase !== 'ready' && state?.phase !== 'unconfirmed') break;
+      if (state?.phase !== 'ready' && state?.phase !== 'unconfirmed') {
+        break;
+      }
       return { ...state, rxDb13Database: undefined };
   }
   throw new Error(
@@ -186,7 +207,9 @@ const isDatabaseId = (value: unknown) =>
   (value['slot'] === 0 || value['slot'] === 1);
 
 function isStorageState(value: unknown): value is StorageState {
-  if (!isObject(value) || !isDatabaseId(value)) return false;
+  if (!isObject(value) || !isDatabaseId(value)) {
+    return false;
+  }
   const { rxDb13Database } = value;
   if (
     rxDb13Database !== undefined &&
@@ -196,8 +219,9 @@ function isStorageState(value: unknown): value is StorageState {
         rxDb13Database['mode'] === 'encrypted') &&
       isObject(rxDb13Database['fingerprint'])
     )
-  )
+  ) {
     return false;
+  }
   switch (value['phase']) {
     case 'copying':
       return Number.isInteger(value['attempts']);
@@ -213,7 +237,9 @@ function isStorageState(value: unknown): value is StorageState {
 }
 
 function requireKnownState(saved: unknown): StorageState | undefined {
-  if (saved === undefined || isStorageState(saved)) return saved;
+  if (saved === undefined || isStorageState(saved)) {
+    return saved;
+  }
   throw new UnknownStorageStateError();
 }
 

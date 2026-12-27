@@ -11,7 +11,6 @@ import {
   closeDatabase,
   damagedRecordCount,
   deleteOpenDatabase,
-  flushDatabase,
   syncDatabase,
   type AppDatabase,
 } from '../../../storage/database';
@@ -108,9 +107,12 @@ function failureMessage(
   error: unknown,
   needsReload: boolean,
 ) {
-  if (error instanceof UnsafeChange) return error.message;
-  if ((error as Error)?.name === 'OtherTabsOpenError')
+  if (error instanceof UnsafeChange) {
+    return error.message;
+  }
+  if ((error as Error)?.name === 'OtherTabsOpenError') {
     return "Close other Mere tabs, then try again. Your records weren't changed.";
+  }
   return (
     `Couldn't ${encrypting ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
     (needsReload ? 'Reload Mere before you try again.' : 'Please try again.')
@@ -126,14 +128,18 @@ export function encryptionMigrationReducer(
   action: MigrationAction,
 ): MigrationState {
   if (action.type === 'START') {
-    if (!canStart(state)) return state;
+    if (!canStart(state)) {
+      return state;
+    }
     return {
       status: 'processing',
       encrypting: action.encrypting,
       step: 'copying',
     };
   }
-  if (state.status !== 'processing') return state;
+  if (state.status !== 'processing') {
+    return state;
+  }
 
   switch (action.type) {
     case 'SOURCE_CLOSED':
@@ -195,14 +201,18 @@ export function useEncryptionMigration(onSuccess: () => void) {
 
   const migrate = useCallback(
     async (credentials: DatabaseCredentials) => {
-      if (!canStart(stateRef.current)) return;
+      if (!canStart(stateRef.current)) {
+        return;
+      }
       const encrypting = credentials.mode === 'encrypted';
       dispatch({ type: 'START', encrypting });
       let unswitchedTarget: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
 
       try {
-        if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
+        if (damagedRecordCount(db) > 0) {
+          throw new UnsafeChange('damaged');
+        }
         await withExclusiveTabLock(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertIsCurrentDatabase(db);
@@ -213,11 +223,12 @@ export function useEncryptionMigration(onSuccess: () => void) {
           // lock. Read them now, or the copy would miss them.
           await syncDatabase(db);
           // Syncing can reveal damaged records.
-          if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
+          if (damagedRecordCount(db) > 0) {
+            throw new UnsafeChange('damaged');
+          }
           const target = await createOtherModeDatabase(credentials);
           unswitchedTarget = target;
           await copyInto(target, allDocuments(db));
-          await flushDatabase(target);
           // withExclusiveTabLock blocks only other tabs. Watch for local
           // writes until closeDatabase stops the source database.
           let lateWrites = 0;

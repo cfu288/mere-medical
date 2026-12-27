@@ -16,13 +16,18 @@ async function writeStore(
   const open = indexedDB.open(name, 1);
   open.onupgradeneeded = () => {
     const objectStore = open.result.createObjectStore(store, options);
-    if (index) objectStore.createIndex(index, index);
-    if (store === 'docs')
+    if (index) {
+      objectStore.createIndex(index, index);
+    }
+    if (store === 'docs') {
       objectStore.createIndex('[_meta.lwt+id]', ['_meta.lwt', 'id']);
+    }
   };
   const db = await awaitRequest(open);
   const tx = db.transaction(store, 'readwrite');
-  for (const row of rows) tx.objectStore(store).put(row);
+  for (const row of rows) {
+    tx.objectStore(store).put(row);
+  }
   await new Promise((resolve) => (tx.oncomplete = resolve));
   db.close();
 }
