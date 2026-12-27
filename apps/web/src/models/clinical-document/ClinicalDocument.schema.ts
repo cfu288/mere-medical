@@ -68,12 +68,10 @@ export const clinicalDocumentSchemaLiteral = {
       properties: {
         id: {
           type: 'string',
-          // Not always a URI in stored data; RxDB 17 dev-mode validates formats.
           description: 'Unique uri identifier of the resource',
         },
         date: {
           type: 'string',
-          // Stored values include date-only strings (2021-03-28), so no format.
           maxLength: 128,
           description:
             'The date of the resource to display as an ISO 8601 date string',
