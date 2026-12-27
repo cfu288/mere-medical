@@ -20,20 +20,15 @@ import { StartupScreen, UpdateProgress } from './StartupScreens';
 import {
   copyBackupInto,
   readBackup,
-  replaceRecordsInPlace,
   type BackupRecords,
 } from '../../storage/backup';
-import {
-  collectionSpecs,
-  databaseCollections,
-} from '../../storage/collections';
+import { collectionSpecs } from '../../storage/collections';
 import { announceCurrentTab } from '../../storage/oldTabs';
 import {
   closeDatabase,
   damagedRecordCount,
   deleteOpenDatabase,
   flushDatabase,
-  isInMemory,
   openDemoDatabase,
 } from '../../storage/database';
 import {
@@ -44,6 +39,7 @@ import {
 } from '../../storage/openDatabase';
 import {
   getRxDb13DatabaseStatus,
+  hasUnprotectedCopy,
   type RxDb13DatabaseStatus,
 } from '../../storage/recovery';
 import type {
@@ -55,8 +51,6 @@ import {
   listenForReload,
   withExclusiveTabLock,
 } from '../../storage/tabLock';
-
-export { databaseCollections };
 
 listenForReload();
 announceCurrentTab();
@@ -73,11 +67,7 @@ export async function handleJSONDataImport(
 ): Promise<string> {
   try {
     const backup = await readBackup(JSON.parse(jsonString), collectionSpecs);
-    // Only the demo and tests use an in-memory database with nothing on disk to switch to;
-    // stored databases swap in a new one so a failed import leaves current records intact.
-    const importedCount = isInMemory(db)
-      ? await replaceRecordsInPlace(db, backup, collectionSpecs)
-      : await replaceRecordsWithNewDatabase(db, backup);
+    const importedCount = await replaceRecordsWithNewDatabase(db, backup);
     return `${importedCount} documents were successfully imported`;
   } catch (e) {
     console.error(e);
@@ -87,34 +77,38 @@ export async function handleJSONDataImport(
   }
 }
 
+// Copy records into a new database so a failed import leaves the current
+// records intact.
 function replaceRecordsWithNewDatabase(
   currentDb: RxDatabase<DatabaseCollections>,
   backup: BackupRecords,
 ): Promise<number> {
   return withExclusiveTabLock(async () => {
     const newDb = await createReplacementDatabase(currentDb);
+    let importedCount: number;
     try {
-      const importedCount = await copyBackupInto(newDb, backup);
+      importedCount = await copyBackupInto(newDb, backup);
       await flushDatabase(newDb);
       await switchToDatabase(newDb);
-      await closeDatabase(currentDb);
-      return importedCount;
     } catch (e) {
       await deleteOpenDatabase(newDb).catch(console.error);
       throw e;
     }
+    await closeDatabase(newDb);
+    await closeDatabase(currentDb);
+    return importedCount;
   });
 }
 
 async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
   const data = await fetch('/assets/demo.json');
   const json = await data.json();
-  const message = await handleJSONDataImport(JSON.stringify(json), db);
-  return message;
+  await copyBackupInto(db, await readBackup(json, collectionSpecs));
 }
 
 function getRecordWarnings(
   damagedCount: number,
+  unprotectedCopy: boolean,
   rxDb13Database: RxDb13DatabaseStatus | undefined,
 ): string[] {
   const warnings = [];
@@ -123,13 +117,19 @@ function getRecordWarnings(
       `${damagedCount} records could not be read. Sync your connections to fetch them again.`,
     );
   }
+  if (unprotectedCopy) {
+    warnings.push(
+      'A copy of your records on this device is not protected by your password. Reload Mere to delete it.',
+    );
+  }
   if (rxDb13Database?.unprotected) {
     warnings.push(
       'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
     );
   } else if (rxDb13Database?.uncopiedMode) {
-    // An unprotected old database can also hold uncopied records; the privacy warning
-    // comes first because both send the user to the same place in Settings.
+    // An unprotected old database can also hold uncopied records.
+    // The privacy warning comes first because both send the user to the same
+    // place in Settings.
     warnings.push(
       'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
     );
@@ -161,8 +161,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } catch (error) {
       console.error(error);
-      // Another tab turned password protection on or off, or a crash undid the last change,
-      // so this tab holds the wrong mode and must reload to read the current one.
+      // Another tab turned password protection on or off, or a crash undid the
+      // last change. This tab holds the wrong mode and must reload to read the
+      // current one.
       if (isEncryptionChangeError(error)) window.location.reload();
       else dispatch({ type: 'OPEN_FAILED', error });
       return;
@@ -177,7 +178,15 @@ export function RxDbProvider(props: RxDbProviderProps) {
       console.error(error);
       return undefined;
     });
-    const warnings = getRecordWarnings(damagedRecordCount(db), rxDb13Database);
+    const unprotectedCopy = await hasUnprotectedCopy(db).catch((error) => {
+      console.error(error);
+      return false;
+    });
+    const warnings = getRecordWarnings(
+      damagedRecordCount(db),
+      unprotectedCopy,
+      rxDb13Database,
+    );
     if (!warnings.length) return;
     notifyDispatch({
       type: 'set_notification',
@@ -187,7 +196,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
   };
 
   const submitPassword = () => {
-    // Ignore a second click while the first is still opening the database.
     if (state.status === 'opening') return;
     dispatch({ type: 'PASSWORD_SUBMITTED' });
     openUserDatabase({ mode: 'encrypted', password });
@@ -238,14 +246,16 @@ export function RxDbProvider(props: RxDbProviderProps) {
         await openUserDatabase({ mode });
         break;
       case 'encrypted':
-        // Nothing opens yet; the password screen shows and submitPassword continues from there.
+        // Nothing opens yet. The password screen appears, and submitPassword
+        // continues from there.
         break;
     }
   };
 
   useEffect(() => {
-    // The demo skips the secure-address check because it stores nothing on the device;
-    // browsers offer the encryption and tab locks Mere needs only on secure addresses.
+    // The demo skips the secure-address check because it stores nothing on the
+    // device. Browsers offer the encryption and tab locks Mere needs only on
+    // secure addresses.
     if (IS_DEMO === 'enabled') {
       openDemo();
     } else if (window.isSecureContext === false) {

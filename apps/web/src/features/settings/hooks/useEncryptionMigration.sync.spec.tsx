@@ -26,10 +26,7 @@ jest.mock('../../../storage/database');
 jest.mock('../../../storage/openDatabase');
 jest.mock('../../../storage/copyInto');
 jest.mock('../../../storage/recovery', () => ({
-  getRxDb13DatabaseStatus: async () => ({
-    exists: false,
-    unprotected: false,
-  }),
+  getRxDb13DatabaseStatus: async () => undefined,
 }));
 jest.mock('../../../storage/tabLock', () => ({
   acquireSharedTabLock: jest.fn(),
@@ -334,7 +331,7 @@ describe('encryption migration with background sync', () => {
     expect(switchToDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('if finishing the switch fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
+  it('keeps jobs paused if source cleanup fails after committing the target', async () => {
     jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
     const { result } = setup();
     await act(async () => {
@@ -347,11 +344,11 @@ describe('encryption migration with background sync', () => {
     expect(result.current.migration.needsReload).toBe(true);
   });
 
-  it.each(['incomplete target cleanup', 'finishing the switch'])(
-    'if %s fails, then reload is required and a second migrate call is ignored',
+  it.each(['incomplete target', 'committed source'])(
+    'ignores a second call before the reload notice renders (%s cleanup fails)',
     async (failure) => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
-      if (failure === 'incomplete target cleanup') {
+      if (failure === 'incomplete target') {
         target.importJSON.mockRejectedValue(new Error('Import failed'));
         target.remove.mockRejectedValue(new Error('Cleanup failed'));
       } else {
@@ -366,7 +363,7 @@ describe('encryption migration with background sync', () => {
       expect(result.current.migration.needsReload).toBe(true);
       expect(createOtherModeDatabase).toHaveBeenCalledTimes(1);
       expect(target.remove).toHaveBeenCalledTimes(
-        failure === 'incomplete target cleanup' ? 1 : 0,
+        failure === 'incomplete target' ? 1 : 0,
       );
     },
   );

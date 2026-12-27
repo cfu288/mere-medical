@@ -27,13 +27,14 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
+// Twelve exceeds every schema version an RxDB 13 release used (max 6).
 const MAX_RXDB13_VERSION = 12;
 
 async function readLokiIndex<T>(
   read: (index: IDBIndex) => IDBRequest<T>,
 ): Promise<T | undefined> {
-  if (!(await idbExists(LOKI_CATALOG_IDB))) return undefined;
   const db = await openExistingIdb(LOKI_CATALOG_IDB);
+  if (!db) return undefined;
   try {
     if (!db.objectStoreNames.contains(LOKI_STORE)) return undefined;
     return await awaitRequest(
@@ -78,6 +79,7 @@ export async function rxDb13LokiSignature(): Promise<string | undefined> {
 export async function deleteRxDb13LokiFile(): Promise<void> {
   if (!(await rxDb13LokiFileExists())) return;
   const db = await openExistingIdb(LOKI_CATALOG_IDB);
+  if (!db) return;
   try {
     const store = db
       .transaction(LOKI_STORE, 'readwrite')
@@ -110,7 +112,15 @@ export async function rxDb13PlainDatabases(): Promise<string[]> {
 export async function rxDb13PlainHasRecords(): Promise<boolean> {
   for (const name of await rxDb13PlainDatabases()) {
     if (name === RXDB13_DEXIE_INTERNAL_IDB) continue;
-    const db = await openExistingIdb(name);
+    let db: IDBDatabase | undefined;
+    try {
+      db = await openExistingIdb(name);
+    } catch (e) {
+      console.error(e);
+      // A database that fails to open might have records.
+      return true;
+    }
+    if (!db) continue;
     try {
       for (const store of [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE]) {
         if (!db.objectStoreNames.contains(store)) continue;

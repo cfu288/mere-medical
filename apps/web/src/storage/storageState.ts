@@ -8,6 +8,9 @@ export type DatabaseCredentials =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
 
+/** Maps each RxDB 13 database name to a summary of its contents. */
+export type Fingerprint = Record<string, string>;
+
 /**
  * Tracks the RxDB 13 database that Mere keeps on the device after copying
  * records to a new database. Mere removes this entry after deleting that
@@ -21,7 +24,7 @@ export type RxDb13Database = {
    * on the previous release may have saved records that the new database
    * lacks.
    */
-  fingerprint: string;
+  fingerprint: Fingerprint;
 };
 
 /**
@@ -32,8 +35,8 @@ export type StorageState = DatabaseId &
   // database and copies again.
   (| {
         phase: 'copying';
-        // Counts failed copies in a row. Mere shows the recovery screen
-        // after two.
+        // Counts copies that started but did not finish. Mere shows the
+        // recovery screen after two.
         attempts: number;
       }
     // Mere just switched to this database. The next open checks the counts
@@ -171,7 +174,7 @@ function isStorageState(value: unknown): value is StorageState {
       isObject(rxDb13Database) &&
       (rxDb13Database['mode'] === 'plain' ||
         rxDb13Database['mode'] === 'encrypted') &&
-      typeof rxDb13Database['fingerprint'] === 'string'
+      isObject(rxDb13Database['fingerprint'])
     )
   )
     return false;

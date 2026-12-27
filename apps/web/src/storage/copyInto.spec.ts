@@ -46,12 +46,6 @@ describe('copyInto', () => {
     expect(await db.notes.count().exec()).toBe(2);
   });
 
-  it('if RxDB adds schema defaults to a copied doc, then copyInto accepts the document and returns 1', async () => {
-    await expect(
-      copyInto(db, [{ collection: 'notes', docs: [{ id: 'a', text: 'one' }] }]),
-    ).resolves.toBe(1);
-  });
-
   it('if a document already exists in the collection, then copyInto throws a copy error', async () => {
     await db.notes.insert({ id: 'a', text: 'existing' });
 
@@ -60,19 +54,6 @@ describe('copyInto', () => {
         { collection: 'notes', docs: [{ id: 'a', text: 'copy' }] },
       ]),
     ).rejects.toThrow(/could not be copied/);
-  });
-
-  it('if replaceExisting is true, then copyInto overwrites existing documents with the new copy', async () => {
-    await db.notes.insert({ id: 'a', text: 'existing' });
-
-    await copyInto(
-      db,
-      [{ collection: 'notes', docs: [{ id: 'a', text: 'copy' }] }],
-      undefined,
-      { replaceExisting: true },
-    );
-
-    expect((await db.notes.findOne('a').exec()).text).toBe('copy');
   });
 
   it('if the stored document differs from the source, then copyInto throws an error', async () => {

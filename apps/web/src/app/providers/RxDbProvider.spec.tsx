@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 
 import {
   LocalConfigProvider,
@@ -7,12 +13,21 @@ import {
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
 import { damagedRecordCount } from '../../storage/database';
-import { type OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
+import {
+  UpdateFailedError,
+  type OpeningStep,
+} from '../../storage/rxDb13/copyRxDb13Records';
 import {
   openAppDatabase,
   readEncryptionMode,
 } from '../../storage/openDatabase';
-import { getRxDb13DatabaseStatus } from '../../storage/recovery';
+import {
+  downloadRxDb13Records,
+  getRxDb13DatabaseStatus,
+  hasUnprotectedCopy,
+} from '../../storage/recovery';
+import { WrongPasswordError } from '../../storage/rowStore';
+import { UnknownStorageStateError } from '../../storage/storageState';
 import { acquireSharedTabLock } from '../../storage/tabLock';
 
 jest.mock('../../storage/openDatabase', () => ({
@@ -30,6 +45,8 @@ jest.mock('../../storage/tabLock', () => ({
 }));
 jest.mock('../../storage/recovery', () => ({
   getRxDb13DatabaseStatus: jest.fn(),
+  downloadRxDb13Records: jest.fn(),
+  hasUnprotectedCopy: jest.fn(async () => false),
 }));
 jest.mock('../../storage/oldTabs', () => ({ announceCurrentTab: jest.fn() }));
 
@@ -65,37 +82,45 @@ describe('RxDbProvider', () => {
     });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.mocked(readEncryptionMode).mockResolvedValue('plain');
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: false,
-      unprotected: false,
-    });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue(undefined);
   });
 
-  it.each([
-    ['unprotected', /not protected by your password/],
-    ['uncopiedMode', /saved records on this device that are not shown/],
-  ])(
-    'if the RxDB 13 database is %s, then a warning is shown',
-    async (what, text) => {
-      jest.mocked(openAppDatabase).mockResolvedValue(database);
-      jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-        exists: true,
-        unprotected: false,
-        [what]: what === 'uncopiedMode' ? 'plain' : true,
-      });
+  it('if the RxDB 13 database is not protected by the password, then a warning is shown', async () => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValue({ unprotected: true });
 
-      renderApp();
+    renderApp();
 
-      await screen.findByText(text);
-    },
-  );
+    await screen.findByText(/not protected by your password/);
+  });
+
+  it('if the RxDB 13 database has records that were not copied, then a warning is shown', async () => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValue({ uncopiedMode: 'plain', unprotected: false });
+
+    renderApp();
+
+    await screen.findByText(/saved records on this device that are not shown/);
+  });
+
+  it('if an unprotected copy of the records remains, then a warning is shown', async () => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest.mocked(hasUnprotectedCopy).mockResolvedValueOnce(true);
+
+    renderApp();
+
+    await screen.findByText(/Reload Mere to delete it/);
+  });
 
   it('if records are damaged and an unprotected RxDB 13 database exists, then both warnings are shown', async () => {
     useEncryptedMode();
     jest.mocked(damagedRecordCount).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       unprotected: true,
     });
     renderApp();
@@ -161,11 +186,7 @@ describe('RxDbProvider', () => {
 
   it('when a user enters the wrong password, then an incorrect password message is shown', async () => {
     useEncryptedMode();
-    jest.mocked(openAppDatabase).mockRejectedValue(
-      Object.assign(new Error('wrong password'), {
-        name: 'WrongPasswordError',
-      }),
-    );
+    jest.mocked(openAppDatabase).mockRejectedValue(new WrongPasswordError());
     renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {
       target: { value: 'secret' },
@@ -176,7 +197,7 @@ describe('RxDbProvider', () => {
     await screen.findByText('That password is not correct.');
   });
 
-  it('if the RxDB 13 value disagrees with encrypted mode, then the password prompt is shown without changing it', async () => {
+  it('if the RxDB 13 setting says plain but the storage state says encrypted, then the password screen is shown and the setting is kept', async () => {
     localStorage.setItem(
       'config',
       JSON.stringify({ use_encrypted_database: false }),
@@ -210,11 +231,7 @@ describe('RxDbProvider', () => {
   });
 
   it('if updating the database fails, then retry and record download options are shown', async () => {
-    jest
-      .mocked(openAppDatabase)
-      .mockRejectedValue(
-        Object.assign(new Error('failed'), { name: 'UpdateFailedError' }),
-      );
+    jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
 
     await screen.findByText('The update could not finish on this device');
@@ -222,30 +239,38 @@ describe('RxDbProvider', () => {
     screen.getByRole('button', { name: 'Download my records' });
   });
 
-  it('when a user edits the password after an update failure, then the recovery button stays visible', async () => {
+  it('when a user corrects the password after an update failure, then the download uses the new password', async () => {
     useEncryptedMode();
-    jest
-      .mocked(openAppDatabase)
-      .mockRejectedValue(
-        Object.assign(new Error('failed'), { name: 'UpdateFailedError' }),
-      );
+    jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
-    const password = await screen.findByPlaceholderText('Password');
-    fireEvent.change(password, { target: { value: 'wrogn' } });
+    fireEvent.change(await screen.findByPlaceholderText('Password'), {
+      target: { value: 'wrogn' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    await screen.findByRole('button', { name: 'Download my records' });
 
-    fireEvent.change(password, { target: { value: 'wrong' } });
+    fireEvent.change(
+      await screen.findByLabelText('Password for your records'),
+      {
+        target: { value: 'wrong' },
+      },
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Download my records' }),
+    );
 
-    screen.getByRole('button', { name: 'Download my records' });
+    await waitFor(() =>
+      expect(downloadRxDb13Records).toHaveBeenCalledWith({
+        mode: 'encrypted',
+        password: 'wrong',
+      }),
+    );
+    expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
   });
 
   it('if the saved storage state is unrecognized, then an alert is shown and the database does not open', async () => {
-    jest.mocked(readEncryptionMode).mockRejectedValue(
-      Object.assign(new Error('unknown'), {
-        name: 'UnknownStorageStateError',
-      }),
-    );
+    jest
+      .mocked(readEncryptionMode)
+      .mockRejectedValue(new UnknownStorageStateError());
     renderApp();
 
     expect((await screen.findByRole('alert')).textContent).toContain(

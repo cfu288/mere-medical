@@ -45,9 +45,7 @@ async function openTab(
   collection: any = notes,
   openedStore?: RowStore,
 ): Promise<Tab> {
-  const store =
-    openedStore ??
-    ((await RowStore.open('spec', 'pw', { create: true })) as RowStore);
+  const store = openedStore ?? (await RowStore.open('spec', 'pw'));
   const storage = getRxStorageEncryptedRows(store);
   const db = await createRxDatabase<any>({
     name: `tab${Math.random().toString(36).slice(2)}`,
@@ -234,7 +232,7 @@ describe('encrypted rows storage', () => {
   it('if a document is deleted and cleaned up while a tab opens, then the opened tab omits that document', async () => {
     const first = await openTab();
     await first.db.notes.insert({ id: 'a', text: 'one' });
-    const store = (await RowStore.open('spec', 'pw')) as RowStore;
+    const store = await RowStore.open('spec', 'pw');
 
     await (await first.db.notes.findOne('a').exec()).remove();
     await first.db.notes.storageInstance.cleanup(0);
@@ -310,7 +308,7 @@ describe('encrypted rows storage', () => {
       ['a', 'one', 'unknown'],
       ['b', 'two', 'unknown'],
     ]);
-    expect(reopened.store.stats.damagedRecordCount).toBe(0);
+    expect(reopened.store.damagedRecordCount).toBe(0);
   });
 
   it('if memory write fails after disk write, then further writes are rejected and saved data is kept', async () => {

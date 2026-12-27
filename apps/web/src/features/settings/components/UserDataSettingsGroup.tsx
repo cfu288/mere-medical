@@ -18,6 +18,7 @@ import {
 } from '../../../shared/utils/storagePermissionUtils';
 import React from 'react';
 import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
+import { exportBackup } from '../../../storage/backup';
 
 export type ImportFields = {
   backup?: FileList;
@@ -27,7 +28,7 @@ export const exportData = (
   db: RxDatabase<DatabaseCollections>,
   setFileDownloadLink: (blob: string) => void,
 ) => {
-  return db.exportJSON().then((json) => {
+  return exportBackup(db).then((json) => {
     console.debug('UserDataSettingsGroup: Exporting data:', json);
     const jsonData = JSON.stringify(json);
     const blobUrl = URL.createObjectURL(
@@ -220,6 +221,7 @@ export function UserDataSettingsGroup() {
                       required: true,
                       validate: (value, formValues) => value !== undefined,
                     })}
+                    disabled={IS_DEMO === 'enabled'}
                     aria-invalid={errors.backup ? 'true' : 'false'}
                   />
                   {errors.backup && (

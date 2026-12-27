@@ -3,13 +3,13 @@
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
+  collectionCounts,
   databaseExists,
   databaseIdOf,
   createEncryptedWithSameKey,
   deleteDatabase,
   databaseNameOf,
   openDatabase,
-  openOrCreateDatabase,
   sameDatabase,
   type AppDatabase,
 } from './database';
@@ -39,16 +39,6 @@ export class SwitchUndoneError extends Error {
   }
 }
 
-async function collectionCounts(
-  db: AppDatabase,
-): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const [name, collection] of Object.entries(db.collections)) {
-    counts[name] = await (collection as any).count().exec();
-  }
-  return counts;
-}
-
 async function hasExpectedCounts(
   db: AppDatabase,
   expected: Record<string, number>,
@@ -74,13 +64,13 @@ export async function readEncryptionMode(
  * not finish. Finishes any interrupted switch, or undoes it and throws
  * `SwitchUndoneError`.
  */
-export function openAppDatabase(
+export async function openAppDatabase(
   credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
 ): Promise<AppDatabase> {
-  return navigator.locks.request(START_LOCK, () =>
+  return await navigator.locks.request(START_LOCK, () =>
     openFromStorageState(credentials, onProgress),
-  ) as unknown as Promise<AppDatabase>;
+  );
 }
 
 async function openFromStorageState(
@@ -95,7 +85,7 @@ async function openFromStorageState(
     case undefined: {
       if (await rxDb13HasRecords(mode))
         return copyRxDb13Records(credentials, state, onProgress);
-      const db = await openOrCreateDatabase(0, credentials);
+      const db = await openDatabase(0, credentials);
       await updateStorageState({ type: 'STARTED_EMPTY', mode });
       return db;
     }
@@ -116,8 +106,8 @@ async function openFromStorageState(
     }
 
     case 'ready': {
-      await deleteDatabasesExcept(state);
-      const db = await openOrCreateDatabase(state.slot, credentials);
+      const db = await openDatabase(state.slot, credentials);
+      await deleteDatabasesExcept(state).catch(console.error);
       await deleteRxDb13DatabaseIfSafe(db).catch(console.error);
       return db;
     }
@@ -137,8 +127,8 @@ async function openAndVerifySwitch(
 ): Promise<AppDatabase> {
   let db: AppDatabase | undefined;
   try {
-    db = await openDatabase(state.slot, credentials, false);
-    if (db && (await hasExpectedCounts(db, state.expectedCounts))) {
+    db = await openDatabase(state.slot, credentials);
+    if (await hasExpectedCounts(db, state.expectedCounts)) {
       // Confirm the switch before deleting the old database so a crash during
       // deletion cannot revert Mere to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
@@ -162,7 +152,7 @@ export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
   await deleteDatabase({ mode: credentials.mode, slot: 0 });
-  return openOrCreateDatabase(0, credentials);
+  return openDatabase(0, credentials);
 }
 
 export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
@@ -180,17 +170,15 @@ export async function createReplacementDatabase(
   if (!from) throw new Error(`${current.name} is not a stored copy`);
   const id: DatabaseId = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
   await deleteDatabase(id);
-  if (id.mode === 'plain')
-    return openOrCreateDatabase(id.slot, { mode: 'plain' });
+  if (id.mode === 'plain') return openDatabase(id.slot, { mode: 'plain' });
   return createEncryptedWithSameKey(current, id);
 }
 
-export function finishSwitch(credentials: DatabaseCredentials): Promise<void> {
-  return navigator.locks.request(START_LOCK, async () => {
-    await closeDatabase(
-      await openFromStorageState(credentials, () => undefined),
-    );
-  }) as unknown as Promise<void>;
+/** Opens the new database once, so its records are checked before the reload. */
+export async function finishSwitch(
+  credentials: DatabaseCredentials,
+): Promise<void> {
+  await closeDatabase(await openAppDatabase(credentials));
 }
 
 export async function switchToDatabase(target: AppDatabase): Promise<void> {

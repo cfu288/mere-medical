@@ -2,5 +2,5 @@ const nxPreset = require('@nx/jest/preset').default;
 
 module.exports = {
   ...nxPreset,
-  transformIgnorePatterns: ['/node_modules/(?!sylviejs|kysely)'],
+  transformIgnorePatterns: ['/node_modules/(?!kysely)'],
 };

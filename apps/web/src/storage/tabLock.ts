@@ -43,10 +43,14 @@ export async function withExclusiveTabLock<T>(
   const channel = new BroadcastChannel(RELOAD_CHANNEL);
   channel.postMessage({ from: TAB_ID });
   channel.close();
+  let isLockAcquired = false;
   const lockRequest = navigator.locks.request(
     TAB_LOCK,
     { mode: 'exclusive', signal: AbortSignal.timeout(timeoutMs) },
-    operation,
+    () => {
+      isLockAcquired = true;
+      return operation();
+    },
   );
   // Release the shared lock after queuing the exclusive request so no other tab
   // can acquire a shared lock first.
@@ -55,10 +59,7 @@ export async function withExclusiveTabLock<T>(
   try {
     return (await lockRequest) as T;
   } catch (e) {
-    const name = (e as Error)?.name;
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      throw new OtherTabsOpenError();
-    }
+    if (!isLockAcquired) throw new OtherTabsOpenError();
     throw e;
   } finally {
     void acquireSharedTabLock();

@@ -4,7 +4,6 @@ import { ClinicalDocumentSchema } from '../models/clinical-document/ClinicalDocu
 import { ClinicalDocumentMigrations } from '../models/clinical-document/ClinicalDocument.migration';
 import { ConnectionDocumentSchema } from '../models/connection-document/ConnectionDocument.collection';
 import { ConnectionDocumentMigrations } from '../models/connection-document/ConnectionDocument.migration';
-import type { CollectionSpec } from './rxDb13/reader';
 import { InstanceConfigDocumentSchema } from '../models/instance-config/InstanceConfig.collection';
 import { SummaryPagePreferencesSchema } from '../models/summary-page-preferences/SummaryPagePreferences.collection';
 import { SummaryPagePreferencesMigrations } from '../models/summary-page-preferences/SummaryPagePreferences.migration';
@@ -48,6 +47,13 @@ export const databaseCollections = {
       5: (oldDoc: Record<string, unknown>) => oldDoc,
     },
   },
+};
+
+export type CollectionSpec = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  schema: { version: number; primaryKey: any };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  migrationStrategies: Record<number, (doc: any) => any>;
 };
 
 export const collectionSpecs = databaseCollections as unknown as Record<

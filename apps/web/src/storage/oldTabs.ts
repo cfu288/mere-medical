@@ -68,7 +68,6 @@ function countOldTabs(): Promise<number | null> {
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;
   if (!(await navigator.serviceWorker.getRegistration())) return false;
-  announceToServiceWorker();
   return (await countOldTabs()) !== 0;
 }
 
@@ -81,7 +80,6 @@ export async function waitForNoOldTabs(
   registration.update().catch(() => undefined);
   let unanswered = 0;
   for (;;) {
-    announceToServiceWorker();
     const count = await countOldTabs();
     if (count !== null) onCount(count);
     if (count === 0) return;

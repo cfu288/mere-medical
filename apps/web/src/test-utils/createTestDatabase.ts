@@ -6,13 +6,15 @@ import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { readBackup, copyBackupInto } from '../storage/backup';
 import { DatabaseCollections } from '../app/providers/DatabaseCollections';
-import { databaseCollections } from '../app/providers/RxDbProvider';
+import { databaseCollections } from '../storage/collections';
+import { RxDBRerunFailedQueryPlugin } from '../app/providers/RxDBRerunFailedQueryPlugin';
 
 // Add required plugins for testing
 addRxPlugin(RxDBUpdatePlugin);
 addRxPlugin(RxDBMigrationSchemaPlugin);
 addRxPlugin(RxDBJsonDumpPlugin);
 addRxPlugin(RxDBQueryBuilderPlugin);
+addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
  * Creates an in-memory RxDB database for testing purposes.

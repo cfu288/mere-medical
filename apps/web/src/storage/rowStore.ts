@@ -19,7 +19,6 @@ const ROWS_STORE = 'rows';
 const INTERNAL_STORE = 'internal';
 const HEADER_KEY = 'header';
 const SEQ_KEY = 'seq';
-const FLUSHED_KEY = 'flushed';
 const ERASED_KEY_PREFIX = 'erased:';
 const SEQ_INDEX = 'seq';
 const RXDB_INTERNAL_PREFIX = '_rxdb_internal@';
@@ -56,7 +55,6 @@ type Header = {
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
 export type RowDoc = { namespace: string; id: string; doc: unknown };
-export type RowStoreStats = { rows: number; damagedRecordCount: number };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
 
@@ -65,33 +63,30 @@ const storeOf = (namespace: string) =>
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-function openIdb(name: string, create: boolean): Promise<IDBDatabase | null> {
-  return new Promise((resolve, reject) => {
-    let refused = false;
-    const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => {
-      if (!create) {
-        refused = true;
-        req.transaction?.abort();
-        return;
-      }
-      const db = req.result;
-      db.createObjectStore(META_STORE);
-      for (const store of [ROWS_STORE, INTERNAL_STORE]) {
-        db.createObjectStore(store, { keyPath: 'key' }).createIndex(
-          SEQ_INDEX,
-          'seq',
-        );
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = (event) => {
-      if (refused) {
-        event.preventDefault();
-        resolve(null);
-      } else reject(req.error);
-    };
-  });
+async function openIdb(name: string): Promise<IDBDatabase> {
+  const req = indexedDB.open(name, 1);
+  req.onupgradeneeded = () => {
+    const db = req.result;
+    db.createObjectStore(META_STORE);
+    for (const store of [ROWS_STORE, INTERNAL_STORE]) {
+      db.createObjectStore(store, { keyPath: 'key' }).createIndex(
+        SEQ_INDEX,
+        'seq',
+      );
+    }
+  };
+  return awaitRequest(req);
+}
+
+const readHeader = (idb: IDBDatabase): Promise<Header | undefined> =>
+  awaitRequest(
+    idb.transaction(META_STORE).objectStore(META_STORE).get(HEADER_KEY),
+  );
+
+async function writeHeader(idb: IDBDatabase, header: Header) {
+  const tx = idb.transaction(META_STORE, 'readwrite', { durability: 'strict' });
+  tx.objectStore(META_STORE).put(header, HEADER_KEY);
+  await awaitTransaction(tx);
 }
 
 async function passwordKey(
@@ -201,6 +196,38 @@ async function subKeys(dataKey: Uint8Array) {
   };
 }
 
+async function createDataKey(idb: IDBDatabase, password: string) {
+  const dataKey = crypto.getRandomValues(new Uint8Array(DATA_KEY_BYTES));
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  await writeHeader(idb, {
+    format: ROW_FORMAT,
+    kdf: {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      iterations: KDF_ITERATIONS,
+      salt,
+    },
+    wrappedKey: await seal(
+      await passwordKey(password, salt, KDF_ITERATIONS),
+      dataKey,
+    ),
+  });
+  return dataKey;
+}
+
+async function unwrapDataKey(header: Header, password: string) {
+  if (header.format !== ROW_FORMAT) {
+    throw new Error(`unsupported row format ${header.format}`);
+  }
+  const { salt, iterations } = header.kdf;
+  const key = await passwordKey(password, salt, iterations);
+  try {
+    return await unseal(key, header.wrappedKey);
+  } catch {
+    throw new WrongPasswordError();
+  }
+}
+
 /**
  * Stores each record as its own encrypted row in IndexedDB.
  * The password unlocks a random data key that derives an encryption key and
@@ -209,13 +236,8 @@ async function subKeys(dataKey: Uint8Array) {
  */
 export class RowStore {
   closed = false;
-  /**
-   * Records the error when a write reached the disk but not memory. Callers
-   * refuse further saves until reload.
-   */
-  failure?: Error;
   seq = 0;
-  readonly stats: RowStoreStats = { rows: 0, damagedRecordCount: 0 };
+  damagedRecordCount = 0;
   private waitingRecords = new Map<string, Map<string, unknown>>();
 
   private constructor(
@@ -225,62 +247,17 @@ export class RowStore {
     private hmacKey: CryptoKey,
   ) {}
 
-  static async open(
-    name: string,
-    password: string,
-    options: { create?: boolean } = {},
-  ): Promise<RowStore | undefined> {
-    const idb = await openIdb(rowStoreIdbName(name), !!options.create);
-    if (!idb) return undefined;
+  /** Creates the store if it does not exist. */
+  static async open(name: string, password: string): Promise<RowStore> {
+    const idb = await openIdb(rowStoreIdbName(name));
     try {
-      let header = (await awaitRequest(
-        idb.transaction(META_STORE).objectStore(META_STORE).get(HEADER_KEY),
-      )) as Header | undefined;
-      let dataKey: Uint8Array;
-      if (!header) {
-        if (!options.create) throw new Error(`${name} has no header`);
-        dataKey = crypto.getRandomValues(new Uint8Array(DATA_KEY_BYTES));
-        const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-        header = {
-          format: ROW_FORMAT,
-          kdf: {
-            name: 'PBKDF2',
-            hash: 'SHA-256',
-            iterations: KDF_ITERATIONS,
-            salt,
-          },
-          wrappedKey: await seal(
-            await passwordKey(password, salt, KDF_ITERATIONS),
-            dataKey,
-          ),
-        };
-        const tx = idb.transaction(META_STORE, 'readwrite', {
-          durability: 'strict',
-        });
-        tx.objectStore(META_STORE).put(header, HEADER_KEY);
-        await awaitTransaction(tx);
-      } else {
-        if (header.format !== ROW_FORMAT) {
-          throw new Error(`unsupported row format ${header.format}`);
-        }
-        const key = await passwordKey(
-          password,
-          header.kdf.salt,
-          header.kdf.iterations,
-        );
-        try {
-          dataKey = await unseal(key, header.wrappedKey);
-        } catch {
-          throw new WrongPasswordError();
-        }
-      }
+      const header = await readHeader(idb);
+      const dataKey = header
+        ? await unwrapDataKey(header, password)
+        : await createDataKey(idb, password);
       const { encryptionKey, hmacKey } = await subKeys(dataKey);
       dataKey.fill(0);
-      const store = new RowStore(name, idb, encryptionKey, hmacKey);
-      // Close so this tab does not block another tab's deleteDatabase.
-      idb.onversionchange = () => store.close();
-      await store.load();
-      return store;
+      return await RowStore.start(name, idb, encryptionKey, hmacKey);
     } catch (e) {
       idb.close();
       throw e;
@@ -291,32 +268,32 @@ export class RowStore {
     source: RowStore,
     name: string,
   ): Promise<RowStore> {
-    const idb = (await openIdb(rowStoreIdbName(name), true)) as IDBDatabase;
+    const idb = await openIdb(rowStoreIdbName(name));
     try {
-      const header = await awaitRequest(
-        source.idb
-          .transaction(META_STORE)
-          .objectStore(META_STORE)
-          .get(HEADER_KEY),
-      );
-      const tx = idb.transaction(META_STORE, 'readwrite', {
-        durability: 'strict',
-      });
-      tx.objectStore(META_STORE).put(header, HEADER_KEY);
-      await awaitTransaction(tx);
-      const store = new RowStore(
+      await writeHeader(idb, (await readHeader(source.idb)) as Header);
+      return await RowStore.start(
         name,
         idb,
         source.encryptionKey,
         source.hmacKey,
       );
-      idb.onversionchange = () => store.close();
-      await store.load();
-      return store;
     } catch (e) {
       idb.close();
       throw e;
     }
+  }
+
+  private static async start(
+    name: string,
+    idb: IDBDatabase,
+    encryptionKey: CryptoKey,
+    hmacKey: CryptoKey,
+  ) {
+    const store = new RowStore(name, idb, encryptionKey, hmacKey);
+    // Close so this tab does not block another tab's deleteDatabase.
+    idb.onversionchange = () => store.close();
+    await store.load();
+    return store;
   }
 
   private async load() {
@@ -328,7 +305,6 @@ export class RowStore {
     )) as Row[];
     const damagedInternal = await this.decryptRows(internal);
     if (damagedInternal) throw new DamagedDatabaseError(damagedInternal);
-    this.stats.rows = internal.length;
     // Read rows in pages so the encrypted rows are not all in memory at once.
     let lastKey: string | undefined;
     for (;;) {
@@ -344,8 +320,7 @@ export class RowStore {
       )) as Row[];
       if (!page.length) break;
       lastKey = page[page.length - 1].key;
-      this.stats.rows += page.length;
-      this.stats.damagedRecordCount += await this.decryptRows(page);
+      this.damagedRecordCount += await this.decryptRows(page);
     }
   }
 
@@ -427,7 +402,7 @@ export class RowStore {
       >,
     ]);
     const documents: RowDoc[] = [];
-    this.stats.damagedRecordCount += await this.decryptRows(
+    this.damagedRecordCount += await this.decryptRows(
       [...internal, ...rows],
       documents,
     );
@@ -537,24 +512,11 @@ export class RowStore {
     }
   }
 
-  async flush() {
-    const tx = this.idb.transaction(META_STORE, 'readwrite', {
-      durability: 'strict',
-    });
-    tx.objectStore(META_STORE).put(Date.now(), FLUSHED_KEY);
-    await awaitTransaction(tx);
-  }
-
   close() {
     if (this.closed) return;
     this.closed = true;
     this.waitingRecords.clear();
     this.idb.close();
-  }
-
-  async destroy() {
-    this.close();
-    await deleteIdb(rowStoreIdbName(this.name));
   }
 }
 

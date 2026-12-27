@@ -1,7 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import logo from '../../assets/img/white-logo.svg';
 import type { OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
-import type { EncryptionMode } from '../../storage/storageState';
 import { AppLoadingSkeleton } from './AppLoadingSkeleton';
 import type { StartupState } from './startupReducer';
 import { UpdateRecovery } from './UpdateRecovery';
@@ -31,18 +30,11 @@ export function StartupScreen({
       );
 
     case 'needs-recovery':
-      return state.mode === 'encrypted' ? (
-        <PasswordScreen {...passwordForm}>
-          <UpdateRecovery
-            credentials={{ mode: 'encrypted', password: passwordForm.password }}
-            details={recoveryDetails(state.mode)}
-          />
-        </PasswordScreen>
-      ) : (
+      return (
         <div className="mobile-full-height flex flex-1 flex-col justify-center">
           <UpdateRecovery
-            credentials={{ mode: 'plain' }}
-            details={recoveryDetails(state.mode)}
+            mode={state.mode}
+            initialPassword={passwordForm.password}
           />
         </div>
       );
@@ -55,18 +47,12 @@ export function StartupScreen({
   }
 }
 
-const recoveryDetails = (mode: EncryptionMode) =>
-  `Mere ${MERE_APP_VERSION}; ${navigator.userAgent}; storage update failed twice; ${
-    mode === 'encrypted' ? 'encrypted' : 'unencrypted'
-  }`;
-
 function PasswordScreen({
   password,
   onPasswordChange,
   onSubmitPassword,
   error,
-  children,
-}: PropsWithChildren<PasswordFormProps & { error?: string }>) {
+}: PasswordFormProps & { error?: string }) {
   return (
     <div className="bg-primary mobile-full-height flex flex-1 flex-col justify-center">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -123,7 +109,6 @@ function PasswordScreen({
               </div>
             )}
           </form>
-          {children}
         </div>
       </div>
     </div>
@@ -176,7 +161,7 @@ export function UpdateProgress({ step }: { step: OpeningStep }) {
         <ProgressOverlay>
           <p className="text-lg font-semibold">Updating your records</p>
           <p className="mt-2">
-            This happens once. {step.copied.toLocaleString()} records moved so
+            This happens once. {step.copied.toLocaleString()} records copied so
             far.
           </p>
         </ProgressOverlay>

@@ -71,7 +71,6 @@ describe('encryption toggle', () => {
       .mockImplementation((operation) => operation());
     jest.mocked(damagedRecordCount).mockReturnValue(0);
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       unprotected: false,
     });
     jest.mocked(syncDatabase).mockImplementation(async () => {
@@ -135,13 +134,7 @@ describe('encryption toggle', () => {
     ).toBe(true);
   });
 
-  it('when a user toggles encryption, the mode change runs under an exclusive tab lock', async () => {
-    await toggle(false);
-    await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
-    expect(withExclusiveTabLock).toHaveBeenCalledTimes(1);
-  });
-
-  it('when a user enables encryption, the migration syncs first and commits only after flushing (#449.3)', async () => {
+  it('removes the unencrypted source only after encrypted data and mode are saved (#449.3)', async () => {
     await toggle(false);
     await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith({
@@ -158,7 +151,7 @@ describe('encryption toggle', () => {
     ]);
   });
 
-  it('when a user removes the password, then the plain target commits before cleanup runs', async () => {
+  it('removes the encrypted source last after a successful decryption', async () => {
     await toggle(true);
     await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith({ mode: 'plain' });
@@ -168,28 +161,39 @@ describe('encryption toggle', () => {
     expect(source.remove).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])(
-    'if a migration stage fails up to commit when encrypted is %s, then the source is kept and an alert is shown',
-    async (encrypted) => {
-      for (const stage of [
-        createOtherModeDatabase,
-        copyInto,
-        flushDatabase,
-        switchToDatabase,
-      ]) {
-        jest.mocked(stage as jest.Mock).mockRejectedValueOnce(new Error());
-        const view = await toggle(encrypted);
-        await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-        expect(screen.getByRole('alert').textContent).toMatch(
-          /Couldn.t (turn on|remove) password protection/,
-        );
-        expect(finishSwitch).not.toHaveBeenCalled();
-        expect(source.remove).not.toHaveBeenCalled();
-        view.unmount();
-      }
-      expect(target.remove).toHaveBeenCalledTimes(3);
+  it.each([
+    ['creating the target', createOtherModeDatabase, 0],
+    ['copying the records', copyInto, 1],
+    ['flushing the target', flushDatabase, 1],
+    ['switching to the target', switchToDatabase, 1],
+  ])(
+    'if %s fails when encryption is turned on, then the source is kept and an alert is shown (#449.2)',
+    async (_step, step, removedTargets) => {
+      jest.mocked(step as jest.Mock).mockRejectedValueOnce(new Error());
+
+      await toggle(false);
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(
+        /Couldn.t turn on password protection/,
+      );
+      expect(finishSwitch).not.toHaveBeenCalled();
+      expect(source.remove).not.toHaveBeenCalled();
+      expect(target.remove).toHaveBeenCalledTimes(removedTargets);
     },
   );
+
+  it('keeps the encrypted source when saving the unencrypted mode fails (#449.1)', async () => {
+    jest.mocked(switchToDatabase).mockRejectedValueOnce(new Error());
+
+    await toggle(true);
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /Couldn.t remove password protection/,
+    );
+    expect(finishSwitch).not.toHaveBeenCalled();
+    expect(source.remove).not.toHaveBeenCalled();
+    expect(target.remove).toHaveBeenCalledTimes(1);
+  });
 
   it('if SwitchUndoneError is thrown during cleanup, then an alert is shown and the target is kept', async () => {
     const lost = Object.assign(new Error(), { name: 'SwitchUndoneError' });
@@ -225,7 +229,6 @@ describe('encryption toggle', () => {
 
   it('if the RxDB 13 database has uncopied plain records, then encryption is blocked with an alert', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       uncopiedMode: 'plain',
       unprotected: false,
     });
@@ -238,11 +241,10 @@ describe('encryption toggle', () => {
   });
 
   it('if the RxDB 13 database remains unprotected after encryption, then an alert warns the user', async () => {
-    const status = { exists: true };
     jest
       .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValueOnce({ ...status, unprotected: false })
-      .mockResolvedValue({ ...status, unprotected: true });
+      .mockResolvedValueOnce({ unprotected: false })
+      .mockResolvedValue({ unprotected: true });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -283,7 +285,7 @@ describe('encryption toggle', () => {
     expect(source.remove).not.toHaveBeenCalled();
   });
 
-  it('if cleanup fails after commit, then the target is kept and reload is shown (#449.1)', async () => {
+  it('keeps the committed target selected if source cleanup fails', async () => {
     jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
     await toggle(true);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
@@ -305,7 +307,7 @@ describe('encryption toggle', () => {
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
-  it('when a user retries after a failed migration is discarded, then the second attempt succeeds (#449.2)', async () => {
+  it('allows a retry after discarding a failed migration', async () => {
     jest.mocked(copyInto).mockRejectedValueOnce(new Error());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());

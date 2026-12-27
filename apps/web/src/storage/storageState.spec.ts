@@ -9,7 +9,10 @@ import {
   type StorageState,
 } from './storageState';
 
-const rxDb13Database = { mode: 'plain', fingerprint: 'before' } as const;
+const rxDb13Database = {
+  mode: 'plain',
+  fingerprint: { file: 'before' },
+} as const;
 const plain = { mode: 'plain', slot: 0 } as const;
 const encrypted = { mode: 'encrypted', slot: 0 } as const;
 

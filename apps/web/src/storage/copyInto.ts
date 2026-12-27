@@ -35,19 +35,13 @@ export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,
   onProgress: (copied: number) => void = () => undefined,
-  options: { replaceExisting?: boolean } = {},
 ): Promise<number> {
-  const countsBefore = new Map<string, number>();
   const writtenCounts = new Map<string, number>();
   let writtenTotal = 0;
   for await (const { collection: name, docs } of batches) {
     const collection: any = target.collections[name];
     if (!collection || !docs.length) continue;
-    if (!countsBefore.has(name))
-      countsBefore.set(name, await collection.count().exec());
-    const writeResult = options.replaceExisting
-      ? await collection.bulkUpsert(docs)
-      : await collection.bulkInsert(docs);
+    const writeResult = await collection.bulkInsert(docs);
     if (writeResult.error.length) {
       throw new Error(
         `${writeResult.error.length} ${name} records could not be copied`,
@@ -69,12 +63,14 @@ export async function copyInto(
     writtenTotal += docs.length;
     onProgress(writtenTotal);
   }
-  if (options.replaceExisting) return writtenTotal;
-  for (const [name, count] of writtenCounts) {
-    const countAfter = await target.collections[name].count().exec();
-    if (countAfter !== (countsBefore.get(name) ?? 0) + count) {
+  // RxDB's Dexie storage returns a record by ID but leaves it out of queries
+  // when an indexed field such as user_id is missing, so the counts must also
+  // match.
+  for (const [name, writtenCount] of writtenCounts) {
+    const foundCount = await target.collections[name].count().exec();
+    if (foundCount !== writtenCount) {
       throw new Error(
-        `${name} holds ${countAfter} records after copying ${count}`,
+        `queries find ${foundCount} of the ${writtenCount} copied ${name} records`,
       );
     }
   }

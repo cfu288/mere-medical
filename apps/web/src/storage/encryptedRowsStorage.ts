@@ -9,10 +9,15 @@ import {
   type RxStorageInstance,
   type RxStorageInstanceCreationParams,
 } from 'rxdb';
-import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import {
+  getRxStorageMemory,
+  type RxStorageInstanceMemory,
+} from 'rxdb/plugins/storage-memory';
 import { RowStore, type RowDoc } from './rowStore';
 
 const memory = getRxStorageMemory();
+// This check finds a save when the tab that made it closed before it could
+// notify the others.
 const POLL_MS = 5000;
 
 export const namespaceOf = (params: {
@@ -30,10 +35,14 @@ export type EncryptedRowsStorage = RxStorage<any, any> & {
   sync: () => Promise<void>;
 };
 
-type MemoryInstance = RxStorageInstance<any, any, any> & {
-  internals: any;
-  ensurePersistence?: () => void;
-};
+type MemoryInstance = RxStorageInstanceMemory<any>;
+
+// RxDB postpones applying the last write to its document map.
+// ensurePersistence() applies it.
+function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
+  memoryInstance.ensurePersistence();
+  return memoryInstance.internals.documents as Map<string, any>;
+}
 
 /**
  * Creates an RxDB storage backed by encrypted rows in `store`. It loads
@@ -48,6 +57,9 @@ export function getRxStorageEncryptedRows(
   const sessionId = Math.random().toString(36).slice(2, 10);
   const openInstances = new Map<string, MemoryInstance[]>();
   const loadedNamespaces = new Map<string, Promise<void>>();
+  // Holds the error when a save reached the disk but not memory.
+  // Saves stop until the page reloads.
+  let writeFailure: Error | undefined;
   const writeLock = `mere-rows-write:${store.name}`;
   const channel = new BroadcastChannel(`mere-rows:${store.name}`);
 
@@ -77,8 +89,7 @@ export function getRxStorageEncryptedRows(
           store.addWaitingRecord(namespace, row.id, row.doc);
         continue;
       }
-      memoryInstance.ensurePersistence?.();
-      const documents: Map<string, any> = memoryInstance.internals.documents;
+      const documents = currentDocuments(memoryInstance);
       const writes = rows
         .filter(({ id, doc }) => !isSameSave(documents.get(id), doc))
         .map((row) => ({
@@ -103,8 +114,7 @@ export function getRxStorageEncryptedRows(
   async function applyErasedRows(since: number) {
     await store.dropErasedWaitingRecords(since);
     for (const [namespace, [memoryInstance]] of openInstances) {
-      memoryInstance.ensurePersistence?.();
-      const documents: Map<string, any> = memoryInstance.internals.documents;
+      const documents = currentDocuments(memoryInstance);
       const erased = await store.erasedSince(since, namespace, [
         ...documents.keys(),
       ]);
@@ -135,7 +145,7 @@ export function getRxStorageEncryptedRows(
 
   function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
     return navigator.locks.request(writeLock, async () => {
-      if (store.failure) throw store.failure;
+      if (writeFailure) throw writeFailure;
       await applyOtherTabsSaves();
       return fn();
     }) as Promise<T>;
@@ -145,11 +155,11 @@ export function getRxStorageEncryptedRows(
     try {
       return await fn();
     } catch (e) {
-      store.failure ??=
+      writeFailure ??=
         e instanceof Error
           ? e
           : new Error(`encrypted write failed: ${String(e)}`);
-      throw store.failure;
+      throw writeFailure;
     }
   }
 
@@ -200,13 +210,12 @@ export function getRxStorageEncryptedRows(
           ) {
             throw new Error('the encrypted storage does not store attachments');
           }
-          memoryInstance.ensurePersistence?.();
           // Find writes that conflict with newer data before saving so rejected
           // writes never reach disk.
           const categorized = categorizeBulkWriteRows(
             memoryInstance as any,
             primaryPath as any,
-            memoryInstance.internals.documents,
+            currentDocuments(memoryInstance),
             rows,
             context,
           );
@@ -237,11 +246,8 @@ export function getRxStorageEncryptedRows(
       changeStream: () => memoryInstance.changeStream(),
       cleanup: (minimumDeletedTime) =>
         withWriteLock(async () => {
-          memoryInstance.ensurePersistence?.();
           const deletedBefore = now() - minimumDeletedTime;
-          const documents: Map<string, any> =
-            memoryInstance.internals.documents;
-          const ids = [...documents]
+          const ids = [...currentDocuments(memoryInstance)]
             .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
             .map(([id]) => id);
           if (!ids.length) return true;
@@ -253,12 +259,7 @@ export function getRxStorageEncryptedRows(
       remove: async () => {
         await withWriteLock(() =>
           blockSavesOnFailure(async () => {
-            memoryInstance.ensurePersistence?.();
-            const ids = [
-              ...(
-                memoryInstance.internals.documents as Map<string, unknown>
-              ).keys(),
-            ];
+            const ids = [...currentDocuments(memoryInstance).keys()];
             if (!store.closed)
               await store.erase(namespace, ids, { recordErasure: false });
             removeInstance(namespace, memoryInstance);
@@ -276,9 +277,7 @@ export function getRxStorageEncryptedRows(
       // Return decrypted records to RowStore when the last open copy closes so
       // reopening the collection before reload still finds them.
       loadedNamespaces.delete(namespace);
-      memoryInstance.ensurePersistence?.();
-      const documents: Map<string, unknown> =
-        memoryInstance.internals.documents;
+      const documents = currentDocuments(memoryInstance);
       if (!store.closed)
         for (const [id, doc] of documents)
           store.addWaitingRecord(namespace, id, doc);

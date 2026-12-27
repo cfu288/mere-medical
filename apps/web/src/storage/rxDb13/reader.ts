@@ -2,7 +2,10 @@
 // Reads RxDB 13 documents from IndexedDB without loading RxDB 13. It migrates
 // each document to the current schema version. It never writes to IndexedDB.
 
+import type { CollectionSpec } from '../collections';
+import type { CopyBatch } from '../copyInto';
 import { idbExists, openExistingIdb } from '../idb';
+import { migrateDocuments } from '../migrateDocuments';
 import type { DatabaseCredentials } from '../storageState';
 import {
   RXDB13_DEXIE_INTERNAL_IDB,
@@ -12,14 +15,8 @@ import {
   rxDb13LokiSignatureOf,
 } from './names';
 
-export type CollectionSpec = {
-  schema: { version: number; primaryKey: any };
-  migrationStrategies: Record<number, (doc: any) => any>;
-};
-export type RxDb13Batch = { collection: string; docs: any[] };
 export type RxDb13Stream = {
-  batches: AsyncGenerator<RxDb13Batch>;
-  yieldedCounts: Record<string, number>;
+  batches: AsyncGenerator<CopyBatch>;
   signature?: string;
 };
 
@@ -30,7 +27,6 @@ export class RxDb13PasswordError extends Error {
   }
 }
 
-const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
 const SYLVIE_PBKDF2_ITERATIONS = 250_000;
 const SYLVIE_SALT_BYTES = 16;
 const SYLVIE_IV_BYTES = 12;
@@ -38,30 +34,6 @@ const SYLVIE_HEADER_BYTES = SYLVIE_SALT_BYTES + SYLVIE_IV_BYTES;
 const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
 const INTERNAL_PAGE_SIZE = 1000;
 const COPY_BATCH_SIZE = 500;
-
-export function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
-  const { primaryKey } = schema;
-  if (typeof primaryKey === 'string') return doc[primaryKey];
-  const valueAt = (path: string) =>
-    path.split('.').reduce((value, field) => value?.[field], doc);
-  return primaryKey.fields.map(valueAt).join(primaryKey.separator);
-}
-
-export async function migrateDocument(
-  spec: CollectionSpec,
-  from: number,
-  doc: any,
-) {
-  let migrated: any = structuredClone(doc);
-  for (let version = from + 1; version <= spec.schema.version; version++) {
-    const migrate = spec.migrationStrategies[version];
-    if (!migrate) throw new Error(`missing migration strategy ${version}`);
-    migrated = await migrate(migrated);
-    if (migrated === null || migrated === undefined) return null;
-  }
-  for (const field of META_FIELDS) delete migrated[field];
-  return migrated;
-}
 
 // RxDB 13 Dexie encoded a leading "|" in a field name or segment as "__".
 function restoreDexieFieldNames(value: any): any {
@@ -83,6 +55,7 @@ async function* dexiePages(
   size: number,
 ): AsyncGenerator<any[]> {
   const db = await openExistingIdb(idbName);
+  if (!db) return;
   try {
     if (!db.objectStoreNames.contains(RXDB13_DOCS_STORE)) return;
     let last: IDBValidKey | undefined;
@@ -177,14 +150,10 @@ async function listedVersions(loki: any | undefined) {
     ))
       docs.push(...page);
   }
-  const listed = new Map<string, Set<number>>();
-  for (const doc of docs) {
-    const match = /^(.*)-(\d+)$/.exec(doc.key ?? '');
-    if (doc.context !== 'collection' || doc._deleted || !match) continue;
-    if (!listed.has(match[1])) listed.set(match[1], new Set());
-    listed.get(match[1])!.add(Number(match[2]));
-  }
-  return listed.size ? listed : undefined;
+  const listed = docs
+    .filter((doc) => doc.context === 'collection' && !doc._deleted)
+    .map((doc) => doc.key);
+  return listed.length ? new Set(listed) : undefined;
 }
 
 export async function streamRxDb13Records(
@@ -203,7 +172,7 @@ export async function streamRxDb13Records(
   const plan: { name: string; spec: CollectionSpec; version: number }[] = [];
   for (const [name, spec] of Object.entries(specs)) {
     for (let version = spec.schema.version; version >= 0; version--) {
-      if (listed && !listed.get(name)?.has(version)) continue;
+      if (listed && !listed.has(`${name}-${version}`)) continue;
       const present = loki
         ? loki.collections.some(
             (collection: any) => collection.name === `${name}-${version}`,
@@ -212,7 +181,6 @@ export async function streamRxDb13Records(
       if (present) plan.push({ name, spec, version });
     }
   }
-  const yieldedCounts: Record<string, number> = {};
 
   async function* pagesOf(
     name: string,
@@ -233,28 +201,18 @@ export async function streamRxDb13Records(
       yield docs.slice(i, i + batchSize);
   }
 
-  async function* batches(): AsyncGenerator<RxDb13Batch> {
+  async function* batches(): AsyncGenerator<CopyBatch> {
     const seen = new Map<string, Set<string>>();
     for (const { name, spec, version } of plan) {
       const keys = seen.get(name) ?? seen.set(name, new Set()).get(name)!;
       for await (const page of pagesOf(name, version)) {
-        const docs: any[] = [];
-        for (const doc of page) {
-          const migrated = await migrateDocument(spec, version, doc);
-          if (!migrated) continue;
-          const key = primaryOf(spec.schema, migrated);
-          if (keys.has(key)) continue;
-          keys.add(key);
-          docs.push(migrated);
-        }
-        yieldedCounts[name] = (yieldedCounts[name] ?? 0) + docs.length;
+        const docs = await migrateDocuments(spec, version, page, keys);
         if (docs.length) yield { collection: name, docs };
       }
     }
   }
   return {
     batches: batches(),
-    yieldedCounts,
     signature: file?.signature,
   };
 }

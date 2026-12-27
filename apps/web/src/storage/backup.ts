@@ -3,14 +3,11 @@
 // schemas. It writes migrated records into a database. It also exports RxDB 13
 // records when an update cannot copy them.
 
-import { createRxSchema, defaultHashSha256, type RxDatabase } from 'rxdb';
+import type { RxDatabase } from 'rxdb';
+import type { CollectionSpec } from './collections';
 import { copyInto } from './copyInto';
-import {
-  migrateDocument,
-  primaryOf,
-  streamRxDb13Records,
-  type CollectionSpec,
-} from './rxDb13/reader';
+import { migrateDocuments } from './migrateDocuments';
+import { streamRxDb13Records } from './rxDb13/reader';
 import hashVersions from './schemaHashVersions.json';
 import type { DatabaseCredentials } from './storageState';
 
@@ -30,7 +27,6 @@ export class NotABackupError extends Error {
   }
 }
 
-const RXDB13_EXPORT_FORMAT = 'mere-records-before-update';
 const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
@@ -46,31 +42,23 @@ export async function readBackup(
     const spec = specs[collection?.name];
     if (!spec) continue;
     if (!Array.isArray(collection.docs)) throw new NotABackupError();
-    let version: number | undefined =
-      dump.format === RXDB13_EXPORT_FORMAT &&
-      Number.isInteger(collection.schemaVersion)
-        ? collection.schemaVersion
-        : versionsByHash[collection.name]?.[collection.schemaHash];
-    if (version === undefined) {
-      const currentSchemaHash = await createRxSchema(
-        spec.schema as any,
-        defaultHashSha256,
-      ).hash;
-      if (collection.schemaHash === currentSchemaHash)
-        version = spec.schema.version;
-    }
-    if (version === undefined || version < 0 || version > spec.schema.version) {
+    // Backups made with RxDB 13 name the schema only by its hash.
+    const version: unknown =
+      collection.schemaVersion ??
+      versionsByHash[collection.name]?.[collection.schemaHash];
+    if (
+      !Number.isInteger(version) ||
+      (version as number) < 0 ||
+      (version as number) > spec.schema.version
+    ) {
       throw new UnknownBackupError(collection.name);
     }
-    const docsByKey = new Map<string, any>();
-    for (const doc of collection.docs) {
-      if (doc._deleted) continue;
-      const migrated = await migrateDocument(spec, version, doc);
-      if (!migrated) continue;
-      const key = primaryOf(spec.schema, migrated);
-      if (!docsByKey.has(key)) docsByKey.set(key, migrated);
-    }
-    records[collection.name] = [...docsByKey.values()];
+    records[collection.name] = await migrateDocuments(
+      spec,
+      version as number,
+      collection.docs,
+      new Set(),
+    );
   }
   if (!Object.keys(records).length) throw new NotABackupError();
   return records;
@@ -90,38 +78,33 @@ export function copyBackupInto(
   return copyInto(db, batchesOf(records));
 }
 
+function rxDb13SchemaHash(collection: string, version: number) {
+  const versions = (hashVersions as Record<string, Record<string, number>>)[
+    collection
+  ];
+  return Object.keys(versions ?? {}).find((hash) => versions[hash] === version);
+}
+
 /**
- * Upserts backup documents before removing extra records. A mid-import failure
- * then leaves existing data intact instead of emptying the database.
+ * This function adds each collection's schema version so a later release can
+ * migrate it. It also sets the RxDB 13 schema hash because the RxDB 13 release
+ * deletes its records before it rejects a backup with an unknown hash.
  */
-export async function replaceRecordsInPlace(
-  db: RxDatabase<any>,
-  records: BackupRecords,
-  specs: Record<string, CollectionSpec>,
-): Promise<number> {
-  const copiedCount = await copyInto(db, batchesOf(records), undefined, {
-    replaceExisting: true,
-  });
-  for (const [name, collection] of Object.entries<any>(db.collections)) {
-    const backupKeys = new Set(
-      (records[name] ?? []).map((doc) => primaryOf(specs[name].schema, doc)),
-    );
-    const docsNotInBackup = (await collection.find().exec()).filter(
-      (doc: any) => !backupKeys.has(doc.primary),
-    );
-    for (let i = 0; i < docsNotInBackup.length; i += BATCH_SIZE) {
-      await collection.bulkRemove(
-        docsNotInBackup.slice(i, i + BATCH_SIZE).map((doc: any) => doc.primary),
-      );
-    }
-    const count = await collection.count().exec();
-    if (count !== backupKeys.size) {
-      throw new Error(
-        `${name} holds ${count} records after importing ${backupKeys.size}`,
-      );
-    }
-  }
-  return copiedCount;
+export async function exportBackup(db: RxDatabase<any>) {
+  const dump = await db.exportJSON();
+  return {
+    ...dump,
+    collections: dump.collections.map((collection: any) => {
+      const schemaVersion = db.collections[collection.name].schema.version;
+      return {
+        ...collection,
+        schemaVersion,
+        schemaHash:
+          rxDb13SchemaHash(collection.name, schemaVersion) ??
+          collection.schemaHash,
+      };
+    }),
+  };
 }
 
 export async function exportRxDb13Backup(
@@ -131,16 +114,15 @@ export async function exportRxDb13Backup(
   const stream = await streamRxDb13Records(credentials, specs);
   const collections = new Map<string, any[]>();
   for await (const { collection, docs } of stream.batches) {
-    collections.set(collection, [
-      ...(collections.get(collection) ?? []),
-      ...docs,
-    ]);
+    const exportedDocs = collections.get(collection) ?? [];
+    exportedDocs.push(...docs);
+    collections.set(collection, exportedDocs);
   }
   const dump = {
-    format: RXDB13_EXPORT_FORMAT,
     collections: [...collections].map(([name, docs]) => ({
       name,
       schemaVersion: specs[name].schema.version,
+      schemaHash: rxDb13SchemaHash(name, specs[name].schema.version),
       docs,
     })),
   };

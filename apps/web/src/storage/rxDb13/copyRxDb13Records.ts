@@ -3,16 +3,18 @@
 // later start if needed. Keeps the RxDB 13 database until a later start finds
 // that the new database opens with records and the old one is unchanged.
 
-import { databaseCollections } from '../collections';
+import { collectionSpecs } from '../collections';
 import { copyInto } from '../copyInto';
 import {
   closeDatabase,
+  collectionCounts,
   damagedRecordCount,
   deleteDatabase,
   flushDatabase,
-  openOrCreateDatabase,
+  openDatabase,
   type AppDatabase,
 } from '../database';
+import { awaitRequest, openExistingIdb } from '../idb';
 import {
   OldTabChangedRecordsError,
   oldTabsMayBeOpen,
@@ -25,6 +27,7 @@ import {
   type DatabaseId,
   type RxDb13Database,
   type EncryptionMode,
+  type Fingerprint,
   type StorageState,
 } from '../storageState';
 import {
@@ -37,7 +40,7 @@ import {
   rxDb13PlainDatabases,
   rxDb13PlainHasRecords,
 } from './names';
-import { streamRxDb13Records } from './reader';
+import { RxDb13PasswordError, streamRxDb13Records } from './reader';
 
 const MAX_ATTEMPTS = 2;
 
@@ -71,64 +74,64 @@ export const rxDb13HasRecords = (mode: EncryptionMode) =>
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
-export async function rxDb13Fingerprint(mode: EncryptionMode): Promise<string> {
-  if (mode === 'encrypted') return (await rxDb13LokiSignature()) ?? 'none';
-  const databaseSummaries: string[] = [];
-  for (const name of await rxDb13PlainDatabases()) {
-    const summary = await new Promise<string>((resolve) => {
-      const req = indexedDB.open(name);
-      req.onerror = () => resolve('unreadable');
-      req.onsuccess = () => {
-        const idb = req.result;
-        const stores = [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE].filter(
-          (store) => idb.objectStoreNames.contains(store),
-        );
-        if (!stores.length) {
-          idb.close();
-          return resolve('empty');
-        }
-        const tx = idb.transaction(stores);
-        const counts = stores.map((store) => tx.objectStore(store).count());
-        // A count does not change on an in-place edit, so also read the newest
-        // save time from the [_meta.lwt+id] index.
-        const newest = stores.map((store) => {
-          const objectStore = tx.objectStore(store);
-          return objectStore.indexNames.contains(LAST_WRITE_INDEX)
-            ? objectStore.index(LAST_WRITE_INDEX).openKeyCursor(null, 'prev')
-            : undefined;
-        });
-        tx.oncomplete = () => {
-          idb.close();
-          resolve(
-            stores
-              .map(
-                (_, index) =>
-                  `${counts[index].result}@${(newest[index]?.result?.key as unknown[] | undefined)?.[0] ?? null}`,
-              )
-              .join(','),
-          );
-        };
-        tx.onabort = () => {
-          idb.close();
-          resolve('unreadable');
-        };
-      };
-    });
-    databaseSummaries.push(`${name}:${summary}`);
+// Mere never deletes an old database that it could not read.
+const UNREADABLE = 'unreadable';
+
+async function summarizeDatabase(name: string): Promise<string> {
+  const idb = await openExistingIdb(name);
+  if (!idb) return 'missing';
+  try {
+    const summaries: string[] = [];
+    for (const storeName of [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE]) {
+      if (!idb.objectStoreNames.contains(storeName)) continue;
+      const store = idb.transaction(storeName).objectStore(storeName);
+      const count = await awaitRequest(store.count());
+      // A count does not change on an in-place edit, so also read the newest
+      // save time from the [_meta.lwt+id] index.
+      const newest = store.indexNames.contains(LAST_WRITE_INDEX)
+        ? await awaitRequest(
+            store.index(LAST_WRITE_INDEX).openKeyCursor(null, 'prev'),
+          )
+        : null;
+      const newestSaveTime = (newest?.key as unknown[] | undefined)?.[0];
+      summaries.push(`${count}@${newestSaveTime ?? null}`);
+    }
+    return summaries.join(',');
+  } finally {
+    idb.close();
   }
-  return databaseSummaries.join('|') || 'none';
 }
 
+export async function rxDb13Fingerprint(
+  mode: EncryptionMode,
+): Promise<Fingerprint> {
+  if (mode === 'encrypted') {
+    const signature = await rxDb13LokiSignature();
+    return signature ? { file: signature } : {};
+  }
+  const fingerprint: Fingerprint = {};
+  for (const name of await rxDb13PlainDatabases()) {
+    fingerprint[name] = await summarizeDatabase(name).catch(() => UNREADABLE);
+  }
+  return fingerprint;
+}
+
+const isSameFingerprint = (a: Fingerprint, b: Fingerprint) =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(a).every(([name, summary]) => b[name] === summary);
+
+/**
+ * Checks that every RxDB 13 database still on the device is as it was when
+ * Mere copied it. Some may be gone if an earlier deletion was interrupted.
+ */
 export async function rxDb13DatabaseUnchanged(
   copiedDatabase: RxDb13Database,
 ): Promise<boolean> {
   const current = await rxDb13Fingerprint(copiedDatabase.mode);
-  if (current === copiedDatabase.fingerprint) return true;
-  if (copiedDatabase.mode !== 'plain' || current === 'none') return false;
-  const databases = (fingerprint: string) =>
-    fingerprint.split(/\|(?=rxdb-dexie-)/);
-  const copiedSummaries = new Set(databases(copiedDatabase.fingerprint));
-  return databases(current).every((summary) => copiedSummaries.has(summary));
+  return Object.entries(current).every(
+    ([name, summary]) =>
+      summary !== UNREADABLE && copiedDatabase.fingerprint[name] === summary,
+  );
 }
 
 export async function copyRxDb13Records(
@@ -137,7 +140,7 @@ export async function copyRxDb13Records(
   onProgress: OnProgress,
 ): Promise<AppDatabase> {
   const { mode } = credentials;
-  const targetId: DatabaseId = { mode, slot: state?.slot ?? 0 };
+  const targetId: DatabaseId = { mode, slot: 0 };
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
   await waitForNoOldTabs((tabs) =>
@@ -160,22 +163,25 @@ export async function copyRxDb13Records(
   // changed or deleted.
   const rxDb13Records = await streamRxDb13Records(
     credentials,
-    databaseCollections as any,
-  );
+    collectionSpecs,
+  ).catch((e) => {
+    throw e instanceof RxDb13PasswordError ? e : new UpdateFailedError(e);
+  });
   console.debug('storage: copying the records from before the update');
   // Identify the exact old file that was read so a later save by an old tab is
   // noticed.
-  const fingerprint =
-    rxDb13Records.signature ?? (await rxDb13Fingerprint(mode));
+  const fingerprint = rxDb13Records.signature
+    ? { file: rxDb13Records.signature }
+    : await rxDb13Fingerprint(mode);
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteDatabase(targetId);
-  const db = await openOrCreateDatabase(targetId.slot, credentials);
+  const db = await openDatabase(targetId.slot, credentials);
   try {
     const copiedCount = await copyInto(db, rxDb13Records.batches, (copied) =>
       onProgress({ name: 'copying', copied }),
     );
     await flushDatabase(db);
-    if ((await rxDb13Fingerprint(mode)) !== fingerprint) {
+    if (!isSameFingerprint(await rxDb13Fingerprint(mode), fingerprint)) {
       throw new OldTabChangedRecordsError();
     }
     await updateStorageState({
@@ -198,12 +204,8 @@ export async function copyRxDb13Records(
 }
 
 async function hasRecords(db: AppDatabase) {
-  const counts = await Promise.all(
-    Object.values(db.collections).map(
-      (collection: any) => collection.count().exec() as Promise<number>,
-    ),
-  );
-  return counts.some((count) => count > 0);
+  const counts = await collectionCounts(db);
+  return Object.values(counts).some((count) => count > 0);
 }
 
 /**

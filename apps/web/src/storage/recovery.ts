@@ -3,10 +3,14 @@
 // the copy, download old records, start empty, or delete RxDB 13 databases.
 
 import { exportRxDb13Backup } from './backup';
-import { databaseCollections } from './collections';
+import { collectionSpecs } from './collections';
 import { deleteRxDb13LokiFile, deleteRxDb13Plain } from './rxDb13/names';
-import type { CollectionSpec } from './rxDb13/reader';
-import { deleteDatabasesOf } from './database';
+import {
+  databaseExists,
+  deleteDatabase,
+  isEncrypted,
+  type AppDatabase,
+} from './database';
 import {
   rxDb13HasRecords,
   rxDb13DatabaseUnchanged,
@@ -22,20 +26,17 @@ import { withExclusiveTabLock } from './tabLock';
 
 const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
-export function resetCopyAttempts(): Promise<void> {
-  return navigator.locks.request(START_LOCK, async () => {
+export async function resetCopyAttempts(): Promise<void> {
+  await navigator.locks.request(START_LOCK, async () => {
     if ((await readStorageState())?.phase === 'copying')
       await updateStorageState({ type: 'COPY_RETRIED' });
-  }) as unknown as Promise<void>;
+  });
 }
 
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
 ): Promise<void> {
-  const blob = await exportRxDb13Backup(
-    credentials,
-    databaseCollections as unknown as Record<string, CollectionSpec>,
-  );
+  const blob = await exportRxDb13Backup(credentials, collectionSpecs);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
@@ -51,7 +52,7 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
     const state = await readStorageState();
     if (state && state.phase !== 'copying') return;
-    await deleteDatabasesOf(mode);
+    await deleteDatabase({ mode, slot: 0 });
     await updateStorageState({ type: 'STARTED_EMPTY', mode });
   });
 }
@@ -68,21 +69,35 @@ export async function deleteRxDb13Databases(): Promise<void> {
     await updateStorageState({ type: 'RXDB13_DELETED' });
 }
 
+/**
+ * Returns true when password protection is on but an unencrypted database from
+ * this version of Mere is still on the device because deleting it failed.
+ */
+export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
+  return (
+    isEncrypted(db) &&
+    ((await databaseExists({ mode: 'plain', slot: 0 })) ||
+      (await databaseExists({ mode: 'plain', slot: 1 })))
+  );
+}
+
 export type RxDb13DatabaseStatus = {
-  exists: boolean;
   uncopiedMode?: EncryptionMode;
   unprotected: boolean;
 };
 
-export async function getRxDb13DatabaseStatus(): Promise<RxDb13DatabaseStatus> {
+export async function getRxDb13DatabaseStatus(): Promise<
+  RxDb13DatabaseStatus | undefined
+> {
   const state = await readStorageState();
-  if (!state) return { exists: false, unprotected: false };
+  if (!state) return undefined;
   const copiedDatabase =
     state.phase === 'copying' ? undefined : state.rxDb13Database;
   const modesOnDevice: EncryptionMode[] = [];
   for (const mode of ['plain', 'encrypted'] as const) {
     if (await rxDb13HasRecords(mode)) modesOnDevice.push(mode);
   }
+  if (!modesOnDevice.length) return undefined;
   const unchangedMode =
     copiedDatabase &&
     modesOnDevice.includes(copiedDatabase.mode) &&
@@ -91,7 +106,6 @@ export async function getRxDb13DatabaseStatus(): Promise<RxDb13DatabaseStatus> {
       : undefined;
   const uncopiedModes = modesOnDevice.filter((mode) => mode !== unchangedMode);
   return {
-    exists: modesOnDevice.length > 0,
     uncopiedMode:
       uncopiedModes.find((mode) => mode === copiedDatabase?.mode) ??
       uncopiedModes[0],

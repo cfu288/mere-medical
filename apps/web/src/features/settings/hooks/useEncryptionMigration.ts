@@ -87,14 +87,13 @@ type MigrationState =
   | {
       status: 'processing';
       encrypting: boolean;
-      step: 'checking' | 'copying' | 'source-closed' | 'switched';
+      step: 'copying' | 'source-closed' | 'switched';
     }
   | { status: 'failed'; error: string; needsReload: boolean }
   | { status: 'done' };
 
 type MigrationAction =
   | { type: 'START'; encrypting: boolean }
-  | { type: 'COPYING' }
   | { type: 'SOURCE_CLOSED' }
   | { type: 'SWITCHED' }
   | { type: 'SWITCH_UNDONE' }
@@ -127,15 +126,12 @@ export function encryptionMigrationReducer(
     return {
       status: 'processing',
       encrypting: action.encrypting,
-      step: 'checking',
+      step: 'copying',
     };
   }
   if (state.status !== 'processing') return state;
 
   switch (action.type) {
-    case 'COPYING':
-      return state.step === 'checking' ? { ...state, step: 'copying' } : state;
-
     case 'SOURCE_CLOSED':
       return state.step === 'copying'
         ? { ...state, step: 'source-closed' }
@@ -200,7 +196,7 @@ export function useEncryptionMigration(onSuccess: () => void) {
         await withExclusiveTabLock(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertIsCurrentDatabase(db);
-          if (encrypting && (await getRxDb13DatabaseStatus()).uncopiedMode) {
+          if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
             throw new UnsafeChange('diverged');
           }
           // Read writes that another tab committed right before releasing its
@@ -208,7 +204,6 @@ export function useEncryptionMigration(onSuccess: () => void) {
           await syncDatabase(db);
           // Syncing can reveal damaged records.
           if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
-          dispatch({ type: 'COPYING' });
           const target = await createOtherModeDatabase(credentials);
           unswitchedTarget = target;
           await copyInto(target, allDocuments(db));
@@ -234,7 +229,7 @@ export function useEncryptionMigration(onSuccess: () => void) {
           resumeSyncJobs = undefined;
           await closeDatabase(target);
           await finishSwitch(credentials);
-          if ((await getRxDb13DatabaseStatus()).unprotected) {
+          if ((await getRxDb13DatabaseStatus())?.unprotected) {
             throw new Error('the copy from before the update is still there');
           }
         });

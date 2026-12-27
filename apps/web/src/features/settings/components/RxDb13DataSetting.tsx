@@ -2,6 +2,7 @@
 // device. Users can download uncopied records or delete the old databases.
 
 import { useEffect, useState } from 'react';
+import { useRunWithErrorMessage } from '../../../shared/hooks/useRunWithErrorMessage';
 import {
   deleteRxDb13Databases,
   downloadRxDb13Records,
@@ -13,36 +14,25 @@ const deleteButtonClass =
   'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
 export function RxDb13DataSetting() {
-  const [status, setStatus] = useState<RxDb13DatabaseStatus>({
-    exists: false,
-    unprotected: false,
-  });
-  const [isConfirmingDelete, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<RxDb13DatabaseStatus>();
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const { run, busy, errorMessage } = useRunWithErrorMessage(
+    'That did not work. Please try again.',
+  );
 
   useEffect(() => {
-    getRxDb13DatabaseStatus().then(setStatus, () => undefined);
+    getRxDb13DatabaseStatus().then(setStatus, console.error);
   }, []);
 
-  if (!status.exists) return null;
+  if (!status) return null;
 
-  const runAndShowErrors = (action: () => Promise<void>) => async () => {
-    setError('');
-    setBusy(true);
-    try {
-      await action();
-    } catch (e) {
-      console.error(e);
-      setError(
-        (e as Error)?.name === 'RxDb13PasswordError'
-          ? 'That password is not correct.'
-          : 'That did not work. Nothing was changed.',
-      );
-    }
-    setBusy(false);
-    setConfirming(false);
+  const deleteOldCopy = async () => {
+    await run(async () => {
+      await deleteRxDb13Databases();
+      setStatus(undefined);
+    });
+    setIsConfirmingDelete(false);
   };
 
   return (
@@ -89,25 +79,27 @@ export function RxDb13DataSetting() {
               type="button"
               disabled={busy}
               className="mt-2 underline disabled:opacity-50"
-              onClick={runAndShowErrors(() =>
-                downloadRxDb13Records(
-                  status.uncopiedMode === 'encrypted'
-                    ? { mode: 'encrypted', password }
-                    : { mode: 'plain' },
-                ),
-              )}
+              onClick={() =>
+                run(() =>
+                  downloadRxDb13Records(
+                    status.uncopiedMode === 'encrypted'
+                      ? { mode: 'encrypted', password }
+                      : { mode: 'plain' },
+                  ),
+                )
+              }
             >
               Download older records
             </button>
             <p>The downloaded file is not protected with a password.</p>
           </div>
         )}
-        {error && (
+        {errorMessage && (
           <p
             role="alert"
             className="pt-2 text-sm text-red-500 dark:text-red-400"
           >
-            {error}
+            {errorMessage}
           </p>
         )}
       </div>
@@ -116,10 +108,7 @@ export function RxDb13DataSetting() {
           type="button"
           disabled={busy}
           className={`${deleteButtonClass} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
-          onClick={runAndShowErrors(async () => {
-            await deleteRxDb13Databases();
-            setStatus((current) => ({ ...current, exists: false }));
-          })}
+          onClick={deleteOldCopy}
         >
           Delete permanently
         </button>
@@ -128,7 +117,7 @@ export function RxDb13DataSetting() {
           type="button"
           disabled={busy}
           className={`${deleteButtonClass} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
-          onClick={() => setConfirming(true)}
+          onClick={() => setIsConfirmingDelete(true)}
         >
           Delete old copy
         </button>

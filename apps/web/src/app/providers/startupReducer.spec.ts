@@ -5,6 +5,13 @@ import {
   type StartupState,
 } from './startupReducer';
 import type { AppDatabase } from '../../storage/database';
+import { OldTabChangedRecordsError } from '../../storage/oldTabs';
+import {
+  DamagedDatabaseError,
+  WrongPasswordError,
+} from '../../storage/rowStore';
+import { UpdateFailedError } from '../../storage/rxDb13/copyRxDb13Records';
+import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
 
 const db = {} as AppDatabase;
 const starting: StartupState = {
@@ -12,9 +19,9 @@ const starting: StartupState = {
   mode: 'encrypted',
   step: { name: 'starting' },
 };
-const failed = (name: string): StartupAction => ({
+const failed = (error: Error): StartupAction => ({
   type: 'OPEN_FAILED',
-  error: Object.assign(new Error(), { name }),
+  error,
 });
 
 describe('startup state', () => {
@@ -25,53 +32,63 @@ describe('startup state', () => {
       step: { name: 'copying', copied: 500 },
     };
 
-    state = startupReducer(state, failed('QuotaExceededError'));
+    state = startupReducer(state, failed(new Error('QuotaExceededError')));
     state = startupReducer(state, { type: 'PASSWORD_SUBMITTED' });
 
     expect(state).toEqual(starting);
   });
 
-  it('when copying progress arrives while waiting for tabs, then the startup state switches to copying', () => {
-    const waiting: StartupState = {
-      status: 'opening',
-      mode: 'encrypted',
-      step: { name: 'waiting-for-tabs', tabs: 2 },
-    };
-
+  it('if copying the RxDB 13 records fails, then the recovery screen is shown', () => {
     expect(
-      startupReducer(waiting, {
-        type: 'PROGRESS',
-        step: { name: 'copying', copied: 100 },
-      }),
-    ).toEqual({ ...waiting, step: { name: 'copying', copied: 100 } });
+      startupReducer(openingState('plain'), failed(new UpdateFailedError())),
+    ).toEqual({ status: 'needs-recovery', mode: 'plain' });
   });
 
   it.each([
-    ['WrongPasswordError', 'encrypted', 'locked'],
-    ['UnknownError', 'plain', 'failed'],
-    ['UpdateFailedError', 'encrypted', 'needs-recovery'],
-    ['UpdateFailedError', 'plain', 'needs-recovery'],
-  ] as const)(
-    'if %s causes opening in %s mode to fail, then the startup status becomes %s',
-    (name, mode, status) => {
-      expect(startupReducer(openingState(mode), failed(name)).status).toBe(
-        status,
-      );
+    [new WrongPasswordError(), 'That password is not correct.'],
+    [new RxDb13PasswordError(), 'That password is not correct.'],
+    [
+      new DamagedDatabaseError(1),
+      'Your password is correct, but the database is damaged and cannot be opened.',
+    ],
+    [
+      new OldTabChangedRecordsError(),
+      'Close other Mere tabs, then reload this page.',
+    ],
+    [
+      new Error('QuotaExceededError'),
+      'Your device is out of storage for Mere. Free some space and try again. Nothing was changed.',
+    ],
+    [
+      new Error('unexpected'),
+      'There was an error decrypting your records with the provided password.',
+    ],
+  ])(
+    'if opening an encrypted database fails with %s, then the password screen shows the reason',
+    (error, message) => {
+      expect(startupReducer(openingState('encrypted'), failed(error))).toEqual({
+        status: 'locked',
+        error: message,
+      });
     },
   );
 
-  it('when a user edits the password, then the startup error is cleared without changing the status', () => {
+  it('if opening an unencrypted database fails, then the failure screen is shown', () => {
+    expect(
+      startupReducer(openingState('plain'), failed(new Error('unexpected'))),
+    ).toEqual({
+      status: 'failed',
+      message:
+        'There was an error initializing the database. Please try again.',
+    });
+  });
+
+  it('when a user edits the password, then the password error is cleared', () => {
     const edited: StartupAction = { type: 'PASSWORD_EDITED' };
 
     expect(
       startupReducer({ status: 'locked', error: 'wrong' }, edited),
     ).toEqual({ status: 'locked' });
-    expect(
-      startupReducer({ status: 'needs-recovery', mode: 'encrypted' }, edited),
-    ).toEqual({
-      status: 'needs-recovery',
-      mode: 'encrypted',
-    });
   });
 
   it.each<StartupAction>([
@@ -80,7 +97,7 @@ describe('startup state', () => {
     { type: 'PASSWORD_EDITED' },
     { type: 'PASSWORD_SUBMITTED' },
     { type: 'PROGRESS', step: { name: 'starting' } },
-    failed('WrongPasswordError'),
+    failed(new WrongPasswordError()),
   ])(
     'if $type arrives after the app is ready, then the ready startup state is kept unchanged',
     (action) => {

@@ -24,9 +24,7 @@ function getStorage() {
   const storages = new Map<string, Promise<EncryptedRowsStorage>>();
   const openStorage = async (name: string): Promise<EncryptedRowsStorage> =>
     navigator.locks.request('open', async () =>
-      getRxStorageEncryptedRows(
-        (await RowStore.open(name, 'password', { create: true })) as RowStore,
-      ),
+      getRxStorageEncryptedRows(await RowStore.open(name, 'password')),
     );
   return {
     name: 'encrypted-rows',

@@ -67,8 +67,6 @@ export const databaseIdOf = (name: string) =>
   ALL_DATABASE_IDS.find((id) => databaseNameOf(id) === name);
 export const isEncrypted = (db: AppDatabase) =>
   databaseIdOf(db.name)?.mode === 'encrypted';
-export const isInMemory = (db: AppDatabase) =>
-  db.storage.name.endsWith('memory');
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
 const plainInternalIdb = (name: string) =>
   `${plainIdbPrefix(name)}0--_rxdb_internal`;
@@ -130,34 +128,31 @@ async function openEncryptedDatabase(store: RowStore) {
 export async function openDatabase(
   slot: Slot,
   credentials: DatabaseCredentials,
-  createNew: boolean,
-): Promise<AppDatabase | undefined> {
+): Promise<AppDatabase> {
   const name = databaseNameOf({ mode: credentials.mode, slot });
   if (credentials.mode === 'plain')
     return openRxDatabase(name, getRxStorageDexie(), true);
-  const store = await RowStore.open(name, credentials.password, {
-    create: createNew,
-  });
-  return store && openEncryptedDatabase(store);
+  return openEncryptedDatabase(await RowStore.open(name, credentials.password));
 }
 
-export async function openOrCreateDatabase(
-  slot: Slot,
-  credentials: DatabaseCredentials,
-) {
-  const db = await openDatabase(slot, credentials, true);
-  if (!db) throw new Error(`could not create the ${credentials.mode} database`);
-  return db;
+export async function collectionCounts(
+  db: AppDatabase,
+): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const [name, collection] of Object.entries(db.collections)) {
+    counts[name] = await (collection as any).count().exec();
+  }
+  return counts;
 }
 
 export const damagedRecordCount = (db: AppDatabase) =>
-  openEncryptedDatabases.get(db.name)?.store.stats.damagedRecordCount ?? 0;
+  openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
 export async function flushDatabase(db: AppDatabase) {
-  const encryptedDatabase = openEncryptedDatabases.get(db.name);
-  if (encryptedDatabase) return encryptedDatabase.store.flush();
-  // Mere leaves RxDB's Dexie storage at default durability. A strict no-op
-  // commit in each database's unused attachments store flushes prior writes.
+  // RxDB does not ask the browser to flush plain records to disk. An empty
+  // strict transaction in each database flushes the earlier writes. Encrypted
+  // databases already flush on every save.
+  if (isEncrypted(db)) return;
   const prefix = plainIdbPrefix(db.name);
   const names = [
     plainInternalIdb(db.name),
@@ -167,8 +162,8 @@ export async function flushDatabase(db: AppDatabase) {
     ),
   ];
   for (const name of names) {
-    if (!(await idbExists(name))) continue;
     const idb = await openExistingIdb(name);
+    if (!idb) continue;
     try {
       if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) continue;
       const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
@@ -180,16 +175,6 @@ export async function flushDatabase(db: AppDatabase) {
     } finally {
       idb.close();
     }
-  }
-}
-
-export async function deleteOpenDatabase(db: AppDatabase) {
-  const encryptedDatabase = openEncryptedDatabases.get(db.name);
-  await db.remove();
-  if (encryptedDatabase) {
-    encryptedDatabase.storage.stop();
-    await encryptedDatabase.store.destroy();
-    openEncryptedDatabases.delete(db.name);
   }
 }
 
@@ -223,9 +208,10 @@ export async function deleteDatabase(id: DatabaseId) {
   await db.remove();
 }
 
-export async function deleteDatabasesOf(mode: EncryptionMode) {
-  for (const id of ALL_DATABASE_IDS)
-    if (id.mode === mode) await deleteDatabase(id);
+export async function deleteOpenDatabase(db: AppDatabase) {
+  const id = databaseIdOf(db.name);
+  await closeDatabase(db);
+  if (id) await deleteDatabase(id);
 }
 
 export const databaseExists = (id: DatabaseId) =>

@@ -39,7 +39,6 @@ export function getOpenErrorMessage(
     case 'UnknownStorageStateError':
       return 'This version of Mere does not recognize how your records are stored. Nothing was changed. Reload to get the latest version of Mere.';
     case 'OldTabChangedRecordsError':
-    case 'OtherTabsOpenError':
       return 'Close other Mere tabs, then reload this page.';
     default:
       if (/quota/i.test(text)) {
@@ -70,8 +69,7 @@ export function startupReducer(
       return state.status === 'locked' ? { status: 'locked' } : state;
 
     case 'PASSWORD_SUBMITTED':
-      if (state.status !== 'locked' && state.status !== 'needs-recovery')
-        return state;
+      if (state.status !== 'locked') return state;
       return openingState('encrypted');
 
     case 'PROGRESS':

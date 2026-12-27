@@ -1,6 +1,6 @@
 /**
- * Identifies the current Mere release so the service worker can count tabs
- * running an older release.
+ * Names the storage format this version of Mere uses. Tabs that do not report
+ * this value count as old tabs.
  */
 export const STORAGE_VERSION = 'storage-2';
 

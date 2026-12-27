@@ -7,34 +7,19 @@ import {
   resetCopyAttempts,
   startEmpty,
 } from '../../storage/recovery';
-import type { DatabaseCredentials } from '../../storage/storageState';
+import type { EncryptionMode } from '../../storage/storageState';
+import { useRunWithErrorMessage } from '../../shared/hooks/useRunWithErrorMessage';
 
 type UpdateRecoveryProps = {
-  credentials: DatabaseCredentials;
-  /**
-   * Provides diagnostic text that Mere copies to the clipboard. Callers must
-   * not include record content.
-   */
-  details: string;
+  mode: EncryptionMode;
+  initialPassword: string;
 };
 
-export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const runAndShowErrors = (action: () => Promise<void>) => async () => {
-    setBusy(true);
-    setMessage('');
-    try {
-      await action();
-    } catch (e) {
-      console.error(e);
-      setMessage(
-        'That did not work. Your records from before the update are still safe.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
+  const [password, setPassword] = useState(initialPassword);
+  const { run, busy, errorMessage } = useRunWithErrorMessage(
+    'That did not work. Your records from before the update are still safe.',
+  );
   const buttonClass =
     'bg-primary-700 hover:bg-primary-500 w-full rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-50';
 
@@ -51,18 +36,37 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
         type="button"
         disabled={busy}
         className={buttonClass}
-        onClick={runAndShowErrors(async () => {
-          await resetCopyAttempts();
-          window.location.reload();
-        })}
+        onClick={() =>
+          run(async () => {
+            await resetCopyAttempts();
+            window.location.reload();
+          })
+        }
       >
         Try again
       </button>
+      {mode === 'encrypted' && (
+        <input
+          type="password"
+          autoComplete="current-password"
+          aria-label="Password for your records"
+          placeholder="Password for your records"
+          className="block w-full rounded-md border border-gray-300 bg-white p-3 dark:border-gray-600 dark:bg-gray-900"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      )}
       <button
         type="button"
         disabled={busy}
         className={buttonClass}
-        onClick={runAndShowErrors(() => downloadRxDb13Records(credentials))}
+        onClick={() =>
+          run(() =>
+            downloadRxDb13Records(
+              mode === 'encrypted' ? { mode, password } : { mode },
+            ),
+          )
+        }
       >
         Download my records
       </button>
@@ -73,25 +77,16 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
         type="button"
         disabled={busy}
         className={buttonClass}
-        onClick={runAndShowErrors(async () => {
-          await startEmpty(credentials.mode);
-          window.location.reload();
-        })}
+        onClick={() =>
+          run(async () => {
+            await startEmpty(mode);
+            window.location.reload();
+          })
+        }
       >
         Start with no records (I will import a backup)
       </button>
-      <button
-        type="button"
-        className="text-sm underline"
-        onClick={() =>
-          navigator.clipboard
-            ?.writeText(details)
-            .then(() => setMessage('Copied.'))
-        }
-      >
-        Copy diagnostic details
-      </button>
-      {message && <p>{message}</p>}
+      {errorMessage && <p>{errorMessage}</p>}
     </div>
   );
 }

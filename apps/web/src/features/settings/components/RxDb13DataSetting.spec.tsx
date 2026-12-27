@@ -4,6 +4,7 @@ import {
   downloadRxDb13Records,
   getRxDb13DatabaseStatus,
 } from '../../../storage/recovery';
+import { RxDb13PasswordError } from '../../../storage/rxDb13/reader';
 import { RxDb13DataSetting } from './RxDb13DataSetting';
 
 jest.mock('../../../storage/recovery');
@@ -17,10 +18,7 @@ describe('RxDb13DataSetting', () => {
   afterEach(() => jest.resetAllMocks());
 
   it('if no RxDB 13 database exists, then RxDb13DataSetting renders nothing', async () => {
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: false,
-      unprotected: false,
-    });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue(undefined);
     const { container } = render(<RxDb13DataSetting />);
     await waitFor(() => expect(getRxDb13DatabaseStatus).toHaveBeenCalled());
 
@@ -29,7 +27,6 @@ describe('RxDb13DataSetting', () => {
 
   it('when a user confirms deletion with a second click, then the RxDB 13 database is deleted', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       unprotected: false,
     });
     render(<RxDb13DataSetting />);
@@ -46,26 +43,27 @@ describe('RxDb13DataSetting', () => {
     );
   });
 
-  it.each([undefined, 'plain'] as const)(
-    'when rendered, then the automatic deletion notice is shown only if every record was copied (uncopied mode: %s)',
-    async (uncopiedMode) => {
-      jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-        exists: true,
-        uncopiedMode,
-        unprotected: false,
-      });
-      render(<RxDb13DataSetting />);
+  it('if every record was copied, then the automatic deletion notice is shown', async () => {
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValue({ unprotected: false });
+    render(<RxDb13DataSetting />);
 
-      await screen.findByText(/older copy of your records/);
-      expect(!!screen.queryByText(/deletes it the next time/)).toBe(
-        !uncopiedMode,
-      );
-    },
-  );
+    await screen.findByText(/deletes it the next time/);
+  });
+
+  it('if some records were not copied, then the automatic deletion notice is not shown', async () => {
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValue({ uncopiedMode: 'plain', unprotected: false });
+    render(<RxDb13DataSetting />);
+
+    await screen.findByText(/older copy of your records/);
+    expect(screen.queryByText(/deletes it the next time/)).toBeNull();
+  });
 
   it('if the RxDB 13 database is unprotected, then RxDb13DataSetting shows a password warning', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       unprotected: true,
     });
     render(<RxDb13DataSetting />);
@@ -80,7 +78,6 @@ describe('RxDb13DataSetting', () => {
     'when a user downloads $mode records from the previous release, then downloadRxDb13Records is called',
     async (credentials) => {
       jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-        exists: true,
         uncopiedMode: credentials.mode,
         unprotected: false,
       });
@@ -104,7 +101,6 @@ describe('RxDb13DataSetting', () => {
 
   it('if deleting the RxDB 13 database fails, then RxDb13DataSetting shows an error alert', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      exists: true,
       unprotected: false,
     });
     jest.mocked(deleteRxDb13Databases).mockRejectedValue(new Error('blocked'));
@@ -117,7 +113,24 @@ describe('RxDb13DataSetting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(
-      /Nothing was changed/,
+      /That did not work/,
     );
+  });
+
+  it('when a user downloads older records with a wrong password, then a wrong password message is shown', async () => {
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValue({ uncopiedMode: 'encrypted', unprotected: false });
+    jest
+      .mocked(downloadRxDb13Records)
+      .mockRejectedValue(new RxDb13PasswordError());
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<RxDb13DataSetting />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Download older records' }),
+    );
+
+    await screen.findByText('That password is not correct.');
   });
 });

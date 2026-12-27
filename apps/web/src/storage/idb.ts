@@ -15,28 +15,24 @@ export function awaitTransaction(tx: IDBTransaction): Promise<void> {
 }
 
 /**
- * Checks whether an IndexedDB database exists without creating it.
- * Firefox < 126 lacks `indexedDB.databases()`.
- * Aborting the initial versionchange leaves no database in the browser.
+ * Opens an IndexedDB database, or returns undefined if it does not exist.
+ * Aborting the first upgrade stops the browser from creating it.
  */
-export function idbExists(name: string): Promise<boolean> {
+export function openExistingIdb(
+  name: string,
+): Promise<IDBDatabase | undefined> {
   return new Promise((resolve, reject) => {
     let isMissing = false;
     const req = indexedDB.open(name);
-    req.onupgradeneeded = (event) => {
-      if (event.oldVersion === 0) {
-        isMissing = true;
-        req.transaction?.abort();
-      }
+    req.onupgradeneeded = () => {
+      isMissing = true;
+      req.transaction?.abort();
     };
-    req.onsuccess = () => {
-      req.result.close();
-      resolve(true);
-    };
+    req.onsuccess = () => resolve(req.result);
     req.onerror = (event) => {
       if (isMissing) {
         event.preventDefault();
-        resolve(false);
+        resolve(undefined);
       } else {
         reject(req.error);
       }
@@ -44,19 +40,11 @@ export function idbExists(name: string): Promise<boolean> {
   });
 }
 
-export function openExistingIdb(name: string): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(name);
-    req.onupgradeneeded = () => {
-      req.transaction?.abort();
-      reject(new Error(`refusing to create ${name}`));
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = (event) => {
-      event.preventDefault();
-      reject(req.error ?? new Error(`cannot open ${name}`));
-    };
-  });
+/** Works in Firefox before 126, which lacks `indexedDB.databases()`. */
+export async function idbExists(name: string): Promise<boolean> {
+  const idb = await openExistingIdb(name);
+  idb?.close();
+  return idb !== undefined;
 }
 
 export function deleteIdb(name: string): Promise<void> {

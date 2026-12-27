@@ -11,7 +11,7 @@ const NAME = 'spec';
 const NAMESPACE = 'notes@0';
 
 async function create(password = 'correct horse') {
-  return (await RowStore.open(NAME, password, { create: true })) as RowStore;
+  return RowStore.open(NAME, password);
 }
 
 async function editRows(
@@ -32,11 +32,6 @@ async function editRows(
 describe('RowStore', () => {
   beforeEach(installFakeBrowserStorage);
 
-  it('if a store does not exist, then RowStore.open returns undefined without creating one', async () => {
-    expect(await RowStore.open(NAME, 'pw')).toBeUndefined();
-    expect(await RowStore.open(NAME, 'pw')).toBeUndefined();
-  });
-
   it('when a store is reopened with the password, then written documents are returned with no damaged records', async () => {
     const store = await create();
     await store.write([
@@ -44,12 +39,12 @@ describe('RowStore', () => {
     ]);
     store.close();
 
-    const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    const reopened = await RowStore.open(NAME, 'correct horse');
 
     expect(reopened.takeWaitingRecords(NAMESPACE)).toEqual([
       { id: 'a', text: 'hello' },
     ]);
-    expect(reopened.stats).toEqual({ rows: 1, damagedRecordCount: 0 });
+    expect(reopened.damagedRecordCount).toBe(0);
   });
 
   it.each(['wrong', ''])(
@@ -89,9 +84,9 @@ describe('RowStore', () => {
       os.put(rows[0]);
     });
 
-    const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    const reopened = await RowStore.open(NAME, 'correct horse');
 
-    expect(reopened.stats.damagedRecordCount).toBe(1);
+    expect(reopened.damagedRecordCount).toBe(1);
     expect(reopened.takeWaitingRecords(NAMESPACE)).toHaveLength(1);
   });
 
@@ -106,9 +101,9 @@ describe('RowStore', () => {
       os.put({ ...rows[0], sealed: rows[1].sealed });
     });
 
-    const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    const reopened = await RowStore.open(NAME, 'correct horse');
 
-    expect(reopened.stats.damagedRecordCount).toBe(1);
+    expect(reopened.damagedRecordCount).toBe(1);
   });
 
   it('if RxDB internal bookkeeping is damaged, then RowStore.open throws DamagedDatabaseError', async () => {
@@ -129,7 +124,7 @@ describe('RowStore', () => {
 
   it('when one tab writes updates, then readUnreadRows on a second tab returns unread changes and syncs seq', async () => {
     const first = await create();
-    const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    const second = await RowStore.open(NAME, 'correct horse');
 
     await first.write([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', n: 1 } },
@@ -147,7 +142,7 @@ describe('RowStore', () => {
 
   it('if a row from another tab is damaged, then readUnreadRows returns valid rows and counts the damaged record', async () => {
     const first = await create();
-    const second = (await RowStore.open(NAME, 'correct horse')) as RowStore;
+    const second = await RowStore.open(NAME, 'correct horse');
     await first.write([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a' } },
       { namespace: NAMESPACE, id: 'b', doc: { id: 'b' } },
@@ -158,17 +153,15 @@ describe('RowStore', () => {
     });
 
     expect(await second.readUnreadRows()).toHaveLength(1);
-    expect(second.stats.damagedRecordCount).toBe(1);
+    expect(second.damagedRecordCount).toBe(1);
   });
 
-  it('when erase and destroy are called, then stored rows are deleted and RowStore.open returns undefined', async () => {
+  it('when a record is erased, then its row is deleted from disk', async () => {
     const store = await create();
     await store.write([{ namespace: NAMESPACE, id: 'a', doc: { id: 'a' } }]);
+
     await store.erase(NAMESPACE, ['a'], { recordErasure: true });
+
     await editRows('rows', (rows) => expect(rows).toHaveLength(0));
-
-    await store.destroy();
-
-    expect(await RowStore.open(NAME, 'correct horse')).toBeUndefined();
   });
 });

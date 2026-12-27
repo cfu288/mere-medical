@@ -110,7 +110,7 @@ async function countUnencryptedRecords(page: Page): Promise<number> {
   });
 }
 
-async function listEncryptedFiles(page: Page): Promise<string[]> {
+async function listEncryptedDatabases(page: Page): Promise<string[]> {
   return page.evaluate(async () =>
     (await indexedDB.databases())
       .map((database) => database.name ?? '')
@@ -130,24 +130,24 @@ test.describe('database encryption toggle', () => {
     await importDemoRecords(page);
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBeGreaterThan(0);
-    expect(await listEncryptedFiles(page)).toEqual([]);
+    expect(await listEncryptedDatabases(page)).toEqual([]);
 
     await turnEncryptionOn(page);
 
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBe(0);
-    expect(await listEncryptedFiles(page)).toEqual([
+    expect(await listEncryptedDatabases(page)).toEqual([
       'mere_db_v2_encrypted-rows',
     ]);
   });
 
-  test('when a user turns encryption off, then the records are kept unencrypted and the encrypted database is deleted', async ({
+  test('turning encryption off keeps the records and deletes the encrypted file', async ({
     page,
   }) => {
     await importDemoRecords(page);
     await turnEncryptionOn(page);
     await expectDemoRecordsOnTimeline(page);
-    expect(await listEncryptedFiles(page)).toEqual([
+    expect(await listEncryptedDatabases(page)).toEqual([
       'mere_db_v2_encrypted-rows',
     ]);
 
@@ -155,6 +155,6 @@ test.describe('database encryption toggle', () => {
 
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBeGreaterThan(0);
-    expect(await listEncryptedFiles(page)).toEqual([]);
+    expect(await listEncryptedDatabases(page)).toEqual([]);
   });
 });

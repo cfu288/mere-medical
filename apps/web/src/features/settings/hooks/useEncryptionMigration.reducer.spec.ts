@@ -18,8 +18,6 @@ describe('encryption migration state', () => {
       type: 'START',
       encrypting: true,
     });
-    expect(state).toEqual(processingAt('checking'));
-    state = encryptionMigrationReducer(state, { type: 'COPYING' });
     expect(state).toEqual(processingAt('copying'));
     state = encryptionMigrationReducer(state, { type: 'SOURCE_CLOSED' });
     expect(state).toEqual(processingAt('source-closed'));
@@ -30,7 +28,6 @@ describe('encryption migration state', () => {
   });
 
   it.each([
-    ['checking', false, false, /weren't changed.*try again/],
     ['copying', false, false, /weren't changed.*try again/],
     ['copying', true, true, /weren't changed.*Reload/],
     ['source-closed', false, true, /weren't changed.*Reload/],

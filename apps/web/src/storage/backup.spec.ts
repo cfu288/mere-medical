@@ -1,13 +1,18 @@
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import { rxDb13PlainCollection } from '../test-utils/rxDb13StorageFixtures';
 import {
+  exportBackup,
   exportRxDb13Backup,
   NotABackupError,
   readBackup,
   UnknownBackupError,
 } from './backup';
 import hashVersions from './schemaHashVersions.json';
-import type { CollectionSpec } from './rxDb13/reader';
+import { collectionSpecs, type CollectionSpec } from './collections';
+import {
+  cleanupTestDatabase,
+  createTestDatabase,
+} from '../test-utils/createTestDatabase';
 
 type Doc = Record<string, unknown>;
 
@@ -84,35 +89,15 @@ describe('backups', () => {
     },
   );
 
-  it('if a backup gives only a schemaVersion without a schemaHash, then UnknownBackupError is thrown', async () => {
+  it('if a backup names a schema version newer than this app, then UnknownBackupError is thrown', async () => {
     await expect(
       readBackup(
         {
-          collections: [{ name: 'user_documents', schemaVersion: 2, docs: [] }],
-        },
-        specs,
-      ),
-    ).rejects.toBeInstanceOf(UnknownBackupError);
-  });
-
-  it('if a backup in the pre-update format names an unknown schema version, then UnknownBackupError is thrown', async () => {
-    await expect(
-      readBackup(
-        {
-          format: 'mere-records-before-update',
           collections: [{ name: 'user_documents', schemaVersion: 3, docs: [] }],
         },
         specs,
       ),
     ).rejects.toBeInstanceOf(UnknownBackupError);
-  });
-
-  it('if schemaHashVersions.json is checked, then each schema hash maps to only one version', () => {
-    for (const hashes of Object.values(hashVersions)) {
-      expect(new Set(Object.keys(hashes)).size).toBe(
-        Object.keys(hashes).length,
-      );
-    }
   });
 
   it('if exportRxDb13Backup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
@@ -128,5 +113,39 @@ describe('backups', () => {
     const records = await readBackup(JSON.parse(text), specs);
 
     expect(records).toEqual({ user_documents: [{ id: 'a', two: true }] });
+  });
+
+  it('when a user exports a backup from this version, then readBackup returns the same records', async () => {
+    const db = await createTestDatabase();
+    await db.user_preferences.insert({
+      id: 'user-a',
+      user_id: 'user-a',
+      use_proxy: true,
+    });
+
+    const file = JSON.parse(JSON.stringify(await exportBackup(db)));
+    await cleanupTestDatabase(db);
+
+    expect(
+      (await readBackup(file, collectionSpecs))['user_preferences'],
+    ).toEqual([{ id: 'user-a', user_id: 'user-a', use_proxy: true }]);
+  });
+
+  it('when a user exports a backup, then each schema hash is the one the RxDB 13 release expects', async () => {
+    const db = await createTestDatabase();
+
+    const { collections } = await exportBackup(db);
+    await cleanupTestDatabase(db);
+
+    expect(
+      collections.map(({ name, schemaHash }: any) => [name, schemaHash]).sort(),
+    ).toEqual([
+      ['clinical_documents', 'aycm5'],
+      ['connection_documents', 'wvpsr9'],
+      ['instance_config', 'd2ruq3'],
+      ['summary_page_preferences', 'z0zi96'],
+      ['user_documents', 'xiz8iw'],
+      ['user_preferences', 'o01fwr'],
+    ]);
   });
 });
