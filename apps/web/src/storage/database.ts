@@ -23,7 +23,13 @@ import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,
 } from './encryptedRowsStorage';
-import { awaitTransaction, deleteIdb, idbExists, openExistingIdb } from './idb';
+import {
+  awaitTransaction,
+  deleteIdb,
+  idbExists,
+  openExistingIdb,
+  listIdbNames,
+} from './idb';
 import { deleteRowStore, RowStore, rowStoreIdbName } from './rowStore';
 import type {
   DatabaseCredentials,
@@ -222,12 +228,12 @@ export async function deleteDatabase(id: DatabaseId) {
   if (id.mode === 'encrypted') {
     return deleteRowStore(name);
   }
-  const listed = await indexedDB.databases?.().catch(() => undefined);
-  if (listed) {
+  const idbNames = await listIdbNames();
+  if (idbNames) {
     const internalIdbName = plainInternalIdb(name);
-    for (const { name: idbName } of listed) {
+    for (const idbName of idbNames) {
       if (
-        idbName?.startsWith(plainIdbPrefix(name)) &&
+        idbName.startsWith(plainIdbPrefix(name)) &&
         idbName !== internalIdbName
       ) {
         await deleteIdb(idbName);

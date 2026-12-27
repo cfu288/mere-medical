@@ -2,7 +2,13 @@
 // IndexedDB directly. RxDB 13 kept one database per collection and schema
 // version, or one encrypted file in IDBCatalog.
 
-import { deleteIdb, idbExists, openExistingIdb, awaitRequest } from '../idb';
+import {
+  deleteIdb,
+  idbExists,
+  openExistingIdb,
+  awaitRequest,
+  listIdbNames,
+} from '../idb';
 
 export const RXDB13_DATABASE_NAME = 'mere_db';
 export const rxDb13DexieIdb = (collection: string, version: number) =>
@@ -116,10 +122,9 @@ export async function rxDb13PlainDatabases(): Promise<string[]> {
     }
   }
   candidates.push(RXDB13_DEXIE_INTERNAL_IDB);
-  const listed = await indexedDB.databases?.().catch(() => undefined);
-  if (listed) {
-    const names = new Set(listed.map((database) => database.name));
-    return candidates.filter((name) => names.has(name));
+  const idbNames = await listIdbNames();
+  if (idbNames) {
+    return candidates.filter((name) => idbNames.includes(name));
   }
   const exists = await Promise.all(candidates.map(idbExists));
   return candidates.filter((_, index) => exists[index]);

@@ -55,3 +55,20 @@ export function deleteIdb(name: string): Promise<void> {
     req.onerror = () => reject(req.error);
   });
 }
+
+/**
+ * Lists the names of the browser's databases, or returns undefined when the
+ * browser cannot list them (Firefox before version 126 has no such function).
+ * Callers must handle undefined with another way to find the database.
+ */
+export async function listIdbNames(): Promise<string[] | undefined> {
+  if (typeof indexedDB.databases !== 'function') {
+    return undefined;
+  }
+  try {
+    const databases = await indexedDB.databases();
+    return databases.flatMap(({ name }) => (name ? [name] : []));
+  } catch {
+    return undefined;
+  }
+}

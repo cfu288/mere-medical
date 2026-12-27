@@ -78,8 +78,10 @@ export async function withExclusiveTabLock<T>(
   );
   // Release the shared lock after queuing the exclusive request so no other tab
   // can acquire a shared lock first.
-  releaseSharedLock?.();
-  releaseSharedLock = undefined;
+  if (releaseSharedLock) {
+    releaseSharedLock();
+    releaseSharedLock = undefined;
+  }
   try {
     return (await lockRequest) as T;
   } catch (e) {
