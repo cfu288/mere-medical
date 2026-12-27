@@ -120,6 +120,8 @@ storage refuses attachments.
 - `recovery.ts` — recovery-screen actions on failed copy and legacy cleanup.
 - `tabLock.ts` — shared/exclusive Web Lock and reload broadcast across tabs.
 - `oldTabs.ts` — detects previous-release tabs through the service worker.
+- `oldTabMessages.ts` — release ID and message names that tabs and the service
+  worker share.
 - `collections.ts` — RxDB collection schemas and migration strategies.
 - `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
 - `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.
