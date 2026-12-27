@@ -16,11 +16,7 @@ import {
 } from '../../shared/utils/theme';
 
 interface LocalConfig {
-  /**
-   * Records whether the app's RxDB 13 release had password protection on.
-   * Never write to it; that release reads it again if the user goes back.
-   * Use isEncrypted(db) to check whether protection is on now.
-   */
+  /** @deprecated Kept unchanged for RxDB 13 rollback. Use isEncrypted(db). */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;
   theme?: ThemePreference;
