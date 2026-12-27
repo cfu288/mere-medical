@@ -17,12 +17,11 @@ import {
 
 interface LocalConfig {
   /**
-   * Indicates whether the user had password protection on in the previous
-   * release of Mere, which stored records with RxDB 13. After an update, Mere
-   * uses it once to find the records of that release. Do not change it: if the
-   * user goes back to that release, Mere needs this value to open the right
-   * database. To learn whether password protection is on now, call
-   * isEncrypted(db).
+   * The password protection setting that the RxDB 13 release of Mere saved.
+   * readEncryptionMode() uses it only until this release has saved its own
+   * storage state. Never write to it, because the RxDB 13 release reads it
+   * again if the user goes back. Use isEncrypted(db) to check whether
+   * protection is on now.
    */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;
@@ -55,10 +54,9 @@ const defaultLocalConfig: LocalConfig = {
  * @example const { registration_token } = getLocalConfig();
  */
 export function getLocalConfig(): LocalConfig {
-  // Keep this outside the try below. Its catch falls back to defaults for
-  // unparseable settings. If localStorage is blocked, those defaults say
-  // password protection was off, so after an update Mere could look in the
-  // wrong database and show an empty app.
+  // Not inside the try below: if the browser blocks localStorage, falling back
+  // to the defaults could open an empty database instead of the user's
+  // encrypted RxDB 13 records.
   const raw = localStorage.getItem('config');
   if (!raw) return defaultLocalConfig;
   try {
