@@ -47,7 +47,7 @@ describe('RowStore', () => {
     const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
     expect(reopened.take(NAMESPACE)).toEqual([{ id: 'a', text: 'hello' }]);
-    expect(reopened.stats).toEqual({ rows: 1, damagedRecords: 0 });
+    expect(reopened.stats).toEqual({ rows: 1, damagedRecordCount: 0 });
   });
 
   it.each(['wrong', ''])(
@@ -89,7 +89,7 @@ describe('RowStore', () => {
 
     const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
-    expect(reopened.stats.damagedRecords).toBe(1);
+    expect(reopened.stats.damagedRecordCount).toBe(1);
     expect(reopened.take(NAMESPACE)).toHaveLength(1);
   });
 
@@ -106,7 +106,7 @@ describe('RowStore', () => {
 
     const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
-    expect(reopened.stats.damagedRecords).toBe(1);
+    expect(reopened.stats.damagedRecordCount).toBe(1);
   });
 
   it('if RxDB internal bookkeeping is damaged, then RowStore.open throws DamagedDatabaseError', async () => {
@@ -156,7 +156,7 @@ describe('RowStore', () => {
     });
 
     expect(await second.readSince()).toHaveLength(1);
-    expect(second.stats.damagedRecords).toBe(1);
+    expect(second.stats.damagedRecordCount).toBe(1);
   });
 
   it('when erase and destroy are called, then stored rows are deleted and RowStore.open returns undefined', async () => {

@@ -1,25 +1,34 @@
 import type { AppDatabase } from '../../storage/database';
 import type { OpeningStep } from '../../storage/legacy/copyLegacy';
-import type { Mode } from '../../storage/storageState';
+import type { EncryptionMode } from '../../storage/storageState';
 
 export type StartupState =
-  | { status: 'finding-mode' }
+  | { status: 'checking-encryption' }
   | { status: 'locked'; error?: string }
-  | { status: 'opening'; step: OpeningStep }
+  | { status: 'opening'; mode: EncryptionMode; step: OpeningStep }
   | { status: 'ready'; db: AppDatabase }
   | { status: 'failed'; message: string }
-  | { status: 'needs-recovery' };
+  | { status: 'needs-recovery'; mode: EncryptionMode };
+
+export const openingState = (mode: EncryptionMode): StartupState => ({
+  status: 'opening',
+  mode,
+  step: { name: 'starting' },
+});
 
 export type StartupAction =
-  | { type: 'MODE_FOUND'; mode: Mode }
+  | { type: 'ENCRYPTION_CHECKED'; mode: EncryptionMode }
   | { type: 'CANNOT_START'; message: string }
   | { type: 'PASSWORD_EDITED' }
-  | { type: 'OPEN' }
+  | { type: 'PASSWORD_SUBMITTED' }
   | { type: 'PROGRESS'; step: OpeningStep }
   | { type: 'OPENED'; db: AppDatabase }
-  | { type: 'OPEN_FAILED'; mode: Mode; error: unknown };
+  | { type: 'OPEN_FAILED'; error: unknown };
 
-export function openErrorMessage(err: unknown, mode: Mode): string {
+export function getOpenErrorMessage(
+  err: unknown,
+  mode: EncryptionMode,
+): string {
   const text = `${(err as Error)?.name} ${(err as Error)?.message}`;
   switch ((err as Error)?.name) {
     case 'WrongPasswordError':
@@ -47,10 +56,10 @@ export function openErrorMessage(err: unknown, mode: Mode): string {
  * action only works from the states listed here and does nothing from any other
  * state.
  *
- * - MODE_FOUND: finding-mode -> locked | opening
+ * - ENCRYPTION_CHECKED: checking-encryption -> locked | opening
  * - CANNOT_START: any state except ready -> failed
  * - PASSWORD_EDITED: stays locked
- * - OPEN: finding-mode | locked | needs-recovery -> opening
+ * - PASSWORD_SUBMITTED: locked | needs-recovery -> opening
  * - PROGRESS: stays opening
  * - OPENED: opening -> ready
  * - OPEN_FAILED: opening -> needs-recovery | locked | failed
@@ -60,11 +69,11 @@ export function startupReducer(
   action: StartupAction,
 ): StartupState {
   switch (action.type) {
-    case 'MODE_FOUND':
-      if (state.status !== 'finding-mode') return state;
+    case 'ENCRYPTION_CHECKED':
+      if (state.status !== 'checking-encryption') return state;
       return action.mode === 'encrypted'
         ? { status: 'locked' }
-        : { status: 'opening', step: { name: 'starting' } };
+        : openingState('plain');
 
     case 'CANNOT_START':
       if (state.status === 'ready') return state;
@@ -73,18 +82,14 @@ export function startupReducer(
     case 'PASSWORD_EDITED':
       return state.status === 'locked' ? { status: 'locked' } : state;
 
-    case 'OPEN':
-      if (
-        state.status !== 'finding-mode' &&
-        state.status !== 'locked' &&
-        state.status !== 'needs-recovery'
-      )
+    case 'PASSWORD_SUBMITTED':
+      if (state.status !== 'locked' && state.status !== 'needs-recovery')
         return state;
-      return { status: 'opening', step: { name: 'starting' } };
+      return openingState('encrypted');
 
     case 'PROGRESS':
       if (state.status !== 'opening') return state;
-      return { status: 'opening', step: action.step };
+      return { ...state, step: action.step };
 
     case 'OPENED':
       if (state.status !== 'opening') return state;
@@ -93,9 +98,9 @@ export function startupReducer(
     case 'OPEN_FAILED': {
       if (state.status !== 'opening') return state;
       if ((action.error as Error)?.name === 'UpdateFailedError')
-        return { status: 'needs-recovery' };
-      const message = openErrorMessage(action.error, action.mode);
-      return action.mode === 'encrypted'
+        return { status: 'needs-recovery', mode: state.mode };
+      const message = getOpenErrorMessage(action.error, state.mode);
+      return state.mode === 'encrypted'
         ? { status: 'locked', error: message }
         : { status: 'failed', message };
     }

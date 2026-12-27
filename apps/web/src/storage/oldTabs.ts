@@ -17,7 +17,7 @@ export class OldTabsOpenError extends Error {
   }
 }
 
-export function watchOldTabs(): void {
+export function announceCurrentTab(): void {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
     navigator.serviceWorker.ready.then(sayHello).catch(() => undefined);
     navigator.serviceWorker.addEventListener('controllerchange', sayHello);

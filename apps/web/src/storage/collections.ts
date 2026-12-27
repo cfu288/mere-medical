@@ -2,6 +2,7 @@ import { ClinicalDocumentSchema } from '../models/clinical-document/ClinicalDocu
 import { ClinicalDocumentMigrations } from '../models/clinical-document/ClinicalDocument.migration';
 import { ConnectionDocumentSchema } from '../models/connection-document/ConnectionDocument.collection';
 import { ConnectionDocumentMigrations } from '../models/connection-document/ConnectionDocument.migration';
+import type { CollectionSpec } from './legacy/reader';
 import { InstanceConfigDocumentSchema } from '../models/instance-config/InstanceConfig.collection';
 import { SummaryPagePreferencesSchema } from '../models/summary-page-preferences/SummaryPagePreferences.collection';
 import { SummaryPagePreferencesMigrations } from '../models/summary-page-preferences/SummaryPagePreferences.migration';
@@ -46,3 +47,8 @@ export const databaseCollections = {
     },
   },
 };
+
+export const collectionSpecs = databaseCollections as unknown as Record<
+  string,
+  CollectionSpec
+>;

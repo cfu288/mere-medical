@@ -13,10 +13,10 @@ import { START_LOCK } from './openDatabase';
 import {
   readStorageState,
   updateStorageState,
-  type Access,
-  type Mode,
+  type DatabaseCredentials,
+  type EncryptionMode,
 } from './storageState';
-import { withExclusive } from './tabLock';
+import { withExclusiveTabLock } from './tabLock';
 
 const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
@@ -27,9 +27,11 @@ export function retryUpdate(): Promise<void> {
   }) as unknown as Promise<void>;
 }
 
-export async function downloadLegacy(access: Access): Promise<void> {
+export async function downloadLegacy(
+  credentials: DatabaseCredentials,
+): Promise<void> {
   const blob = await exportLegacyBackup(
-    access,
+    credentials,
     databaseCollections as unknown as Record<string, CollectionSpec>,
   );
   const link = document.createElement('a');
@@ -43,8 +45,8 @@ export async function downloadLegacy(access: Access): Promise<void> {
  * Deletes `mode`'s new databases and marks Mere ready to start empty; Mere
  * leaves the RxDB 13 records on the device.
  */
-export async function startFresh(mode: Mode): Promise<void> {
-  await withExclusive(async () => {
+export async function startFresh(mode: EncryptionMode): Promise<void> {
+  await withExclusiveTabLock(async () => {
     const state = await readStorageState();
     if (state && state.phase !== 'copying') return;
     await deleteDatabasesOf(mode);
@@ -64,16 +66,16 @@ export async function deleteLegacy(): Promise<void> {
     await updateStorageState({ type: 'LEGACY_DELETED' });
 }
 
-export type LegacyStatus = {
+export type RxDb13DatabaseStatus = {
   exists: boolean;
-  uncopiedMode?: Mode;
+  uncopiedMode?: EncryptionMode;
   unprotected: boolean;
 };
 
-export async function legacyStatus(): Promise<LegacyStatus> {
+export async function getRxDb13DatabaseStatus(): Promise<RxDb13DatabaseStatus> {
   const state = await readStorageState();
   const legacy = state?.phase === 'copying' ? undefined : state?.legacy;
-  const held: Mode[] = [];
+  const held: EncryptionMode[] = [];
   for (const mode of ['plain', 'encrypted'] as const) {
     if (state && (await legacyHolds(mode))) held.push(mode);
   }

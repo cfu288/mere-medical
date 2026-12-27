@@ -4,7 +4,7 @@ import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBJsonDumpPlugin } from 'rxdb/plugins/json-dump';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
-import { prepareBackup, writeBackup } from '../storage/backup';
+import { readBackup, copyBackupInto } from '../storage/backup';
 import { DatabaseCollections } from '../app/providers/DatabaseCollections';
 import { databaseCollections } from '../app/providers/RxDbProvider';
 
@@ -44,11 +44,11 @@ export async function seedTestDatabase(
   data?: any,
 ): Promise<void> {
   const dump = data ?? (await import('../assets/demo.json'));
-  const prepared = await prepareBackup(
+  const records = await readBackup(
     (dump as any).default ?? dump,
     databaseCollections as any,
   );
-  await writeBackup(db, prepared);
+  await copyBackupInto(db, records);
 }
 
 /**

@@ -3,7 +3,7 @@ import { legacyPlainCollection } from '../test-utils/legacyStorageFixtures';
 import {
   exportLegacyBackup,
   NotABackupError,
-  prepareBackup,
+  readBackup,
   UnknownBackupError,
 } from './backup';
 import hashVersions from './schemaHashVersions.json';
@@ -32,8 +32,8 @@ const hashOfVersion = (version: number) =>
   )?.[0];
 
 describe('backups', () => {
-  it('if a backup has a schema hash for version 1, then prepareBackup migrates the collection to version 2', async () => {
-    const prepared = await prepareBackup(
+  it('if a backup has a schema hash for version 1, then readBackup migrates the collection to version 2', async () => {
+    const records = await readBackup(
       {
         collections: [
           {
@@ -51,12 +51,12 @@ describe('backups', () => {
       specs,
     );
 
-    expect(prepared).toEqual({ user_documents: [{ id: 'a', two: true }] });
+    expect(records).toEqual({ user_documents: [{ id: 'a', two: true }] });
   });
 
   it('if a backup has an unknown schema hash, then UnknownBackupError is thrown', async () => {
     await expect(
-      prepareBackup(
+      readBackup(
         {
           collections: [
             { name: 'user_documents', schemaHash: 'unknown', docs: [] },
@@ -76,9 +76,9 @@ describe('backups', () => {
     { collections: [{ name: 'user_documents' }] },
     { collections: [{ name: 'vector_storage', docs: [] }] },
   ])(
-    'if prepareBackup receives %j instead of a backup, then NotABackupError is thrown',
+    'if readBackup receives %j instead of a backup, then NotABackupError is thrown',
     async (file) => {
-      await expect(prepareBackup(file, specs)).rejects.toBeInstanceOf(
+      await expect(readBackup(file, specs)).rejects.toBeInstanceOf(
         NotABackupError,
       );
     },
@@ -86,7 +86,7 @@ describe('backups', () => {
 
   it('if a backup gives only a schemaVersion without a schemaHash, then UnknownBackupError is thrown', async () => {
     await expect(
-      prepareBackup(
+      readBackup(
         {
           collections: [{ name: 'user_documents', schemaVersion: 2, docs: [] }],
         },
@@ -97,7 +97,7 @@ describe('backups', () => {
 
   it('if a backup in the pre-update format names an unknown schema version, then UnknownBackupError is thrown', async () => {
     await expect(
-      prepareBackup(
+      readBackup(
         {
           format: 'mere-records-before-update',
           collections: [{ name: 'user_documents', schemaVersion: 3, docs: [] }],
@@ -115,7 +115,7 @@ describe('backups', () => {
     }
   });
 
-  it('if exportLegacyBackup exports the RxDB 13 database, then prepareBackup imports and migrates the docs', async () => {
+  it('if exportLegacyBackup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
     installFakeBrowserStorage();
     await legacyPlainCollection('user_documents', 1, [{ id: 'a' }]);
 
@@ -125,8 +125,8 @@ describe('backups', () => {
       reader.onload = () => resolve(reader.result as string);
       reader.readAsText(blob);
     });
-    const prepared = await prepareBackup(JSON.parse(text), specs);
+    const records = await readBackup(JSON.parse(text), specs);
 
-    expect(prepared).toEqual({ user_documents: [{ id: 'a', two: true }] });
+    expect(records).toEqual({ user_documents: [{ id: 'a', two: true }] });
   });
 });

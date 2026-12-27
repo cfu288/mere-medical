@@ -8,7 +8,7 @@ import { databaseCollections } from '../collections';
 import { copyInto } from '../copyInto';
 import {
   closeDatabase,
-  damagedRecords,
+  damagedRecordCount,
   deleteDatabase,
   flushDatabase,
   openOrCreateDatabase,
@@ -22,10 +22,10 @@ import {
 import {
   readStorageState,
   updateStorageState,
-  type Access,
+  type DatabaseCredentials,
   type DatabaseId,
   type LegacyDatabase,
-  type Mode,
+  type EncryptionMode,
   type StorageState,
 } from '../storageState';
 import {
@@ -65,12 +65,12 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
-export const legacyHolds = (mode: Mode) =>
+export const legacyHolds = (mode: EncryptionMode) =>
   mode === 'plain' ? legacyPlainHoldsRecords() : legacyLokiFileExists();
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
-export async function legacyFingerprint(mode: Mode): Promise<string> {
+export async function legacyFingerprint(mode: EncryptionMode): Promise<string> {
   if (mode === 'encrypted') return (await legacyLokiSignature()) ?? 'none';
   const parts: string[] = [];
   for (const name of await legacyPlainDatabases()) {
@@ -128,11 +128,11 @@ export async function legacyIntact(legacy: LegacyDatabase): Promise<boolean> {
 }
 
 export async function copyLegacy(
-  access: Access,
+  credentials: DatabaseCredentials,
   state: Extract<StorageState, { phase: 'copying' }> | undefined,
   onProgress: OnProgress,
 ): Promise<AppDatabase> {
-  const { mode } = access;
+  const { mode } = credentials;
   const into: DatabaseId = { mode, slot: state?.slot ?? 0 };
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
@@ -142,20 +142,20 @@ export async function copyLegacy(
     ),
   );
   onProgress({ name: 'starting' });
-  const other: Mode = mode === 'plain' ? 'encrypted' : 'plain';
+  const other: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
   if (state && !(await legacyHolds(mode)) && (await legacyHolds(other))) {
     await deleteDatabase(into);
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: other });
     throw new ModeChangedError();
   }
   // Read the old records first so a wrong password fails before anything is changed or deleted.
-  const legacy = await streamLegacy(access, databaseCollections as any);
+  const legacy = await streamLegacy(credentials, databaseCollections as any);
   console.debug('storage: copying the records from before the update');
   // Identify the exact old file that was read so a later save by an old tab is noticed.
   const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteDatabase(into);
-  const db = await openOrCreateDatabase(into.slot, access);
+  const db = await openOrCreateDatabase(into.slot, credentials);
   try {
     const copied = await copyInto(db, legacy.batches, (copied) =>
       onProgress({ name: 'copying', copied }),
@@ -199,7 +199,7 @@ export async function retireLegacy(db: AppDatabase): Promise<void> {
   const state = await readStorageState();
   if (state?.phase !== 'ready' || !state.legacy) return;
   const { legacy } = state;
-  if (damagedRecords(db) > 0 || !(await hasDocuments(db))) return;
+  if (damagedRecordCount(db) > 0 || !(await hasDocuments(db))) return;
 
   if (await oldTabsMayBeOpen()) return;
   if (!(await legacyIntact(legacy))) return;

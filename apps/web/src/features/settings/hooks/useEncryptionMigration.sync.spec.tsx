@@ -4,7 +4,7 @@ import { copyInto } from '../../../storage/copyInto';
 import { destroyDatabase } from '../../../storage/database';
 import {
   assertSelected,
-  commitDatabase,
+  switchToDatabase,
   createOtherModeDatabase,
   finishModeChange,
 } from '../../../storage/openDatabase';
@@ -26,15 +26,15 @@ jest.mock('../../../storage/database');
 jest.mock('../../../storage/openDatabase');
 jest.mock('../../../storage/copyInto');
 jest.mock('../../../storage/recovery', () => ({
-  legacyStatus: async () => ({
+  getRxDb13DatabaseStatus: async () => ({
     exists: false,
     unprotected: false,
   }),
 }));
 jest.mock('../../../storage/tabLock', () => ({
-  holdShared: jest.fn(),
+  acquireSharedTabLock: jest.fn(),
   listenForReload: jest.fn(),
-  withExclusive: (fn: () => unknown) => fn(),
+  withExclusiveTabLock: (fn: () => unknown) => fn(),
 }));
 jest.mock('../../../app/providers/AppConfigProvider', () => ({
   useAppConfig: () => ({ isLoading: true }),
@@ -194,7 +194,7 @@ describe('encryption migration with background sync', () => {
         response.resolve();
         await migration;
       });
-      expect(commitDatabase).toHaveBeenCalledTimes(1);
+      expect(switchToDatabase).toHaveBeenCalledTimes(1);
       expect(target.records.has('late-record')).toBe(true);
     },
   );
@@ -240,7 +240,7 @@ describe('encryption migration with background sync', () => {
     await act(async () => result.current.migration.migrate(withPassword));
 
     expect(createOtherModeDatabase).not.toHaveBeenCalled();
-    expect(commitDatabase).not.toHaveBeenCalled();
+    expect(switchToDatabase).not.toHaveBeenCalled();
     expect(result.current.migration.error).not.toBe('');
   });
 
@@ -331,7 +331,7 @@ describe('encryption migration with background sync', () => {
       timestamp.resolve();
       await migration;
     });
-    expect(commitDatabase).toHaveBeenCalledTimes(1);
+    expect(switchToDatabase).toHaveBeenCalledTimes(1);
   });
 
   it('if finishing the switch fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
@@ -379,7 +379,7 @@ describe('encryption migration with background sync', () => {
       await migrate(withPassword);
     });
     expect(createOtherModeDatabase).toHaveBeenCalledTimes(1);
-    expect(commitDatabase).toHaveBeenCalledTimes(1);
+    expect(switchToDatabase).toHaveBeenCalledTimes(1);
   });
 
   it('runs a second call after a failure that discarded the target', async () => {
@@ -393,7 +393,7 @@ describe('encryption migration with background sync', () => {
     });
     expect(result.current.migration.error).toBe('');
     expect(createOtherModeDatabase).toHaveBeenCalledTimes(2);
-    expect(commitDatabase).toHaveBeenCalledTimes(1);
+    expect(switchToDatabase).toHaveBeenCalledTimes(1);
   });
 
   it('retains a queued retry when the running job completes during the wait', async () => {
@@ -502,7 +502,7 @@ describe('encryption migration with background sync', () => {
           response.resolve();
           await migration;
         });
-        expect(commitDatabase).toHaveBeenCalledTimes(1);
+        expect(switchToDatabase).toHaveBeenCalledTimes(1);
         expect(target.records.has('Binary/slow')).toBe(true);
       } finally {
         globalThis.fetch = previousFetch;

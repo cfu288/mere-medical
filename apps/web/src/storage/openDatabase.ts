@@ -23,9 +23,9 @@ import { WrongPasswordError } from './rowStore';
 import {
   readStorageState,
   updateStorageState,
-  type Access,
+  type DatabaseCredentials,
   type DatabaseId,
-  type Mode,
+  type EncryptionMode,
   type StorageState,
 } from './storageState';
 
@@ -55,7 +55,9 @@ async function holdsCounts(db: AppDatabase, expected: Record<string, number>) {
   );
 }
 
-export async function selectedMode(previousSetting: boolean): Promise<Mode> {
+export async function readEncryptionMode(
+  previousSetting: boolean,
+): Promise<EncryptionMode> {
   return (
     (await readStorageState())?.mode ??
     (previousSetting ? 'encrypted' : 'plain')
@@ -68,37 +70,39 @@ export async function selectedMode(previousSetting: boolean): Promise<Mode> {
  * first start after an update.
  */
 export function openAppDatabase(
-  access: Access,
+  credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
 ): Promise<AppDatabase> {
   return navigator.locks.request(START_LOCK, () =>
-    start(access, onProgress),
+    start(credentials, onProgress),
   ) as unknown as Promise<AppDatabase>;
 }
 
 async function start(
-  access: Access,
+  credentials: DatabaseCredentials,
   onProgress: OnProgress,
 ): Promise<AppDatabase> {
-  const { mode } = access;
+  const { mode } = credentials;
   const state = await readStorageState();
   if (state && state.mode !== mode) throw new ModeChangedError();
 
   switch (state?.phase) {
     case undefined: {
-      if (await legacyHolds(mode)) return copyLegacy(access, state, onProgress);
-      const db = await openOrCreateDatabase(0, access);
+      if (await legacyHolds(mode))
+        return copyLegacy(credentials, state, onProgress);
+      const db = await openOrCreateDatabase(0, credentials);
       await updateStorageState({ type: 'STARTED_EMPTY', mode });
       return db;
     }
 
     case 'copying':
-      return copyLegacy(access, state, onProgress);
+      return copyLegacy(credentials, state, onProgress);
 
     case 'unconfirmed':
     case 'ready': {
       const verified =
-        state.phase === 'unconfirmed' && (await openVerified(state, access));
+        state.phase === 'unconfirmed' &&
+        (await openVerified(state, credentials));
       try {
         for (const id of ALL_DATABASE_IDS) {
           if (!sameDatabase(id, state) && (await databaseExists(id)))
@@ -108,7 +112,8 @@ async function start(
         if (verified) await closeDatabase(verified);
         throw e;
       }
-      const db = verified || (await openOrCreateDatabase(state.slot, access));
+      const db =
+        verified || (await openOrCreateDatabase(state.slot, credentials));
       await retireLegacy(db).catch(console.error);
       return db;
     }
@@ -121,11 +126,11 @@ async function start(
  */
 async function openVerified(
   state: Extract<StorageState, { phase: 'unconfirmed' }>,
-  access: Access,
+  credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
   let db: AppDatabase | undefined;
   try {
-    db = await openDatabase(state.slot, access, false);
+    db = await openDatabase(state.slot, credentials, false);
     if (db && (await holdsCounts(db, state.expectedCounts))) {
       // Confirm durably before deleting the old copy so a mid-delete crash cannot make Mere roll back to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
@@ -143,14 +148,14 @@ async function openVerified(
 /**
  * Starts turning password protection on or off by creating an empty database
  * of the other mode beside the current one, which stays in use. The caller
- * copies records into it; `commitDatabase` switches to it and
+ * copies records into it; `switchToDatabase` switches to it and
  * `finishModeChange` checks it and deletes the old one.
  */
 export async function createOtherModeDatabase(
-  access: Access,
+  credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
-  await deleteDatabase({ mode: access.mode, slot: 0 });
-  return openOrCreateDatabase(0, access);
+  await deleteDatabase({ mode: credentials.mode, slot: 0 });
+  return openOrCreateDatabase(0, credentials);
 }
 
 export async function assertSelected(db: AppDatabase): Promise<void> {
@@ -173,13 +178,15 @@ export async function createReplacementDatabase(
   return createEncryptedLike(current, id);
 }
 
-export function finishModeChange(access: Access): Promise<void> {
+export function finishModeChange(
+  credentials: DatabaseCredentials,
+): Promise<void> {
   return navigator.locks.request(START_LOCK, async () => {
-    await closeDatabase(await start(access, () => undefined));
+    await closeDatabase(await start(credentials, () => undefined));
   }) as unknown as Promise<void>;
 }
 
-export async function commitDatabase(target: AppDatabase): Promise<void> {
+export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) throw new Error(`${target.name} is not a stored copy`);
   await updateStorageState({

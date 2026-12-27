@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   deleteLegacy,
   downloadLegacy,
-  legacyStatus,
+  getRxDb13DatabaseStatus,
 } from '../../../storage/recovery';
 import { LegacyDataSetting } from './LegacyDataSetting';
 
@@ -17,18 +17,18 @@ describe('LegacyDataSetting', () => {
   afterEach(() => jest.resetAllMocks());
 
   it('if no RxDB 13 database exists, then LegacyDataSetting renders nothing', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: false,
       unprotected: false,
     });
     const { container } = render(<LegacyDataSetting />);
-    await waitFor(() => expect(legacyStatus).toHaveBeenCalled());
+    await waitFor(() => expect(getRxDb13DatabaseStatus).toHaveBeenCalled());
 
     expect(container.textContent).toBe('');
   });
 
   it('when a user confirms deletion with a second click, then the RxDB 13 database is deleted', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: false,
     });
@@ -49,7 +49,7 @@ describe('LegacyDataSetting', () => {
   it.each([undefined, 'plain'] as const)(
     'when rendered, then the automatic deletion notice is shown only if every record was copied (uncopied mode: %s)',
     async (uncopiedMode) => {
-      jest.mocked(legacyStatus).mockResolvedValue({
+      jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
         exists: true,
         uncopiedMode,
         unprotected: false,
@@ -64,7 +64,7 @@ describe('LegacyDataSetting', () => {
   );
 
   it('if the RxDB 13 database is unprotected, then LegacyDataSetting shows a password warning', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: true,
     });
@@ -78,30 +78,32 @@ describe('LegacyDataSetting', () => {
     { mode: 'encrypted', password: 'old password' },
   ] as const)(
     'when a user downloads $mode records from the previous release, then downloadLegacy is called',
-    async (access) => {
-      jest.mocked(legacyStatus).mockResolvedValue({
+    async (credentials) => {
+      jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
         exists: true,
-        uncopiedMode: access.mode,
+        uncopiedMode: credentials.mode,
         unprotected: false,
       });
       render(<LegacyDataSetting />);
       const button = await screen.findByRole('button', {
         name: 'Download older records',
       });
-      if (access.mode === 'encrypted') {
+      if (credentials.mode === 'encrypted') {
         fireEvent.change(
           screen.getByLabelText('Password from the older version'),
-          { target: { value: access.password } },
+          { target: { value: credentials.password } },
         );
       }
       fireEvent.click(button);
 
-      await waitFor(() => expect(downloadLegacy).toHaveBeenCalledWith(access));
+      await waitFor(() =>
+        expect(downloadLegacy).toHaveBeenCalledWith(credentials),
+      );
     },
   );
 
   it('if deleting the RxDB 13 database fails, then LegacyDataSetting shows an error alert', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: false,
     });

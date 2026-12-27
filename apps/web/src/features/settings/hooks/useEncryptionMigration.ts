@@ -5,7 +5,7 @@ import { useRxDb } from '../../../app/providers/RxDbProvider';
 import { copyInto, holds, type CopyBatch } from '../../../storage/copyInto';
 import {
   closeDatabase,
-  damagedRecords,
+  damagedRecordCount,
   destroyDatabase,
   flushDatabase,
   syncDatabase,
@@ -13,13 +13,13 @@ import {
 } from '../../../storage/database';
 import {
   assertSelected,
-  commitDatabase,
+  switchToDatabase,
   createOtherModeDatabase,
   finishModeChange,
 } from '../../../storage/openDatabase';
-import { legacyStatus } from '../../../storage/recovery';
-import type { Access } from '../../../storage/storageState';
-import { withExclusive } from '../../../storage/tabLock';
+import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
+import type { DatabaseCredentials } from '../../../storage/storageState';
+import { withExclusiveTabLock } from '../../../storage/tabLock';
 
 const BATCH_SIZE = 500;
 
@@ -181,31 +181,31 @@ export function useEncryptionMigration(onSuccess: () => void) {
   }, []);
 
   const migrate = useCallback(
-    async (access: Access) => {
+    async (credentials: DatabaseCredentials) => {
       if (!canStart(latest.current)) return;
-      const encrypting = access.mode === 'encrypted';
+      const encrypting = credentials.mode === 'encrypted';
       dispatch({ type: 'START', encrypting });
       let uncommitted: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
 
       try {
-        if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
-        await withExclusive(async () => {
+        if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
+        await withExclusiveTabLock(async () => {
           resumeSyncJobs = await pauseSyncJobs();
           await assertSelected(db);
-          if (encrypting && (await legacyStatus()).uncopiedMode) {
+          if (encrypting && (await getRxDb13DatabaseStatus()).uncopiedMode) {
             throw new UnsafeChange('diverged');
           }
           // Pull writes another tab committed right before releasing the shared lock.
           await syncDatabase(db);
           // syncDatabase may have encountered newly unreadable rows.
-          if (damagedRecords(db) > 0) throw new UnsafeChange('damaged');
+          if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
           dispatch({ type: 'COPYING' });
-          const target = await createOtherModeDatabase(access);
+          const target = await createOtherModeDatabase(credentials);
           uncommitted = target;
           await copyInto(target, allDocuments(db));
           await flushDatabase(target);
-          // withExclusive only blocks other tabs; closeDatabase drains in-flight local writes and blocks new ones.
+          // withExclusiveTabLock only blocks other tabs; closeDatabase drains in-flight local writes and blocks new ones.
           let lateWrites = 0;
           const changes = db.$.subscribe(() => lateWrites++);
           await assertSameContent(db, target);
@@ -217,14 +217,14 @@ export function useEncryptionMigration(onSuccess: () => void) {
               'records changed while encryption was being changed',
             );
           }
-          await commitDatabase(target);
+          await switchToDatabase(target);
           dispatch({ type: 'SWITCHED' });
           uncommitted = undefined;
           // Sync stays paused through the reload: queued jobs still hold the source.
           resumeSyncJobs = undefined;
           await closeDatabase(target);
-          await finishModeChange(access);
-          if ((await legacyStatus()).unprotected) {
+          await finishModeChange(credentials);
+          if ((await getRxDb13DatabaseStatus()).unprotected) {
             throw new Error('the copy from before the update is still there');
           }
         });

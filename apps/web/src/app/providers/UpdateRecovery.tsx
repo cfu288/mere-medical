@@ -4,15 +4,15 @@ import {
   retryUpdate,
   startFresh,
 } from '../../storage/recovery';
-import type { Access } from '../../storage/storageState';
+import type { DatabaseCredentials } from '../../storage/storageState';
 
 type UpdateRecoveryProps = {
-  access: Access;
+  credentials: DatabaseCredentials;
   /** Provides diagnostic text that Mere copies to the clipboard; must not include record content. */
   details: string;
 };
 
-export function UpdateRecovery({ access, details }: UpdateRecoveryProps) {
+export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const run = (action: () => Promise<void>) => async () => {
@@ -56,7 +56,7 @@ export function UpdateRecovery({ access, details }: UpdateRecoveryProps) {
         type="button"
         disabled={busy}
         className={button}
-        onClick={run(() => downloadLegacy(access))}
+        onClick={run(() => downloadLegacy(credentials))}
       >
         Download my records
       </button>
@@ -68,7 +68,7 @@ export function UpdateRecovery({ access, details }: UpdateRecoveryProps) {
         disabled={busy}
         className={button}
         onClick={run(async () => {
-          await startFresh(access.mode);
+          await startFresh(credentials.mode);
           window.location.reload();
         })}
       >

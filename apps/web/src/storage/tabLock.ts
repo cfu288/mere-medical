@@ -15,7 +15,7 @@ export class OtherTabsOpenError extends Error {
   }
 }
 
-export function holdShared(): Promise<void> {
+export function acquireSharedTabLock(): Promise<void> {
   if (releaseShared) return Promise.resolve();
   return new Promise((granted) => {
     navigator.locks.request(TAB_LOCK, { mode: 'shared' }, () => {
@@ -32,7 +32,7 @@ export function listenForReload(): void {
   };
 }
 
-export async function withExclusive<T>(
+export async function withExclusiveTabLock<T>(
   operation: () => Promise<T>,
   timeoutMs = OTHER_TABS_TIMEOUT_MS,
 ): Promise<T> {
@@ -56,6 +56,6 @@ export async function withExclusive<T>(
     }
     throw e;
   } finally {
-    void holdShared();
+    void acquireSharedTabLock();
   }
 }

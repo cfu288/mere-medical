@@ -25,7 +25,12 @@ import {
 } from './encryptedRowsStorage';
 import { committed, deleteIdb, idbExists, openExisting } from './idb';
 import { deleteRowStore, RowStore, rowStoreIdbName } from './rowStore';
-import type { Access, DatabaseId, Mode, Slot } from './storageState';
+import type {
+  DatabaseCredentials,
+  DatabaseId,
+  EncryptionMode,
+  Slot,
+} from './storageState';
 
 if (process.env.NODE_ENV === 'development') {
   addRxPlugin(RxDBDevModePlugin);
@@ -63,6 +68,8 @@ export const databaseIdOf = (name: string) =>
   ALL_DATABASE_IDS.find((id) => nameOf(id) === name);
 export const isEncrypted = (db: AppDatabase) =>
   databaseIdOf(db.name)?.mode === 'encrypted';
+export const isInMemory = (db: AppDatabase) =>
+  db.storage.name.endsWith('memory');
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
 const plainInternalIdb = (name: string) =>
   `${plainIdbPrefix(name)}0--_rxdb_internal`;
@@ -123,25 +130,29 @@ async function overRowStore(store: RowStore) {
 
 export async function openDatabase(
   slot: Slot,
-  access: Access,
+  credentials: DatabaseCredentials,
   createNew: boolean,
 ): Promise<AppDatabase | undefined> {
-  const name = nameOf({ mode: access.mode, slot });
-  if (access.mode === 'plain') return create(name, getRxStorageDexie(), true);
-  const store = await RowStore.open(name, access.password, {
+  const name = nameOf({ mode: credentials.mode, slot });
+  if (credentials.mode === 'plain')
+    return create(name, getRxStorageDexie(), true);
+  const store = await RowStore.open(name, credentials.password, {
     create: createNew,
   });
   return store && overRowStore(store);
 }
 
-export async function openOrCreateDatabase(slot: Slot, access: Access) {
-  const db = await openDatabase(slot, access, true);
-  if (!db) throw new Error(`could not create the ${access.mode} database`);
+export async function openOrCreateDatabase(
+  slot: Slot,
+  credentials: DatabaseCredentials,
+) {
+  const db = await openDatabase(slot, credentials, true);
+  if (!db) throw new Error(`could not create the ${credentials.mode} database`);
   return db;
 }
 
-export const damagedRecords = (db: AppDatabase) =>
-  rowStores.get(db.name)?.store.stats.damagedRecords ?? 0;
+export const damagedRecordCount = (db: AppDatabase) =>
+  rowStores.get(db.name)?.store.stats.damagedRecordCount ?? 0;
 
 export async function flushDatabase(db: AppDatabase) {
   const rows = rowStores.get(db.name);
@@ -210,7 +221,7 @@ export async function deleteDatabase(id: DatabaseId) {
   await db.remove();
 }
 
-export async function deleteDatabasesOf(mode: Mode) {
+export async function deleteDatabasesOf(mode: EncryptionMode) {
   for (const id of ALL_DATABASE_IDS)
     if (id.mode === mode) await deleteDatabase(id);
 }

@@ -57,7 +57,7 @@ type Header = {
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
 export type RowDoc = { namespace: string; id: string; doc: unknown };
-export type RowStoreStats = { rows: number; damagedRecords: number };
+export type RowStoreStats = { rows: number; damagedRecordCount: number };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
 
@@ -212,7 +212,7 @@ export class RowStore {
   /** Holds the error when a disk save leaves memory out of sync, so Mere blocks saves until reload. */
   failed?: Error;
   seq = 0;
-  readonly stats: RowStoreStats = { rows: 0, damagedRecords: 0 };
+  readonly stats: RowStoreStats = { rows: 0, damagedRecordCount: 0 };
   private parked = new Map<string, Map<string, unknown>>();
 
   private constructor(
@@ -336,7 +336,7 @@ export class RowStore {
       if (!page.length) break;
       last = page[page.length - 1].key;
       this.stats.rows += page.length;
-      this.stats.damagedRecords += await this.decryptInto(page);
+      this.stats.damagedRecordCount += await this.decryptInto(page);
     }
   }
 
@@ -415,7 +415,7 @@ export class RowStore {
       >,
     ]);
     const out: RowDoc[] = [];
-    this.stats.damagedRecords += await this.decryptInto(
+    this.stats.damagedRecordCount += await this.decryptInto(
       [...internal, ...rows],
       out,
     );

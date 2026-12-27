@@ -13,7 +13,7 @@ import {
   type CollectionSpec,
 } from './legacy/reader';
 import hashVersions from './schemaHashVersions.json';
-import type { Access } from './storageState';
+import type { DatabaseCredentials } from './storageState';
 
 /**
  * Signals that a backup came from a schema this version of Mere does not
@@ -39,14 +39,14 @@ export class NotABackupError extends Error {
 const LEGACY_EXPORT_FORMAT = 'mere-records-before-update';
 const BATCH_SIZE = 500;
 
-export type PreparedBackup = Record<string, any[]>;
+export type BackupRecords = Record<string, any[]>;
 
-export async function prepareBackup(
+export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
-): Promise<PreparedBackup> {
+): Promise<BackupRecords> {
   const versionsByHash = hashVersions as Record<string, Record<string, number>>;
-  const prepared: PreparedBackup = {};
+  const records: BackupRecords = {};
   if (!Array.isArray(dump?.collections)) throw new NotABackupError();
   for (const collection of dump.collections) {
     const spec = specs[collection?.name];
@@ -75,38 +75,38 @@ export async function prepareBackup(
       const key = primaryOf(spec.schema, migrated);
       if (!byKey.has(key)) byKey.set(key, migrated);
     }
-    prepared[collection.name] = [...byKey.values()];
+    records[collection.name] = [...byKey.values()];
   }
-  if (!Object.keys(prepared).length) throw new NotABackupError();
-  return prepared;
+  if (!Object.keys(records).length) throw new NotABackupError();
+  return records;
 }
 
-function* batchesOf(prepared: PreparedBackup, size = BATCH_SIZE) {
-  for (const [collection, docs] of Object.entries(prepared)) {
+function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
+  for (const [collection, docs] of Object.entries(records)) {
     for (let i = 0; i < docs.length; i += size)
       yield { collection, docs: docs.slice(i, i + size) };
   }
 }
 
-export function writeBackup(
+export function copyBackupInto(
   db: RxDatabase<any>,
-  prepared: PreparedBackup,
+  records: BackupRecords,
 ): Promise<number> {
-  return copyInto(db, batchesOf(prepared));
+  return copyInto(db, batchesOf(records));
 }
 
 /** Upserts backup docs before removing extras so a mid-import failure never empties the DB. */
-export async function replaceWithBackup(
+export async function replaceRecordsInPlace(
   db: RxDatabase<any>,
-  prepared: PreparedBackup,
+  records: BackupRecords,
   specs: Record<string, CollectionSpec>,
 ): Promise<number> {
-  const written = await copyInto(db, batchesOf(prepared), undefined, {
+  const written = await copyInto(db, batchesOf(records), undefined, {
     replaceExisting: true,
   });
   for (const [name, collection] of Object.entries<any>(db.collections)) {
     const keep = new Set(
-      (prepared[name] ?? []).map((doc) => primaryOf(specs[name].schema, doc)),
+      (records[name] ?? []).map((doc) => primaryOf(specs[name].schema, doc)),
     );
     const extra = (await collection.find().exec()).filter(
       (doc: any) => !keep.has(doc.primary),
@@ -127,10 +127,10 @@ export async function replaceWithBackup(
 }
 
 export async function exportLegacyBackup(
-  access: Access,
+  credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,
 ): Promise<Blob> {
-  const stream = await streamLegacy(access, specs);
+  const stream = await streamLegacy(credentials, specs);
   const collections = new Map<string, any[]>();
   for await (const { collection, docs } of stream.batches) {
     collections.set(collection, [

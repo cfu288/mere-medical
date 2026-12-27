@@ -6,27 +6,32 @@ import {
 } from './LocalConfigProvider';
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
-import { damagedRecords } from '../../storage/database';
+import { damagedRecordCount } from '../../storage/database';
 import { type OpeningStep } from '../../storage/legacy/copyLegacy';
-import { openAppDatabase, selectedMode } from '../../storage/openDatabase';
-import { legacyStatus } from '../../storage/recovery';
-import { holdShared } from '../../storage/tabLock';
+import {
+  openAppDatabase,
+  readEncryptionMode,
+} from '../../storage/openDatabase';
+import { getRxDb13DatabaseStatus } from '../../storage/recovery';
+import { acquireSharedTabLock } from '../../storage/tabLock';
 
 jest.mock('../../storage/openDatabase', () => ({
   openAppDatabase: jest.fn(),
-  selectedMode: jest.fn(),
+  readEncryptionMode: jest.fn(),
 }));
 jest.mock('../../storage/database', () => ({
   openDemoDatabase: jest.fn(),
-  damagedRecords: jest.fn(() => 0),
+  damagedRecordCount: jest.fn(() => 0),
 }));
 jest.mock('../../storage/tabLock', () => ({
-  holdShared: jest.fn().mockResolvedValue(undefined),
+  acquireSharedTabLock: jest.fn().mockResolvedValue(undefined),
   listenForReload: jest.fn(),
-  withExclusive: jest.fn((fn: () => unknown) => fn()),
+  withExclusiveTabLock: jest.fn((fn: () => unknown) => fn()),
 }));
-jest.mock('../../storage/recovery', () => ({ legacyStatus: jest.fn() }));
-jest.mock('../../storage/oldTabs', () => ({ watchOldTabs: jest.fn() }));
+jest.mock('../../storage/recovery', () => ({
+  getRxDb13DatabaseStatus: jest.fn(),
+}));
+jest.mock('../../storage/oldTabs', () => ({ announceCurrentTab: jest.fn() }));
 
 const database = {} as Awaited<ReturnType<typeof openAppDatabase>>;
 
@@ -45,7 +50,7 @@ function useEncryptedMode() {
     'config',
     JSON.stringify({ use_encrypted_database: true }),
   );
-  jest.mocked(selectedMode).mockResolvedValue('encrypted');
+  jest.mocked(readEncryptionMode).mockResolvedValue('encrypted');
 }
 
 describe('RxDbProvider', () => {
@@ -59,8 +64,8 @@ describe('RxDbProvider', () => {
       value: 'test',
     });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    jest.mocked(selectedMode).mockResolvedValue('plain');
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(readEncryptionMode).mockResolvedValue('plain');
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: false,
       unprotected: false,
     });
@@ -73,7 +78,7 @@ describe('RxDbProvider', () => {
     'if the RxDB 13 database is %s, then a warning is shown',
     async (what, text) => {
       jest.mocked(openAppDatabase).mockResolvedValue(database);
-      jest.mocked(legacyStatus).mockResolvedValue({
+      jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
         exists: true,
         unprotected: false,
         [what]: what === 'uncopiedMode' ? 'plain' : true,
@@ -87,9 +92,9 @@ describe('RxDbProvider', () => {
 
   it('if records are damaged and an unprotected RxDB 13 database exists, then both warnings are shown', async () => {
     useEncryptedMode();
-    jest.mocked(damagedRecords).mockReturnValueOnce(2);
+    jest.mocked(damagedRecordCount).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: true,
     });
@@ -140,24 +145,18 @@ describe('RxDbProvider', () => {
     expect(openAppDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it('when a user unlocks in encrypted mode, then the database opens only after this tab holds the app lock', async () => {
+  it('if encrypted mode is on, then the password screen appears only after this tab has the shared tab lock', async () => {
     useEncryptedMode();
     let grant: () => void = () => undefined;
     jest
-      .mocked(holdShared)
+      .mocked(acquireSharedTabLock)
       .mockReturnValueOnce(new Promise<void>((resolve) => (grant = resolve)));
-    jest.mocked(openAppDatabase).mockReturnValue(new Promise(() => undefined));
     renderApp();
-    fireEvent.change(await screen.findByPlaceholderText('Password'), {
-      target: { value: 'secret' },
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     await act(async () => undefined);
-    expect(openAppDatabase).not.toHaveBeenCalled();
+    expect(screen.queryByPlaceholderText('Password')).toBeNull();
 
     await act(async () => grant());
-    expect(openAppDatabase).toHaveBeenCalledTimes(1);
+    await screen.findByPlaceholderText('Password');
   });
 
   it('when a user enters the wrong password, then an incorrect password message is shown', async () => {
@@ -182,7 +181,7 @@ describe('RxDbProvider', () => {
       'config',
       JSON.stringify({ use_encrypted_database: false }),
     );
-    jest.mocked(selectedMode).mockResolvedValue('encrypted');
+    jest.mocked(readEncryptionMode).mockResolvedValue('encrypted');
     renderApp();
 
     await screen.findByPlaceholderText('Password');
@@ -242,7 +241,7 @@ describe('RxDbProvider', () => {
   });
 
   it('if the saved storage state is unrecognized, then an alert is shown and the database does not open', async () => {
-    jest.mocked(selectedMode).mockRejectedValue(
+    jest.mocked(readEncryptionMode).mockRejectedValue(
       Object.assign(new Error('unknown'), {
         name: 'UnknownStorageStateError',
       }),

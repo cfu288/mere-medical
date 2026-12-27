@@ -9,7 +9,7 @@ import {
   streamLegacy,
   type CollectionSpec,
 } from './reader';
-import type { Access } from '../storageState';
+import type { DatabaseCredentials } from '../storageState';
 
 type Doc = Record<string, unknown>;
 
@@ -23,8 +23,8 @@ const specs: Record<string, CollectionSpec> = {
   },
 };
 
-async function read(access: Access = { mode: 'plain' }) {
-  const stream = await streamLegacy(access, specs, 2);
+async function read(credentials: DatabaseCredentials = { mode: 'plain' }) {
+  const stream = await streamLegacy(credentials, specs, 2);
   const docs: Doc[] = [];
   for await (const batch of stream.batches) docs.push(...batch.docs);
   return docs;

@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react';
 import {
   deleteLegacy,
   downloadLegacy,
-  legacyStatus,
-  type LegacyStatus,
+  getRxDb13DatabaseStatus,
+  type RxDb13DatabaseStatus,
 } from '../../../storage/recovery';
 
 const button =
   'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
 export function LegacyDataSetting() {
-  const [status, setStatus] = useState<LegacyStatus>({
+  const [status, setStatus] = useState<RxDb13DatabaseStatus>({
     exists: false,
     unprotected: false,
   });
@@ -20,7 +20,7 @@ export function LegacyDataSetting() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    legacyStatus().then(setStatus, () => undefined);
+    getRxDb13DatabaseStatus().then(setStatus, () => undefined);
   }, []);
 
   if (!status.exists) return null;

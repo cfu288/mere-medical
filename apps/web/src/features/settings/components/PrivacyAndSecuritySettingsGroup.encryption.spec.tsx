@@ -3,19 +3,19 @@ import { useRxDb } from '../../../app/providers/RxDbProvider';
 import { copyInto } from '../../../storage/copyInto';
 import {
   closeDatabase,
-  damagedRecords,
+  damagedRecordCount,
   destroyDatabase,
   flushDatabase,
   isEncrypted,
   syncDatabase,
 } from '../../../storage/database';
 import {
-  commitDatabase,
+  switchToDatabase,
   createOtherModeDatabase,
   finishModeChange,
 } from '../../../storage/openDatabase';
-import { legacyStatus } from '../../../storage/recovery';
-import { withExclusive } from '../../../storage/tabLock';
+import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
+import { withExclusiveTabLock } from '../../../storage/tabLock';
 import { PrivacyAndSecuritySettingsGroup } from './PrivacyAndSecuritySettingsGroup';
 
 jest.mock('../../sync/SyncJobProvider', () => ({
@@ -66,9 +66,11 @@ describe('encryption toggle', () => {
     source = makeDatabase('source');
     target = makeDatabase('target');
     jest.mocked(useRxDb).mockReturnValue(source as never);
-    jest.mocked(withExclusive).mockImplementation((operation) => operation());
-    jest.mocked(damagedRecords).mockReturnValue(0);
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest
+      .mocked(withExclusiveTabLock)
+      .mockImplementation((operation) => operation());
+    jest.mocked(damagedRecordCount).mockReturnValue(0);
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: false,
     });
@@ -83,7 +85,7 @@ describe('encryption toggle', () => {
     jest.mocked(flushDatabase).mockImplementation(async () => {
       events.push('flush');
     });
-    jest.mocked(commitDatabase).mockImplementation(async (selected) => {
+    jest.mocked(switchToDatabase).mockImplementation(async (selected) => {
       events.push(`commit-${(selected as unknown as typeof target).name}`);
     });
     jest.mocked(finishModeChange).mockImplementation(async () => {
@@ -136,7 +138,7 @@ describe('encryption toggle', () => {
   it('when a user toggles encryption, the mode change runs under an exclusive tab lock', async () => {
     await toggle(false);
     await waitFor(() => expect(finishModeChange).toHaveBeenCalled());
-    expect(withExclusive).toHaveBeenCalledTimes(1);
+    expect(withExclusiveTabLock).toHaveBeenCalledTimes(1);
   });
 
   it('when a user enables encryption, the migration syncs first and commits only after flushing (#449.3)', async () => {
@@ -173,7 +175,7 @@ describe('encryption toggle', () => {
         createOtherModeDatabase,
         copyInto,
         flushDatabase,
-        commitDatabase,
+        switchToDatabase,
       ]) {
         jest.mocked(stage as jest.Mock).mockRejectedValueOnce(new Error());
         const view = await toggle(encrypted);
@@ -210,19 +212,19 @@ describe('encryption toggle', () => {
   });
 
   it('if the database has unreadable records, then the migration is blocked until none remain', async () => {
-    jest.mocked(damagedRecords).mockReturnValue(2);
+    jest.mocked(damagedRecordCount).mockReturnValue(2);
     await toggle(true);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(/could not be read/);
-    expect(withExclusive).not.toHaveBeenCalled();
+    expect(withExclusiveTabLock).not.toHaveBeenCalled();
 
-    jest.mocked(damagedRecords).mockReturnValue(0);
+    jest.mocked(damagedRecordCount).mockReturnValue(0);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Password' }));
-    await waitFor(() => expect(commitDatabase).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(switchToDatabase).toHaveBeenCalledTimes(1));
   });
 
   it('if the RxDB 13 database has uncopied plain records, then encryption is blocked with an alert', async () => {
-    jest.mocked(legacyStatus).mockResolvedValue({
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       uncopiedMode: 'plain',
       unprotected: false,
@@ -238,7 +240,7 @@ describe('encryption toggle', () => {
   it('if the RxDB 13 database remains unprotected after encryption, then an alert warns the user', async () => {
     const status = { exists: true };
     jest
-      .mocked(legacyStatus)
+      .mocked(getRxDb13DatabaseStatus)
       .mockResolvedValueOnce({ ...status, unprotected: false })
       .mockResolvedValue({ ...status, unprotected: true });
     await toggle(false);
@@ -261,14 +263,14 @@ describe('encryption toggle', () => {
     jest.mocked(closeDatabase).mockImplementation(async () => onChange());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(commitDatabase).not.toHaveBeenCalled();
+    expect(switchToDatabase).not.toHaveBeenCalled();
     expect(finishModeChange).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
   it('if another tab holds the database lock, then an alert is shown and nothing is changed', async () => {
     jest
-      .mocked(withExclusive)
+      .mocked(withExclusiveTabLock)
       .mockRejectedValue(
         Object.assign(new Error(), { name: 'OtherTabsOpenError' }),
       );
@@ -285,7 +287,7 @@ describe('encryption toggle', () => {
     jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
     await toggle(true);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(commitDatabase).toHaveBeenCalledTimes(1);
+    expect(switchToDatabase).toHaveBeenCalledTimes(1);
     expect(target.remove).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });

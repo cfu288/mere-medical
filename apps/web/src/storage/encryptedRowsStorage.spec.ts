@@ -310,7 +310,7 @@ describe('encrypted rows storage', () => {
       ['a', 'one', 'unknown'],
       ['b', 'two', 'unknown'],
     ]);
-    expect(reopened.store.stats.damagedRecords).toBe(0);
+    expect(reopened.store.stats.damagedRecordCount).toBe(0);
   });
 
   it('if memory write fails after disk write, then further writes are rejected and saved data is kept', async () => {

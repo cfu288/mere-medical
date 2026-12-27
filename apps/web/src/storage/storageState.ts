@@ -1,9 +1,9 @@
 import { committed, request } from './idb';
 
-export type Mode = 'plain' | 'encrypted';
+export type EncryptionMode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
-export type DatabaseId = { mode: Mode; slot: Slot };
-export type Access =
+export type DatabaseId = { mode: EncryptionMode; slot: Slot };
+export type DatabaseCredentials =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
 
@@ -13,7 +13,7 @@ export type Access =
  * from the saved state once it deletes the old database.
  */
 export type LegacyDatabase = {
-  mode: Mode;
+  mode: EncryptionMode;
   /**
    * Summarizes the contents of the old database when Mere copied it. Mere
    * deletes the old database only if this still matches, because a difference
@@ -50,11 +50,11 @@ export type StorageState = DatabaseId &
   );
 
 export type StorageAction =
-  | { type: 'STARTED_EMPTY'; mode: Mode }
-  | { type: 'COPY_STARTED'; mode: Mode }
+  | { type: 'STARTED_EMPTY'; mode: EncryptionMode }
+  | { type: 'COPY_STARTED'; mode: EncryptionMode }
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  | { type: 'COPY_SOURCE_CHANGED'; mode: Mode }
+  | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; legacy: LegacyDatabase }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
   | { type: 'SWITCH_CONFIRMED' }
