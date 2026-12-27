@@ -9,9 +9,9 @@ import { copyInto } from './copyInto';
 import {
   migrateDocument,
   primaryOf,
-  streamLegacy,
+  streamRxDb13Records,
   type CollectionSpec,
-} from './legacy/reader';
+} from './rxDb13/reader';
 import hashVersions from './schemaHashVersions.json';
 import type { DatabaseCredentials } from './storageState';
 
@@ -36,7 +36,7 @@ export class NotABackupError extends Error {
   }
 }
 
-const LEGACY_EXPORT_FORMAT = 'mere-records-before-update';
+const RXDB13_EXPORT_FORMAT = 'mere-records-before-update';
 const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
@@ -53,29 +53,30 @@ export async function readBackup(
     if (!spec) continue;
     if (!Array.isArray(collection.docs)) throw new NotABackupError();
     let version: number | undefined =
-      dump.format === LEGACY_EXPORT_FORMAT &&
+      dump.format === RXDB13_EXPORT_FORMAT &&
       Number.isInteger(collection.schemaVersion)
         ? collection.schemaVersion
         : versionsByHash[collection.name]?.[collection.schemaHash];
     if (version === undefined) {
-      const current = await createRxSchema(
+      const currentSchemaHash = await createRxSchema(
         spec.schema as any,
         defaultHashSha256,
       ).hash;
-      if (collection.schemaHash === current) version = spec.schema.version;
+      if (collection.schemaHash === currentSchemaHash)
+        version = spec.schema.version;
     }
     if (version === undefined || version < 0 || version > spec.schema.version) {
       throw new UnknownBackupError(collection.name);
     }
-    const byKey = new Map<string, any>();
+    const docsByKey = new Map<string, any>();
     for (const doc of collection.docs) {
       if (doc._deleted) continue;
       const migrated = await migrateDocument(spec, version, doc);
       if (!migrated) continue;
       const key = primaryOf(spec.schema, migrated);
-      if (!byKey.has(key)) byKey.set(key, migrated);
+      if (!docsByKey.has(key)) docsByKey.set(key, migrated);
     }
-    records[collection.name] = [...byKey.values()];
+    records[collection.name] = [...docsByKey.values()];
   }
   if (!Object.keys(records).length) throw new NotABackupError();
   return records;
@@ -101,36 +102,36 @@ export async function replaceRecordsInPlace(
   records: BackupRecords,
   specs: Record<string, CollectionSpec>,
 ): Promise<number> {
-  const written = await copyInto(db, batchesOf(records), undefined, {
+  const copiedCount = await copyInto(db, batchesOf(records), undefined, {
     replaceExisting: true,
   });
   for (const [name, collection] of Object.entries<any>(db.collections)) {
-    const keep = new Set(
+    const backupKeys = new Set(
       (records[name] ?? []).map((doc) => primaryOf(specs[name].schema, doc)),
     );
-    const extra = (await collection.find().exec()).filter(
-      (doc: any) => !keep.has(doc.primary),
+    const docsNotInBackup = (await collection.find().exec()).filter(
+      (doc: any) => !backupKeys.has(doc.primary),
     );
-    for (let i = 0; i < extra.length; i += BATCH_SIZE) {
+    for (let i = 0; i < docsNotInBackup.length; i += BATCH_SIZE) {
       await collection.bulkRemove(
-        extra.slice(i, i + BATCH_SIZE).map((doc: any) => doc.primary),
+        docsNotInBackup.slice(i, i + BATCH_SIZE).map((doc: any) => doc.primary),
       );
     }
     const count = await collection.count().exec();
-    if (count !== keep.size) {
+    if (count !== backupKeys.size) {
       throw new Error(
-        `${name} holds ${count} records after importing ${keep.size}`,
+        `${name} holds ${count} records after importing ${backupKeys.size}`,
       );
     }
   }
-  return written;
+  return copiedCount;
 }
 
-export async function exportLegacyBackup(
+export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,
 ): Promise<Blob> {
-  const stream = await streamLegacy(credentials, specs);
+  const stream = await streamRxDb13Records(credentials, specs);
   const collections = new Map<string, any[]>();
   for await (const { collection, docs } of stream.batches) {
     collections.set(collection, [
@@ -139,7 +140,7 @@ export async function exportLegacyBackup(
     ]);
   }
   const dump = {
-    format: LEGACY_EXPORT_FORMAT,
+    format: RXDB13_EXPORT_FORMAT,
     collections: [...collections].map(([name, docs]) => ({
       name,
       schemaVersion: specs[name].schema.version,

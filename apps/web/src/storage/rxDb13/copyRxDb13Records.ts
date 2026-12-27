@@ -15,7 +15,7 @@ import {
   type AppDatabase,
 } from '../database';
 import {
-  OldTabsOpenError,
+  OldTabChangedRecordsError,
   oldTabsMayBeOpen,
   waitForNoOldTabs,
 } from '../oldTabs';
@@ -24,37 +24,37 @@ import {
   updateStorageState,
   type DatabaseCredentials,
   type DatabaseId,
-  type LegacyDatabase,
+  type RxDb13Database,
   type EncryptionMode,
   type StorageState,
 } from '../storageState';
 import {
-  LEGACY_DELETED_DOCS_STORE,
-  LEGACY_DOCS_STORE,
-  deleteLegacyLokiFile,
-  deleteLegacyPlain,
-  legacyLokiFileExists,
-  legacyLokiSignature,
-  legacyPlainDatabases,
-  legacyPlainHoldsRecords,
+  RXDB13_DELETED_DOCS_STORE,
+  RXDB13_DOCS_STORE,
+  deleteRxDb13LokiFile,
+  deleteRxDb13Plain,
+  rxDb13LokiFileExists,
+  rxDb13LokiSignature,
+  rxDb13PlainDatabases,
+  rxDb13PlainHasRecords,
 } from './names';
-import { streamLegacy } from './reader';
+import { streamRxDb13Records } from './reader';
 
 const MAX_ATTEMPTS = 2;
 
 export class UpdateFailedError extends Error {
   constructor(public readonly reason?: unknown) {
     super(
-      'the records from before the update could not be moved on this device',
+      'the records from before the update could not be copied on this device',
     );
     this.name = 'UpdateFailedError';
   }
 }
 
-export class ModeChangedError extends Error {
+export class EncryptionModeChangedError extends Error {
   constructor() {
     super('the encryption setting changed in another tab');
-    this.name = 'ModeChangedError';
+    this.name = 'EncryptionModeChangedError';
   }
 }
 
@@ -65,21 +65,21 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
-export const legacyHolds = (mode: EncryptionMode) =>
-  mode === 'plain' ? legacyPlainHoldsRecords() : legacyLokiFileExists();
+export const rxDb13HasRecords = (mode: EncryptionMode) =>
+  mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
-export async function legacyFingerprint(mode: EncryptionMode): Promise<string> {
-  if (mode === 'encrypted') return (await legacyLokiSignature()) ?? 'none';
-  const parts: string[] = [];
-  for (const name of await legacyPlainDatabases()) {
+export async function rxDb13Fingerprint(mode: EncryptionMode): Promise<string> {
+  if (mode === 'encrypted') return (await rxDb13LokiSignature()) ?? 'none';
+  const databaseSummaries: string[] = [];
+  for (const name of await rxDb13PlainDatabases()) {
     const summary = await new Promise<string>((resolve) => {
       const req = indexedDB.open(name);
       req.onerror = () => resolve('unreadable');
       req.onsuccess = () => {
         const idb = req.result;
-        const stores = [LEGACY_DOCS_STORE, LEGACY_DELETED_DOCS_STORE].filter(
+        const stores = [RXDB13_DOCS_STORE, RXDB13_DELETED_DOCS_STORE].filter(
           (store) => idb.objectStoreNames.contains(store),
         );
         if (!stores.length) {
@@ -112,28 +112,30 @@ export async function legacyFingerprint(mode: EncryptionMode): Promise<string> {
         };
       };
     });
-    parts.push(`${name}:${summary}`);
+    databaseSummaries.push(`${name}:${summary}`);
   }
-  return parts.join('|') || 'none';
+  return databaseSummaries.join('|') || 'none';
 }
 
-export async function legacyIntact(legacy: LegacyDatabase): Promise<boolean> {
-  const current = await legacyFingerprint(legacy.mode);
-  if (current === legacy.fingerprint) return true;
-  if (legacy.mode !== 'plain' || current === 'none') return false;
+export async function rxDb13DatabaseUnchanged(
+  copiedDatabase: RxDb13Database,
+): Promise<boolean> {
+  const current = await rxDb13Fingerprint(copiedDatabase.mode);
+  if (current === copiedDatabase.fingerprint) return true;
+  if (copiedDatabase.mode !== 'plain' || current === 'none') return false;
   const databases = (fingerprint: string) =>
     fingerprint.split(/\|(?=rxdb-dexie-)/);
-  const copied = new Set(databases(legacy.fingerprint));
-  return databases(current).every((part) => copied.has(part));
+  const copiedSummaries = new Set(databases(copiedDatabase.fingerprint));
+  return databases(current).every((summary) => copiedSummaries.has(summary));
 }
 
-export async function copyLegacy(
+export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
   state: Extract<StorageState, { phase: 'copying' }> | undefined,
   onProgress: OnProgress,
 ): Promise<AppDatabase> {
   const { mode } = credentials;
-  const into: DatabaseId = { mode, slot: state?.slot ?? 0 };
+  const targetId: DatabaseId = { mode, slot: state?.slot ?? 0 };
   const attempts = state?.attempts ?? 0;
   if (attempts >= MAX_ATTEMPTS) throw new UpdateFailedError();
   await waitForNoOldTabs((tabs) =>
@@ -142,37 +144,45 @@ export async function copyLegacy(
     ),
   );
   onProgress({ name: 'starting' });
-  const other: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
-  if (state && !(await legacyHolds(mode)) && (await legacyHolds(other))) {
-    await deleteDatabase(into);
-    await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: other });
-    throw new ModeChangedError();
+  const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
+  if (
+    state &&
+    !(await rxDb13HasRecords(mode)) &&
+    (await rxDb13HasRecords(otherMode))
+  ) {
+    await deleteDatabase(targetId);
+    await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
+    throw new EncryptionModeChangedError();
   }
   // Read the old records first so a wrong password fails before anything is changed or deleted.
-  const legacy = await streamLegacy(credentials, databaseCollections as any);
+  const rxDb13Records = await streamRxDb13Records(
+    credentials,
+    databaseCollections as any,
+  );
   console.debug('storage: copying the records from before the update');
   // Identify the exact old file that was read so a later save by an old tab is noticed.
-  const fingerprint = legacy.signature ?? (await legacyFingerprint(mode));
+  const fingerprint =
+    rxDb13Records.signature ?? (await rxDb13Fingerprint(mode));
   await updateStorageState({ type: 'COPY_STARTED', mode });
-  await deleteDatabase(into);
-  const db = await openOrCreateDatabase(into.slot, credentials);
+  await deleteDatabase(targetId);
+  const db = await openOrCreateDatabase(targetId.slot, credentials);
   try {
-    const copied = await copyInto(db, legacy.batches, (copied) =>
+    const copiedCount = await copyInto(db, rxDb13Records.batches, (copied) =>
       onProgress({ name: 'copying', copied }),
     );
     await flushDatabase(db);
-    if ((await legacyFingerprint(mode)) !== fingerprint) {
-      throw new OldTabsOpenError();
+    if ((await rxDb13Fingerprint(mode)) !== fingerprint) {
+      throw new OldTabChangedRecordsError();
     }
     await updateStorageState({
       type: 'COPY_FINISHED',
-      legacy: { mode, fingerprint },
+      rxDb13Database: { mode, fingerprint },
     });
-    console.debug(`storage: copied and verified ${copied} records`);
+    console.debug(`storage: copied and verified ${copiedCount} records`);
     return db;
   } catch (e) {
     await closeDatabase(db);
-    if (e instanceof OldTabsOpenError) {
+    if (e instanceof OldTabChangedRecordsError) {
       // An open old tab is not a failed copy, so do not count this try toward the attempt limit.
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
@@ -182,7 +192,7 @@ export async function copyLegacy(
   }
 }
 
-async function hasDocuments(db: AppDatabase) {
+async function hasRecords(db: AppDatabase) {
   const counts = await Promise.all(
     Object.values(db.collections).map(
       (collection: any) => collection.count().exec() as Promise<number>,
@@ -195,16 +205,18 @@ async function hasDocuments(db: AppDatabase) {
 // database opens with records.
 // Keeps it, with no time limit, whenever it might hold records the new database
 // lacks.
-export async function retireLegacy(db: AppDatabase): Promise<void> {
+export async function deleteRxDb13DatabaseIfSafe(
+  db: AppDatabase,
+): Promise<void> {
   const state = await readStorageState();
-  if (state?.phase !== 'ready' || !state.legacy) return;
-  const { legacy } = state;
-  if (damagedRecordCount(db) > 0 || !(await hasDocuments(db))) return;
+  if (state?.phase !== 'ready' || !state.rxDb13Database) return;
+  const { rxDb13Database } = state;
+  if (damagedRecordCount(db) > 0 || !(await hasRecords(db))) return;
 
   if (await oldTabsMayBeOpen()) return;
-  if (!(await legacyIntact(legacy))) return;
+  if (!(await rxDb13DatabaseUnchanged(rxDb13Database))) return;
 
-  if (legacy.mode === 'plain') await deleteLegacyPlain();
-  else await deleteLegacyLokiFile();
-  await updateStorageState({ type: 'LEGACY_DELETED' });
+  if (rxDb13Database.mode === 'plain') await deleteRxDb13Plain();
+  else await deleteRxDb13LokiFile();
+  await updateStorageState({ type: 'RXDB13_DELETED' });
 }

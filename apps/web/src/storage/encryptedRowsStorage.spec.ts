@@ -8,7 +8,7 @@ import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,
 } from './encryptedRowsStorage';
-import { request } from './idb';
+import { awaitRequest } from './idb';
 import { RowStore, rowStoreIdbName } from './rowStore';
 
 addRxPlugin(RxDBMigrationSchemaPlugin);
@@ -68,8 +68,8 @@ async function closeTab(tab: Tab) {
 }
 
 async function savedRows(): Promise<IDBValidKey[]> {
-  const idb = await request(indexedDB.open(rowStoreIdbName('spec')));
-  const keys = await request(
+  const idb = await awaitRequest(indexedDB.open(rowStoreIdbName('spec')));
+  const keys = await awaitRequest(
     idb.transaction('rows').objectStore('rows').getAllKeys(),
   );
   idb.close();
@@ -167,8 +167,8 @@ describe('encrypted rows storage', () => {
 
   it('if syncing rows from another tab fails once, then a later sync applies the missed documents', async () => {
     const [one, two] = [await openTab(), await openTab()];
-    const read = two.store.readSince.bind(two.store);
-    jest.spyOn(two.store, 'readSince').mockImplementationOnce(async () => {
+    const read = two.store.readUnreadRows.bind(two.store);
+    jest.spyOn(two.store, 'readUnreadRows').mockImplementationOnce(async () => {
       await read();
       throw new Error('out of memory');
     });

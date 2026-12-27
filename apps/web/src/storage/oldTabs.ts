@@ -2,55 +2,63 @@
 // change old records while those are being copied or deleted. Current tabs
 // identify themselves to the service worker, which counts the tabs that did not.
 
-import { BUILD_ID, TAB_MESSAGE } from './oldTabMessages';
+import { STORAGE_VERSION, TAB_MESSAGE } from './oldTabMessages';
 
 const COUNT_TIMEOUT_MS = 2000;
 const COUNT_RETRY_MS = 1000;
 const MAX_UNANSWERED_COUNTS = 8;
 
-export class OldTabsOpenError extends Error {
+export class OldTabChangedRecordsError extends Error {
   constructor() {
     super(
       'a Mere tab on the previous version changed records during the update',
     );
-    this.name = 'OldTabsOpenError';
+    this.name = 'OldTabChangedRecordsError';
   }
 }
 
 export function announceCurrentTab(): void {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-    navigator.serviceWorker.ready.then(sayHello).catch(() => undefined);
-    navigator.serviceWorker.addEventListener('controllerchange', sayHello);
+    navigator.serviceWorker.ready
+      .then(announceToServiceWorker)
+      .catch(() => undefined);
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      announceToServiceWorker,
+    );
     navigator.serviceWorker.addEventListener('message', (event) => {
       // Reply to event.source; hard-reloaded tabs have no navigator.serviceWorker.controller.
-      if (event.data?.type === TAB_MESSAGE.whoIsCurrent) {
+      if (event.data?.type === TAB_MESSAGE.askRelease) {
         (event.source as ServiceWorker | null)?.postMessage({
-          type: TAB_MESSAGE.hello,
-          build: BUILD_ID,
+          type: TAB_MESSAGE.runningThisRelease,
+          storageVersion: STORAGE_VERSION,
         });
       }
     });
   }
 }
 
-function sayHello() {
+function announceToServiceWorker() {
   navigator.serviceWorker?.controller?.postMessage({
-    type: TAB_MESSAGE.hello,
-    build: BUILD_ID,
+    type: TAB_MESSAGE.runningThisRelease,
+    storageVersion: STORAGE_VERSION,
   });
 }
 
 function countOldTabs(): Promise<number | null> {
-  const worker = navigator.serviceWorker?.controller;
-  if (!worker) return Promise.resolve(null);
+  const controller = navigator.serviceWorker?.controller;
+  if (!controller) return Promise.resolve(null);
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== TAB_MESSAGE.oldTabs) return;
+      if (event.data?.type !== TAB_MESSAGE.oldTabCount) return;
       navigator.serviceWorker.removeEventListener('message', onMessage);
       resolve(event.data.count);
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
-    worker.postMessage({ type: TAB_MESSAGE.countOldTabs, build: BUILD_ID });
+    controller.postMessage({
+      type: TAB_MESSAGE.countOldTabs,
+      storageVersion: STORAGE_VERSION,
+    });
     // Previous release's service worker ignores COUNT_OLD_TABS; timeout until ours takes over.
     setTimeout(() => resolve(null), COUNT_TIMEOUT_MS);
   });
@@ -59,7 +67,7 @@ function countOldTabs(): Promise<number | null> {
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;
   if (!(await navigator.serviceWorker.getRegistration())) return false;
-  sayHello();
+  announceToServiceWorker();
   return (await countOldTabs()) !== 0;
 }
 
@@ -72,7 +80,7 @@ export async function waitForNoOldTabs(
   registration.update().catch(() => undefined);
   let unanswered = 0;
   for (;;) {
-    sayHello();
+    announceToServiceWorker();
     const count = await countOldTabs();
     if (count !== null) onCount(count);
     if (count === 0) return;

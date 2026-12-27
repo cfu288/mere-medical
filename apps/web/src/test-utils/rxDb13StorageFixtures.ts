@@ -4,10 +4,10 @@
 // is no longer installed, these helpers write the raw databases by hand so
 // unit tests can verify that Mere reads and migrates them without losing data.
 
-import { request } from '../storage/idb';
-import { legacyDexieIdb } from '../storage/legacy/names';
+import { awaitRequest } from '../storage/idb';
+import { rxDb13DexieIdb } from '../storage/rxDb13/names';
 
-async function putAll(
+async function writeStore(
   name: string,
   store: string,
   options: IDBObjectStoreParameters,
@@ -21,27 +21,27 @@ async function putAll(
     if (store === 'docs')
       objectStore.createIndex('[_meta.lwt+id]', ['_meta.lwt', 'id']);
   };
-  const db = await request(open);
+  const db = await awaitRequest(open);
   const tx = db.transaction(store, 'readwrite');
   for (const row of rows) tx.objectStore(store).put(row);
   await new Promise((resolve) => (tx.oncomplete = resolve));
   db.close();
 }
 
-export async function legacyPlainCollection(
+export async function rxDb13PlainCollection(
   collection: string,
   version: number,
   docs: any[],
   listed = true,
 ) {
-  await putAll(
-    legacyDexieIdb(collection, version),
+  await writeStore(
+    rxDb13DexieIdb(collection, version),
     'docs',
     { keyPath: 'id' },
     docs,
   );
-  await putAll(
-    legacyDexieIdb('_rxdb_internal', 0),
+  await writeStore(
+    rxDb13DexieIdb('_rxdb_internal', 0),
     'docs',
     { keyPath: 'id' },
     listed
@@ -56,11 +56,11 @@ export async function legacyPlainCollection(
   );
 }
 
-export async function legacyEncryptedFile(
+export async function rxDb13EncryptedFile(
   password: string,
   collections: Record<string, any[]>,
 ) {
-  const loki = {
+  const lokiDatabase = {
     collections: [
       ...Object.entries(collections).map(([name, data]) => ({
         name,
@@ -95,18 +95,18 @@ export async function legacyEncryptedFile(
     false,
     ['encrypt'],
   );
-  const sealed = new Uint8Array(
+  const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
       key,
-      new TextEncoder().encode(JSON.stringify(loki)),
+      new TextEncoder().encode(JSON.stringify(lokiDatabase)),
     ),
   );
-  const bytes = new Uint8Array([...salt, ...iv, ...sealed]);
-  const file = btoa(String.fromCharCode(...bytes))
+  const bytes = new Uint8Array([...salt, ...iv, ...ciphertext]);
+  const encodedFile = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, '_')
     .replace(/\//g, '-');
-  await putAll(
+  await writeStore(
     'IDBCatalog',
     'IDBAKV',
     { keyPath: 'id', autoIncrement: true },
@@ -115,7 +115,7 @@ export async function legacyEncryptedFile(
         app: 'sylvie',
         key: 'mere_db.db',
         appkey: 'sylvie,mere_db.db',
-        val: file,
+        val: encodedFile,
       },
     ],
     'appkey',

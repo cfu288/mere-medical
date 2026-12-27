@@ -1,13 +1,13 @@
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
-import { legacyPlainCollection } from '../test-utils/legacyStorageFixtures';
+import { rxDb13PlainCollection } from '../test-utils/rxDb13StorageFixtures';
 import {
-  exportLegacyBackup,
+  exportRxDb13Backup,
   NotABackupError,
   readBackup,
   UnknownBackupError,
 } from './backup';
 import hashVersions from './schemaHashVersions.json';
-import type { CollectionSpec } from './legacy/reader';
+import type { CollectionSpec } from './rxDb13/reader';
 
 type Doc = Record<string, unknown>;
 
@@ -117,9 +117,9 @@ describe('backups', () => {
 
   it('if exportLegacyBackup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
     installFakeBrowserStorage();
-    await legacyPlainCollection('user_documents', 1, [{ id: 'a' }]);
+    await rxDb13PlainCollection('user_documents', 1, [{ id: 'a' }]);
 
-    const blob = await exportLegacyBackup({ mode: 'plain' }, specs);
+    const blob = await exportRxDb13Backup({ mode: 'plain' }, specs);
     const text = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);

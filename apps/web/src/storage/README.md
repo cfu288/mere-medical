@@ -75,9 +75,9 @@ database must open and hold `expectedCounts` per collection; any failure except
 a wrong password reverts to `previous`. Every Mere database other than the
 active one is then deleted. Any interruption leaves a complete DB.
 
-- **First start after update** (`legacy/copyLegacy.ts`, `legacy/`): copies
+- **First start after update** (`legacy/copyRxDb13Records.ts`, `legacy/`): copies
   RxDB 13 data and leaves the original untouched so a rollback still finds it.
-  `retireLegacy` (`legacy/copyLegacy.ts`) deletes it on the first start after
+  `retireLegacy` (`legacy/copyRxDb13Records.ts`) deletes it on the first start after
   the copy (or as part of an encryption change) if unchanged, no previous-release
   tab is open, and the new database opens with records and none damaged. If a
   condition fails, it is kept with no time limit until it passes or the user
@@ -127,5 +127,5 @@ the storage refuses attachments.
 - `collections.ts` — RxDB collection schemas and migration strategies.
 - `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
 - `schemaHashVersions.json` — maps RxDB dump schema hashes to schema versions.
-- `legacy/` — one-time RxDB 13 copy and `retireLegacy` (`copyLegacy.ts`),
+- `legacy/` — one-time RxDB 13 copy and `retireLegacy` (`copyRxDb13Records.ts`),
   read-only reader (`reader.ts`), and locator (`names.ts`).

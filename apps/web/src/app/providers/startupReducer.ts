@@ -1,5 +1,5 @@
 import type { AppDatabase } from '../../storage/database';
-import type { OpeningStep } from '../../storage/legacy/copyLegacy';
+import type { OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
 import type { EncryptionMode } from '../../storage/storageState';
 
 export type StartupState =
@@ -32,13 +32,13 @@ export function getOpenErrorMessage(
   const text = `${(err as Error)?.name} ${(err as Error)?.message}`;
   switch ((err as Error)?.name) {
     case 'WrongPasswordError':
-    case 'LegacyPasswordError':
+    case 'RxDb13PasswordError':
       return 'That password is not correct.';
     case 'DamagedDatabaseError':
       return 'Your password is correct, but the database is damaged and cannot be opened.';
     case 'UnknownStorageStateError':
       return 'This version of Mere does not recognize how your records are stored. Nothing was changed. Reload to get the latest version of Mere.';
-    case 'OldTabsOpenError':
+    case 'OldTabChangedRecordsError':
     case 'OtherTabsOpenError':
       return 'Close other Mere tabs, then reload this page.';
     default:

@@ -1,4 +1,4 @@
-import { committed, request } from './idb';
+import { awaitTransaction, awaitRequest } from './idb';
 
 export type EncryptionMode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
@@ -12,7 +12,7 @@ export type DatabaseCredentials =
  * net after it copies the records to a new database. Mere removes this entry
  * from the saved state once it deletes the old database.
  */
-export type LegacyDatabase = {
+export type RxDb13Database = {
   mode: EncryptionMode;
   /**
    * Summarizes the contents of the old database when Mere copied it. Mere
@@ -44,9 +44,9 @@ export type StorageState = DatabaseId &
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
         previous: DatabaseId;
-        legacy?: LegacyDatabase;
+        rxDb13Database?: RxDb13Database;
       }
-    | { phase: 'ready'; legacy?: LegacyDatabase }
+    | { phase: 'ready'; rxDb13Database?: RxDb13Database }
   );
 
 export type StorageAction =
@@ -55,11 +55,11 @@ export type StorageAction =
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
-  | { type: 'COPY_FINISHED'; legacy: LegacyDatabase }
+  | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
   | { type: 'SWITCH_CONFIRMED' }
   | { type: 'SWITCH_UNDONE' }
-  | { type: 'LEGACY_DELETED' };
+  | { type: 'RXDB13_DELETED' };
 
 /**
  * Names the IndexedDB database that holds the storage state. Mere does not
@@ -92,7 +92,7 @@ export class UnknownStorageStateError extends Error {
  * - SWITCHED: ready -> unconfirmed
  * - SWITCH_CONFIRMED: unconfirmed -> ready
  * - SWITCH_UNDONE: unconfirmed -> ready
- * - LEGACY_DELETED: ready | unconfirmed -> same phase
+ * - RXDB13_DELETED: ready | unconfirmed -> same phase
  */
 export function storageStateReducer(
   state: StorageState | undefined,
@@ -127,7 +127,7 @@ export function storageStateReducer(
         mode: state.mode,
         slot: state.slot,
         phase: 'ready',
-        legacy: action.legacy,
+        rxDb13Database: action.rxDb13Database,
       };
 
     case 'SWITCHED':
@@ -137,7 +137,7 @@ export function storageStateReducer(
         phase: 'unconfirmed',
         expectedCounts: action.expectedCounts,
         previous: { mode: state.mode, slot: state.slot },
-        legacy: state.legacy,
+        rxDb13Database: state.rxDb13Database,
       };
 
     case 'SWITCH_CONFIRMED':
@@ -146,16 +146,20 @@ export function storageStateReducer(
         mode: state.mode,
         slot: state.slot,
         phase: 'ready',
-        legacy: state.legacy,
+        rxDb13Database: state.rxDb13Database,
       };
 
     case 'SWITCH_UNDONE':
       if (state?.phase !== 'unconfirmed') break;
-      return { ...state.previous, phase: 'ready', legacy: state.legacy };
+      return {
+        ...state.previous,
+        phase: 'ready',
+        rxDb13Database: state.rxDb13Database,
+      };
 
-    case 'LEGACY_DELETED':
+    case 'RXDB13_DELETED':
       if (state?.phase !== 'ready' && state?.phase !== 'unconfirmed') break;
-      return { ...state, legacy: undefined };
+      return { ...state, rxDb13Database: undefined };
   }
   throw new Error(
     `storage state: ${action.type} is not allowed from ${state?.phase ?? 'an empty state'}`,
@@ -171,13 +175,14 @@ const isDatabaseId = (value: unknown) =>
 
 function isStorageState(value: unknown): value is StorageState {
   if (!isObject(value) || !isDatabaseId(value)) return false;
-  const { legacy } = value;
+  const { rxDb13Database } = value;
   if (
-    legacy !== undefined &&
+    rxDb13Database !== undefined &&
     !(
-      isObject(legacy) &&
-      (legacy['mode'] === 'plain' || legacy['mode'] === 'encrypted') &&
-      typeof legacy['fingerprint'] === 'string'
+      isObject(rxDb13Database) &&
+      (rxDb13Database['mode'] === 'plain' ||
+        rxDb13Database['mode'] === 'encrypted') &&
+      typeof rxDb13Database['fingerprint'] === 'string'
     )
   )
     return false;
@@ -200,7 +205,7 @@ function requireKnownState(saved: unknown): StorageState | undefined {
   throw new UnknownStorageStateError();
 }
 
-function open(): Promise<IDBDatabase> {
+function openStateIdb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(STATE_IDB, STATE_IDB_VERSION);
     req.onupgradeneeded = () => req.result.createObjectStore(STATE_STORE);
@@ -210,10 +215,10 @@ function open(): Promise<IDBDatabase> {
 }
 
 export async function readStorageState(): Promise<StorageState | undefined> {
-  const db = await open();
+  const db = await openStateIdb();
   try {
     return requireKnownState(
-      await request(
+      await awaitRequest(
         db.transaction(STATE_STORE).objectStore(STATE_STORE).get(STATE_KEY),
       ),
     );
@@ -227,15 +232,15 @@ export async function readStorageState(): Promise<StorageState | undefined> {
  * undo each other.
  */
 export async function updateStorageState(action: StorageAction): Promise<void> {
-  const db = await open();
+  const db = await openStateIdb();
   try {
     const tx = db.transaction(STATE_STORE, 'readwrite', {
       durability: 'strict',
     });
     const store = tx.objectStore(STATE_STORE);
-    const saved = await request(store.get(STATE_KEY));
+    const saved = await awaitRequest(store.get(STATE_KEY));
     store.put(storageStateReducer(requireKnownState(saved), action), STATE_KEY);
-    await committed(tx);
+    await awaitTransaction(tx);
   } finally {
     db.close();
   }

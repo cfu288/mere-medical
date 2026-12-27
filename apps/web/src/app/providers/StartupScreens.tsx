@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import logo from '../../assets/img/white-logo.svg';
-import type { OpeningStep } from '../../storage/legacy/copyLegacy';
+import type { OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
 import type { EncryptionMode } from '../../storage/storageState';
 import { AppLoadingSkeleton } from './AppLoadingSkeleton';
 import type { StartupState } from './startupReducer';

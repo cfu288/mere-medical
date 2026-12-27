@@ -13,15 +13,15 @@ installFakeBrowserStorage();
 jest.setTimeout(30000);
 
 const jestIt = globalThis.it;
-globalThis.it = ((name: string, fn: (this: unknown) => unknown) =>
+globalThis.it = ((name: string, testBody: (this: unknown) => unknown) =>
   jestIt(
     name,
-    () => fn.call({ timeout: () => undefined }) as Promise<void>,
+    () => testBody.call({ timeout: () => undefined }) as Promise<void>,
   )) as typeof jestIt;
 
 function getStorage() {
-  const opened = new Map<string, Promise<EncryptedRowsStorage>>();
-  const open = async (name: string): Promise<EncryptedRowsStorage> =>
+  const storages = new Map<string, Promise<EncryptedRowsStorage>>();
+  const openStorage = async (name: string): Promise<EncryptedRowsStorage> =>
     navigator.locks.request('open', async () =>
       getRxStorageEncryptedRows(
         (await RowStore.open(name, 'password', { create: true })) as RowStore,
@@ -35,8 +35,8 @@ function getStorage() {
       params: RxStorageInstanceCreationParams<any, any>,
     ) {
       const name = params.databaseName;
-      if (!opened.has(name)) opened.set(name, open(name));
-      return (await opened.get(name)!).createStorageInstance(params);
+      if (!storages.has(name)) storages.set(name, openStorage(name));
+      return (await storages.get(name)!).createStorageInstance(params);
     },
   };
 }

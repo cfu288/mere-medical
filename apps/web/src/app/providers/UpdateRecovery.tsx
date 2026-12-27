@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
-  downloadLegacy,
-  retryUpdate,
-  startFresh,
+  downloadRxDb13Records,
+  resetCopyAttempts,
+  startEmpty,
 } from '../../storage/recovery';
 import type { DatabaseCredentials } from '../../storage/storageState';
 
@@ -15,7 +15,7 @@ type UpdateRecoveryProps = {
 export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const run = (action: () => Promise<void>) => async () => {
+  const runAndShowErrors = (action: () => Promise<void>) => async () => {
     setBusy(true);
     setMessage('');
     try {
@@ -29,7 +29,7 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
       setBusy(false);
     }
   };
-  const button =
+  const buttonClass =
     'bg-primary-700 hover:bg-primary-500 w-full rounded-md px-4 py-3 text-sm font-semibold text-white disabled:opacity-50';
 
   return (
@@ -44,9 +44,9 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
       <button
         type="button"
         disabled={busy}
-        className={button}
-        onClick={run(async () => {
-          await retryUpdate();
+        className={buttonClass}
+        onClick={runAndShowErrors(async () => {
+          await resetCopyAttempts();
           window.location.reload();
         })}
       >
@@ -55,8 +55,8 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
       <button
         type="button"
         disabled={busy}
-        className={button}
-        onClick={run(() => downloadLegacy(credentials))}
+        className={buttonClass}
+        onClick={runAndShowErrors(() => downloadRxDb13Records(credentials))}
       >
         Download my records
       </button>
@@ -66,9 +66,9 @@ export function UpdateRecovery({ credentials, details }: UpdateRecoveryProps) {
       <button
         type="button"
         disabled={busy}
-        className={button}
-        onClick={run(async () => {
-          await startFresh(credentials.mode);
+        className={buttonClass}
+        onClick={runAndShowErrors(async () => {
+          await startEmpty(credentials.mode);
           window.location.reload();
         })}
       >

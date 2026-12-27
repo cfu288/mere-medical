@@ -5,7 +5,7 @@ import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import demoData from '../assets/demo.json';
 import { readBackup } from './backup';
 import { databaseCollections } from './collections';
-import type { CollectionSpec } from './legacy/reader';
+import type { CollectionSpec } from './rxDb13/reader';
 
 addRxPlugin(RxDBMigrationSchemaPlugin);
 

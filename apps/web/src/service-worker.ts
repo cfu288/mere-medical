@@ -4,7 +4,7 @@
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { clientsClaim, setCacheNameDetails } from 'workbox-core';
 import { pageCache, imageCache, staticResourceCache } from 'workbox-recipes';
-import { BUILD_ID, TAB_MESSAGE } from './storage/oldTabMessages';
+import { STORAGE_VERSION, TAB_MESSAGE } from './storage/oldTabMessages';
 
 // ServiceWorkerGlobalScope is a type from the workbox-precaching module
 declare const self: Window & ServiceWorkerGlobalScope;
@@ -42,12 +42,13 @@ staticResourceCache();
 imageCache();
 
 const TAB_REPLY_WAIT_MS = 300;
-const currentTabs = new Set<string>();
+const tabIdsOnThisRelease = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;
 worker.addEventListener('message', (event) => {
   const source = event.source as Client | null;
-  if (!source || event.data?.build !== BUILD_ID) return;
-  if (event.data.type === TAB_MESSAGE.hello) currentTabs.add(source.id);
+  if (!source || event.data?.storageVersion !== STORAGE_VERSION) return;
+  if (event.data.type === TAB_MESSAGE.runningThisRelease)
+    tabIdsOnThisRelease.add(source.id);
   if (event.data.type === TAB_MESSAGE.countOldTabs) {
     event.waitUntil(
       (async () => {
@@ -55,14 +56,14 @@ worker.addEventListener('message', (event) => {
           type: 'window',
           includeUncontrolled: true,
         });
-        // Service worker restarts clear currentTabs; re-poll live tabs before counting.
+        // Service worker restarts clear tabIdsOnThisRelease; re-poll live tabs before counting.
         for (const tab of tabs)
-          tab.postMessage({ type: TAB_MESSAGE.whoIsCurrent });
+          tab.postMessage({ type: TAB_MESSAGE.askRelease });
         await new Promise((resolve) => setTimeout(resolve, TAB_REPLY_WAIT_MS));
         source.postMessage({
-          type: TAB_MESSAGE.oldTabs,
+          type: TAB_MESSAGE.oldTabCount,
           count: tabs.filter(
-            (tab) => tab.id !== source.id && !currentTabs.has(tab.id),
+            (tab) => tab.id !== source.id && !tabIdsOnThisRelease.has(tab.id),
           ).length,
         });
       })(),

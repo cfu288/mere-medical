@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react';
 import {
-  deleteLegacy,
-  downloadLegacy,
+  deleteRxDb13Databases,
+  downloadRxDb13Records,
   getRxDb13DatabaseStatus,
   type RxDb13DatabaseStatus,
 } from '../../../storage/recovery';
 
-const button =
+const deleteButtonClass =
   'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
-export function LegacyDataSetting() {
+export function RxDb13DataSetting() {
   const [status, setStatus] = useState<RxDb13DatabaseStatus>({
     exists: false,
     unprotected: false,
   });
-  const [confirming, setConfirming] = useState(false);
+  const [isConfirmingDelete, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -25,7 +25,7 @@ export function LegacyDataSetting() {
 
   if (!status.exists) return null;
 
-  const run = (action: () => Promise<void>) => async () => {
+  const runAndShowErrors = (action: () => Promise<void>) => async () => {
     setError('');
     setBusy(true);
     try {
@@ -33,7 +33,7 @@ export function LegacyDataSetting() {
     } catch (e) {
       console.error(e);
       setError(
-        (e as Error)?.name === 'LegacyPasswordError'
+        (e as Error)?.name === 'RxDb13PasswordError'
           ? 'That password is not correct.'
           : 'That did not work. Nothing was changed.',
       );
@@ -86,8 +86,8 @@ export function LegacyDataSetting() {
               type="button"
               disabled={busy}
               className="mt-2 underline disabled:opacity-50"
-              onClick={run(() =>
-                downloadLegacy(
+              onClick={runAndShowErrors(() =>
+                downloadRxDb13Records(
                   status.uncopiedMode === 'encrypted'
                     ? { mode: 'encrypted', password }
                     : { mode: 'plain' },
@@ -108,13 +108,13 @@ export function LegacyDataSetting() {
           </p>
         )}
       </div>
-      {confirming ? (
+      {isConfirmingDelete ? (
         <button
           type="button"
           disabled={busy}
-          className={`${button} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
-          onClick={run(async () => {
-            await deleteLegacy();
+          className={`${deleteButtonClass} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
+          onClick={runAndShowErrors(async () => {
+            await deleteRxDb13Databases();
             setStatus((current) => ({ ...current, exists: false }));
           })}
         >
@@ -124,7 +124,7 @@ export function LegacyDataSetting() {
         <button
           type="button"
           disabled={busy}
-          className={`${button} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
+          className={`${deleteButtonClass} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
           onClick={() => setConfirming(true)}
         >
           Delete old copy

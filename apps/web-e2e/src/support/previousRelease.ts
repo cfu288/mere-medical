@@ -108,7 +108,7 @@ export async function seedEncryptedPreviousRelease(
   await openBlankPage(page);
   await page.evaluate(
     async ({ collections, password }) => {
-      const loki = {
+      const lokiDatabase = {
         collections: [
           ...collections.map((collection) => ({
             name: `${collection.name}-${collection.version}`,
@@ -144,20 +144,20 @@ export async function seedEncryptedPreviousRelease(
         false,
         ['encrypt'],
       );
-      const sealed = new Uint8Array(
+      const ciphertext = new Uint8Array(
         await crypto.subtle.encrypt(
           { name: 'AES-GCM', iv },
           key,
-          new TextEncoder().encode(JSON.stringify(loki)),
+          new TextEncoder().encode(JSON.stringify(lokiDatabase)),
         ),
       );
-      const bytes = new Uint8Array(salt.length + iv.length + sealed.length);
+      const bytes = new Uint8Array(salt.length + iv.length + ciphertext.length);
       bytes.set(salt);
       bytes.set(iv, salt.length);
-      bytes.set(sealed, salt.length + iv.length);
+      bytes.set(ciphertext, salt.length + iv.length);
       let binary = '';
       for (const byte of bytes) binary += String.fromCharCode(byte);
-      const file = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
+      const encodedFile = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
       await new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('IDBCatalog', 1);
         open.onupgradeneeded = () =>
@@ -171,7 +171,7 @@ export async function seedEncryptedPreviousRelease(
             app: 'sylvie',
             key: 'mere_db.db',
             appkey: 'sylvie,mere_db.db',
-            val: file,
+            val: encodedFile,
           });
           tx.oncomplete = () => {
             open.result.close();

@@ -9,18 +9,22 @@ import {
   type StorageState,
 } from './storageState';
 
-const legacy = { mode: 'plain', fingerprint: 'before' } as const;
+const rxDb13Database = { mode: 'plain', fingerprint: 'before' } as const;
 const plain = { mode: 'plain', slot: 0 } as const;
 const encrypted = { mode: 'encrypted', slot: 0 } as const;
 
 const copying: StorageState = { ...plain, phase: 'copying', attempts: 1 };
-const ready: StorageState = { ...plain, phase: 'ready', legacy };
+const ready: StorageState = {
+  ...plain,
+  phase: 'ready',
+  rxDb13Database,
+};
 const unconfirmed: StorageState = {
   ...encrypted,
   phase: 'unconfirmed',
   expectedCounts: { user_documents: 1 },
   previous: plain,
-  legacy,
+  rxDb13Database,
 };
 
 const actions: StorageAction[] = [
@@ -29,11 +33,11 @@ const actions: StorageAction[] = [
   { type: 'COPY_POSTPONED' },
   { type: 'COPY_RETRIED' },
   { type: 'COPY_SOURCE_CHANGED', mode: 'encrypted' },
-  { type: 'COPY_FINISHED', legacy },
+  { type: 'COPY_FINISHED', rxDb13Database },
   { type: 'SWITCHED', to: encrypted, expectedCounts: { user_documents: 1 } },
   { type: 'SWITCH_CONFIRMED' },
   { type: 'SWITCH_UNDONE' },
-  { type: 'LEGACY_DELETED' },
+  { type: 'RXDB13_DELETED' },
 ];
 
 describe('storage state', () => {
@@ -55,7 +59,7 @@ describe('storage state', () => {
         COPY_POSTPONED: { ...plain, phase: 'copying', attempts: 0 },
         COPY_RETRIED: { ...plain, phase: 'copying', attempts: 0 },
         COPY_SOURCE_CHANGED: { ...encrypted, phase: 'copying', attempts: 0 },
-        COPY_FINISHED: { ...plain, phase: 'ready', legacy },
+        COPY_FINISHED: { ...plain, phase: 'ready', rxDb13Database },
       },
     ],
     [
@@ -63,16 +67,16 @@ describe('storage state', () => {
       ready,
       {
         SWITCHED: unconfirmed,
-        LEGACY_DELETED: { ...plain, phase: 'ready' },
+        RXDB13_DELETED: { ...plain, phase: 'ready' },
       },
     ],
     [
       'unconfirmed',
       unconfirmed,
       {
-        SWITCH_CONFIRMED: { ...encrypted, phase: 'ready', legacy },
-        SWITCH_UNDONE: { ...plain, phase: 'ready', legacy },
-        LEGACY_DELETED: { ...unconfirmed, legacy: undefined },
+        SWITCH_CONFIRMED: { ...encrypted, phase: 'ready', rxDb13Database },
+        SWITCH_UNDONE: { ...plain, phase: 'ready', rxDb13Database },
+        RXDB13_DELETED: { ...unconfirmed, rxDb13Database: undefined },
       },
     ],
   ])(
@@ -100,7 +104,10 @@ describe('storage state', () => {
 
     it('if updateStorageState runs sequential actions, then readStorageState returns the final state', async () => {
       await updateStorageState({ type: 'COPY_STARTED', mode: 'plain' });
-      await updateStorageState({ type: 'COPY_FINISHED', legacy });
+      await updateStorageState({
+        type: 'COPY_FINISHED',
+        rxDb13Database,
+      });
 
       expect(await readStorageState()).toEqual(ready);
     });
@@ -119,7 +126,7 @@ describe('storage state', () => {
       await saveStorageState(ready);
 
       await Promise.all([
-        updateStorageState({ type: 'LEGACY_DELETED' }),
+        updateStorageState({ type: 'RXDB13_DELETED' }),
         updateStorageState({
           type: 'SWITCHED',
           to: encrypted,
@@ -129,7 +136,7 @@ describe('storage state', () => {
 
       expect(await readStorageState()).toEqual({
         ...unconfirmed,
-        legacy: undefined,
+        rxDb13Database: undefined,
       });
     });
 
@@ -147,7 +154,7 @@ describe('storage state', () => {
           UnknownStorageStateError,
         );
         await expect(
-          updateStorageState({ type: 'LEGACY_DELETED' }),
+          updateStorageState({ type: 'RXDB13_DELETED' }),
         ).rejects.toBeInstanceOf(UnknownStorageStateError);
       },
     );

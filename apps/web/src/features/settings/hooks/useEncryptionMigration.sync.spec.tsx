@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
 import { copyInto } from '../../../storage/copyInto';
-import { destroyDatabase } from '../../../storage/database';
+import { deleteOpenDatabase } from '../../../storage/database';
 import {
-  assertSelected,
+  assertIsCurrentDatabase,
   switchToDatabase,
   createOtherModeDatabase,
-  finishModeChange,
+  finishSwitch,
 } from '../../../storage/openDatabase';
 import { bulkUpsertDocuments } from '../../../repositories/ClinicalDocumentRepository';
 import * as clinicalDocuments from '../../../repositories/ClinicalDocumentRepository';
@@ -127,7 +127,7 @@ describe('encryption migration with background sync', () => {
       return 0;
     });
     jest
-      .mocked(destroyDatabase)
+      .mocked(deleteOpenDatabase)
       .mockImplementation((db) => (db as unknown as typeof source).remove());
     jest.mocked(epicSync.syncAllRecords).mockImplementation(async (ctx) => {
       await response.promise;
@@ -233,7 +233,7 @@ describe('encryption migration with background sync', () => {
   it('if an import just replaced the open database, then migration creates or commits nothing and sets an error', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest
-      .mocked(assertSelected)
+      .mocked(assertIsCurrentDatabase)
       .mockRejectedValueOnce(new Error('your records were just replaced'));
     const { result } = setup();
 
@@ -335,7 +335,7 @@ describe('encryption migration with background sync', () => {
   });
 
   it('if finishing the switch fails after committing the target, then sync jobs stay paused and reload is needed', async () => {
-    jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
+    jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
     const { result } = setup();
     await act(async () => {
       await result.current.migration.migrate(withPassword);
@@ -355,7 +355,7 @@ describe('encryption migration with background sync', () => {
         target.importJSON.mockRejectedValue(new Error('Import failed'));
         target.remove.mockRejectedValue(new Error('Cleanup failed'));
       } else {
-        jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
+        jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
       }
       const { result } = setup();
       const { migrate } = result.current.migration;

@@ -2,20 +2,24 @@ import { useCallback, useRef, useState } from 'react';
 import type { RxCollection } from 'rxdb';
 import { usePauseSyncJobs } from '../../sync/SyncJobProvider';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
-import { copyInto, holds, type CopyBatch } from '../../../storage/copyInto';
+import {
+  copyInto,
+  containsEveryField,
+  type CopyBatch,
+} from '../../../storage/copyInto';
 import {
   closeDatabase,
   damagedRecordCount,
-  destroyDatabase,
+  deleteOpenDatabase,
   flushDatabase,
   syncDatabase,
   type AppDatabase,
 } from '../../../storage/database';
 import {
-  assertSelected,
+  assertIsCurrentDatabase,
   switchToDatabase,
   createOtherModeDatabase,
-  finishModeChange,
+  finishSwitch,
 } from '../../../storage/openDatabase';
 import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
 import type { DatabaseCredentials } from '../../../storage/storageState';
@@ -23,7 +27,7 @@ import { withExclusiveTabLock } from '../../../storage/tabLock';
 
 const BATCH_SIZE = 500;
 
-const UNSAFE = {
+const UNSAFE_CHANGE_MESSAGES = {
   damaged:
     'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.',
   diverged:
@@ -31,8 +35,8 @@ const UNSAFE = {
 };
 
 class UnsafeChange extends Error {
-  constructor(reason: keyof typeof UNSAFE) {
-    super(UNSAFE[reason]);
+  constructor(reason: keyof typeof UNSAFE_CHANGE_MESSAGES) {
+    super(UNSAFE_CHANGE_MESSAGES[reason]);
   }
 }
 
@@ -47,22 +51,29 @@ async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
 
 async function assertSameContent(source: AppDatabase, target: AppDatabase) {
   for (const [name, col] of Object.entries(source.collections)) {
-    const copyOf = target.collections[
+    const targetCollection = target.collections[
       name as keyof typeof target.collections
     ] as unknown as RxCollection;
     const docs = await col.find().exec();
-    const copies = await copyOf
+    const copies = await targetCollection
       .findByIds(docs.map((doc) => doc.primary))
       .exec();
     for (const doc of docs) {
       const copy = copies.get(doc.primary);
       // Compare both ways, because the copy must have neither missing nor extra fields.
-      const [theirs, ours] = [copy?.toMutableJSON(), doc.toMutableJSON()];
-      if (!copy || !holds(theirs, ours) || !holds(ours, theirs)) {
+      const [targetDoc, sourceDoc] = [
+        copy?.toMutableJSON(),
+        doc.toMutableJSON(),
+      ];
+      if (
+        !copy ||
+        !containsEveryField(targetDoc, sourceDoc) ||
+        !containsEveryField(sourceDoc, targetDoc)
+      ) {
         throw new Error(`${name} changed while encryption was being changed`);
       }
     }
-    const count = await copyOf.count().exec();
+    const count = await targetCollection.count().exec();
     if (count !== docs.length) {
       throw new Error(
         `${name}: the copy holds ${count} of ${docs.length} records`,
@@ -173,26 +184,26 @@ export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const pauseSyncJobs = usePauseSyncJobs();
   // Holds the state between renders so a second call before React re-renders sees the current one.
-  const latest = useRef<MigrationState>({ status: 'idle' });
-  const [state, setState] = useState(latest.current);
+  const stateRef = useRef<MigrationState>({ status: 'idle' });
+  const [state, setState] = useState(stateRef.current);
   const dispatch = useCallback((action: MigrationAction) => {
-    latest.current = encryptionMigrationReducer(latest.current, action);
-    setState(latest.current);
+    stateRef.current = encryptionMigrationReducer(stateRef.current, action);
+    setState(stateRef.current);
   }, []);
 
   const migrate = useCallback(
     async (credentials: DatabaseCredentials) => {
-      if (!canStart(latest.current)) return;
+      if (!canStart(stateRef.current)) return;
       const encrypting = credentials.mode === 'encrypted';
       dispatch({ type: 'START', encrypting });
-      let uncommitted: AppDatabase | undefined;
+      let unswitchedTarget: AppDatabase | undefined;
       let resumeSyncJobs: (() => void) | undefined;
 
       try {
         if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
         await withExclusiveTabLock(async () => {
           resumeSyncJobs = await pauseSyncJobs();
-          await assertSelected(db);
+          await assertIsCurrentDatabase(db);
           if (encrypting && (await getRxDb13DatabaseStatus()).uncopiedMode) {
             throw new UnsafeChange('diverged');
           }
@@ -202,16 +213,16 @@ export function useEncryptionMigration(onSuccess: () => void) {
           if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');
           dispatch({ type: 'COPYING' });
           const target = await createOtherModeDatabase(credentials);
-          uncommitted = target;
+          unswitchedTarget = target;
           await copyInto(target, allDocuments(db));
           await flushDatabase(target);
           // withExclusiveTabLock only blocks other tabs; closeDatabase drains in-flight local writes and blocks new ones.
           let lateWrites = 0;
-          const changes = db.$.subscribe(() => lateWrites++);
+          const writeSubscription = db.$.subscribe(() => lateWrites++);
           await assertSameContent(db, target);
           dispatch({ type: 'SOURCE_CLOSED' });
           await closeDatabase(db);
-          changes.unsubscribe();
+          writeSubscription.unsubscribe();
           if (lateWrites > 0) {
             throw new Error(
               'records changed while encryption was being changed',
@@ -219,11 +230,11 @@ export function useEncryptionMigration(onSuccess: () => void) {
           }
           await switchToDatabase(target);
           dispatch({ type: 'SWITCHED' });
-          uncommitted = undefined;
+          unswitchedTarget = undefined;
           // Sync stays paused through the reload: queued jobs still hold the source.
           resumeSyncJobs = undefined;
           await closeDatabase(target);
-          await finishModeChange(credentials);
+          await finishSwitch(credentials);
           if ((await getRxDb13DatabaseStatus()).unprotected) {
             throw new Error('the copy from before the update is still there');
           }
@@ -233,13 +244,13 @@ export function useEncryptionMigration(onSuccess: () => void) {
         setTimeout(() => window.location.reload(), 0);
       } catch (error) {
         console.error(error);
-        if ((error as Error)?.name === 'ModeChangeLostError') {
+        if ((error as Error)?.name === 'SwitchUndoneError') {
           dispatch({ type: 'SWITCH_UNDONE' });
         }
         let cleanupFailed = false;
-        if (uncommitted) {
+        if (unswitchedTarget) {
           try {
-            await destroyDatabase(uncommitted);
+            await deleteOpenDatabase(unswitchedTarget);
           } catch (e) {
             console.error(e);
             cleanupFailed = true;

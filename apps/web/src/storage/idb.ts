@@ -1,11 +1,11 @@
-export function request<T>(idbRequest: IDBRequest<T>): Promise<T> {
+export function awaitRequest<T>(idbRequest: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     idbRequest.onsuccess = () => resolve(idbRequest.result);
     idbRequest.onerror = () => reject(idbRequest.error);
   });
 }
 
-export function committed(tx: IDBTransaction): Promise<void> {
+export function awaitTransaction(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     // The browser leaves tx.error null after an explicit tx.abort().
@@ -21,11 +21,11 @@ export function committed(tx: IDBTransaction): Promise<void> {
  */
 export function idbExists(name: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
-    let created = false;
+    let isMissing = false;
     const req = indexedDB.open(name);
     req.onupgradeneeded = (event) => {
       if (event.oldVersion === 0) {
-        created = true;
+        isMissing = true;
         req.transaction?.abort();
       }
     };
@@ -34,7 +34,7 @@ export function idbExists(name: string): Promise<boolean> {
       resolve(true);
     };
     req.onerror = (event) => {
-      if (created) {
+      if (isMissing) {
         event.preventDefault();
         resolve(false);
       } else {
@@ -44,7 +44,7 @@ export function idbExists(name: string): Promise<boolean> {
   });
 }
 
-export function openExisting(name: string): Promise<IDBDatabase> {
+export function openExistingIdb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name);
     req.onupgradeneeded = () => {

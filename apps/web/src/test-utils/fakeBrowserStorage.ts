@@ -8,15 +8,15 @@ import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { BroadcastChannel as NodeBroadcastChannel } from 'worker_threads';
 
-type Waiter = { mode: 'shared' | 'exclusive'; run: () => void };
+type Waiter = { mode: 'shared' | 'exclusive'; grant: () => void };
 
-function fakeLocks() {
-  const held = new Map<string, { mode: string; count: number }>();
+function createFakeLockManager() {
+  const activeLocks = new Map<string, { mode: string; count: number }>();
   const queues = new Map<string, Waiter[]>();
-  const pump = (name: string) => {
+  const grantNextLocks = (name: string) => {
     const queue = queues.get(name) ?? [];
     while (queue.length) {
-      const current = held.get(name);
+      const current = activeLocks.get(name);
       const next = queue[0];
       if (
         current &&
@@ -24,8 +24,11 @@ function fakeLocks() {
       )
         return;
       queue.shift();
-      held.set(name, { mode: next.mode, count: (current?.count ?? 0) + 1 });
-      next.run();
+      activeLocks.set(name, {
+        mode: next.mode,
+        count: (current?.count ?? 0) + 1,
+      });
+      next.grant();
     }
   };
   return {
@@ -35,15 +38,15 @@ function fakeLocks() {
       return new Promise((resolve, reject) => {
         const waiter: Waiter = {
           mode: options.mode ?? 'exclusive',
-          run: () =>
+          grant: () =>
             Promise.resolve()
               .then(() => callback({ name, mode: waiter.mode }))
               .then(resolve, reject)
               .finally(() => {
-                const current = held.get(name)!;
-                if (current.count === 1) held.delete(name);
+                const current = activeLocks.get(name)!;
+                if (current.count === 1) activeLocks.delete(name);
                 else current.count--;
-                pump(name);
+                grantNextLocks(name);
               }),
         };
         options.signal?.addEventListener('abort', () => {
@@ -54,7 +57,7 @@ function fakeLocks() {
           reject(options.signal.reason);
         });
         queues.set(name, [...(queues.get(name) ?? []), waiter]);
-        pump(name);
+        grantNextLocks(name);
       });
     },
   };
@@ -66,7 +69,7 @@ export function installFakeBrowserStorage() {
   Dexie.dependencies.indexedDB = globalThis.indexedDB;
   Object.defineProperty(navigator, 'locks', {
     configurable: true,
-    value: fakeLocks(),
+    value: createFakeLockManager(),
   });
   if (typeof globalThis.BroadcastChannel === 'undefined') {
     globalThis.BroadcastChannel = NodeBroadcastChannel as any;

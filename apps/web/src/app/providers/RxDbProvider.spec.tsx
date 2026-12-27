@@ -7,7 +7,7 @@ import {
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
 import { damagedRecordCount } from '../../storage/database';
-import { type OpeningStep } from '../../storage/legacy/copyLegacy';
+import { type OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
 import {
   openAppDatabase,
   readEncryptionMode,

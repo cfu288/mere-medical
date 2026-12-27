@@ -1,27 +1,27 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
-  deleteLegacy,
-  downloadLegacy,
+  deleteRxDb13Databases,
+  downloadRxDb13Records,
   getRxDb13DatabaseStatus,
 } from '../../../storage/recovery';
-import { LegacyDataSetting } from './LegacyDataSetting';
+import { RxDb13DataSetting } from './RxDb13DataSetting';
 
 jest.mock('../../../storage/recovery');
 
-describe('LegacyDataSetting', () => {
+describe('RxDb13DataSetting', () => {
   beforeEach(() => {
-    jest.mocked(deleteLegacy).mockResolvedValue(undefined);
-    jest.mocked(downloadLegacy).mockResolvedValue(undefined);
+    jest.mocked(deleteRxDb13Databases).mockResolvedValue(undefined);
+    jest.mocked(downloadRxDb13Records).mockResolvedValue(undefined);
   });
 
   afterEach(() => jest.resetAllMocks());
 
-  it('if no RxDB 13 database exists, then LegacyDataSetting renders nothing', async () => {
+  it('if no RxDB 13 database exists, then RxDb13DataSetting renders nothing', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: false,
       unprotected: false,
     });
-    const { container } = render(<LegacyDataSetting />);
+    const { container } = render(<RxDb13DataSetting />);
     await waitFor(() => expect(getRxDb13DatabaseStatus).toHaveBeenCalled());
 
     expect(container.textContent).toBe('');
@@ -32,15 +32,15 @@ describe('LegacyDataSetting', () => {
       exists: true,
       unprotected: false,
     });
-    render(<LegacyDataSetting />);
+    render(<RxDb13DataSetting />);
 
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete old copy' }),
     );
-    expect(deleteLegacy).not.toHaveBeenCalled();
+    expect(deleteRxDb13Databases).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
 
-    await waitFor(() => expect(deleteLegacy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(deleteRxDb13Databases).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.queryByText(/Records from before/)).toBeNull(),
     );
@@ -54,7 +54,7 @@ describe('LegacyDataSetting', () => {
         uncopiedMode,
         unprotected: false,
       });
-      render(<LegacyDataSetting />);
+      render(<RxDb13DataSetting />);
 
       await screen.findByText(/older copy of your records/);
       expect(!!screen.queryByText(/deletes it the next time/)).toBe(
@@ -63,12 +63,12 @@ describe('LegacyDataSetting', () => {
     },
   );
 
-  it('if the RxDB 13 database is unprotected, then LegacyDataSetting shows a password warning', async () => {
+  it('if the RxDB 13 database is unprotected, then RxDb13DataSetting shows a password warning', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: true,
     });
-    render(<LegacyDataSetting />);
+    render(<RxDb13DataSetting />);
 
     await screen.findByText(/Your password does not protect this older copy/);
   });
@@ -84,7 +84,7 @@ describe('LegacyDataSetting', () => {
         uncopiedMode: credentials.mode,
         unprotected: false,
       });
-      render(<LegacyDataSetting />);
+      render(<RxDb13DataSetting />);
       const button = await screen.findByRole('button', {
         name: 'Download older records',
       });
@@ -97,19 +97,19 @@ describe('LegacyDataSetting', () => {
       fireEvent.click(button);
 
       await waitFor(() =>
-        expect(downloadLegacy).toHaveBeenCalledWith(credentials),
+        expect(downloadRxDb13Records).toHaveBeenCalledWith(credentials),
       );
     },
   );
 
-  it('if deleting the RxDB 13 database fails, then LegacyDataSetting shows an error alert', async () => {
+  it('if deleting the RxDB 13 database fails, then RxDb13DataSetting shows an error alert', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
       exists: true,
       unprotected: false,
     });
-    jest.mocked(deleteLegacy).mockRejectedValue(new Error('blocked'));
+    jest.mocked(deleteRxDb13Databases).mockRejectedValue(new Error('blocked'));
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    render(<LegacyDataSetting />);
+    render(<RxDb13DataSetting />);
 
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete old copy' }),

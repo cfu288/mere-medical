@@ -31,7 +31,7 @@ import { announceCurrentTab } from '../../storage/oldTabs';
 import {
   closeDatabase,
   damagedRecordCount,
-  destroyDatabase,
+  deleteOpenDatabase,
   flushDatabase,
   isInMemory,
   openDemoDatabase,
@@ -100,7 +100,7 @@ function replaceRecordsWithNewDatabase(
       await closeDatabase(currentDb);
       return importedCount;
     } catch (e) {
-      await destroyDatabase(newDb).catch(console.error);
+      await deleteOpenDatabase(newDb).catch(console.error);
       throw e;
     }
   });
@@ -138,7 +138,9 @@ function getRecordWarnings(
 }
 
 const isEncryptionChangeError = (error: unknown) =>
-  ['ModeChangeLostError', 'ModeChangedError'].includes((error as Error)?.name);
+  ['SwitchUndoneError', 'EncryptionModeChangedError'].includes(
+    (error as Error)?.name,
+  );
 
 export function RxDbProvider(props: RxDbProviderProps) {
   const [state, dispatch] = useReducer(

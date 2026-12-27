@@ -1,5 +1,5 @@
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
-import { request } from './idb';
+import { awaitRequest } from './idb';
 import {
   DamagedDatabaseError,
   RowStore,
@@ -21,10 +21,10 @@ async function editRows(
     store: IDBObjectStore,
   ) => void,
 ) {
-  const db = await request(indexedDB.open(rowStoreIdbName(NAME)));
+  const db = await awaitRequest(indexedDB.open(rowStoreIdbName(NAME)));
   const tx = db.transaction(storeName, 'readwrite');
   const store = tx.objectStore(storeName);
-  edit(await request(store.getAll()), store);
+  edit(await awaitRequest(store.getAll()), store);
   await new Promise((resolve) => (tx.oncomplete = resolve));
   db.close();
 }
@@ -46,7 +46,9 @@ describe('RowStore', () => {
 
     const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
-    expect(reopened.take(NAMESPACE)).toEqual([{ id: 'a', text: 'hello' }]);
+    expect(reopened.takeWaitingRecords(NAMESPACE)).toEqual([
+      { id: 'a', text: 'hello' },
+    ]);
     expect(reopened.stats).toEqual({ rows: 1, damagedRecordCount: 0 });
   });
 
@@ -90,7 +92,7 @@ describe('RowStore', () => {
     const reopened = (await RowStore.open(NAME, 'correct horse')) as RowStore;
 
     expect(reopened.stats.damagedRecordCount).toBe(1);
-    expect(reopened.take(NAMESPACE)).toHaveLength(1);
+    expect(reopened.takeWaitingRecords(NAMESPACE)).toHaveLength(1);
   });
 
   it('if sealed data is moved under another key, then reopening counts one damaged record', async () => {
@@ -136,10 +138,10 @@ describe('RowStore', () => {
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', n: 2 } },
     ]);
 
-    expect(await second.readSince()).toEqual([
+    expect(await second.readUnreadRows()).toEqual([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', n: 2 } },
     ]);
-    expect(await second.readSince()).toEqual([]);
+    expect(await second.readUnreadRows()).toEqual([]);
     expect(second.seq).toBe(first.seq);
   });
 
@@ -155,14 +157,14 @@ describe('RowStore', () => {
       os.put(rows[0]);
     });
 
-    expect(await second.readSince()).toHaveLength(1);
+    expect(await second.readUnreadRows()).toHaveLength(1);
     expect(second.stats.damagedRecordCount).toBe(1);
   });
 
   it('when erase and destroy are called, then stored rows are deleted and RowStore.open returns undefined', async () => {
     const store = await create();
     await store.write([{ namespace: NAMESPACE, id: 'a', doc: { id: 'a' } }]);
-    await store.erase(NAMESPACE, ['a'], { remember: true });
+    await store.erase(NAMESPACE, ['a'], { recordErasure: true });
     await editRows('rows', (rows) => expect(rows).toHaveLength(0));
 
     await store.destroy();

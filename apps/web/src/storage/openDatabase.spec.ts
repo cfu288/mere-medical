@@ -1,36 +1,36 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import {
-  legacyEncryptedFile,
-  legacyPlainCollection,
-} from '../test-utils/legacyStorageFixtures';
+  rxDb13EncryptedFile,
+  rxDb13PlainCollection,
+} from '../test-utils/rxDb13StorageFixtures';
 import { saveStorageState } from '../test-utils/storageState';
 import { deleteIdb, idbExists } from './idb';
 import {
-  LEGACY_DEXIE_INTERNAL_IDB,
-  legacyDexieIdb,
-  legacyLokiFileExists,
-  legacyPlainDatabases,
-} from './legacy/names';
-import { LegacyPasswordError } from './legacy/reader';
+  RXDB13_DEXIE_INTERNAL_IDB,
+  rxDb13DexieIdb,
+  rxDb13LokiFileExists,
+  rxDb13PlainDatabases,
+} from './rxDb13/names';
+import { RxDb13PasswordError } from './rxDb13/reader';
 import { oldTabsMayBeOpen } from './oldTabs';
-import { getRxDb13DatabaseStatus, startFresh } from './recovery';
+import { getRxDb13DatabaseStatus, startEmpty } from './recovery';
 import {
-  destroyDatabase,
+  deleteOpenDatabase,
   ENCRYPTED_DATABASE_NAME,
   flushDatabase,
 } from './database';
 import {
-  ModeChangedError,
+  EncryptionModeChangedError,
   UpdateFailedError,
   type OpeningStep,
-} from './legacy/copyLegacy';
+} from './rxDb13/copyRxDb13Records';
 import {
   switchToDatabase,
   createReplacementDatabase,
   createOtherModeDatabase,
-  finishModeChange,
-  ModeChangeLostError,
+  finishSwitch,
+  SwitchUndoneError,
   openAppDatabase,
   readEncryptionMode,
 } from './openDatabase';
@@ -98,7 +98,7 @@ describe('opening the app database', () => {
   });
 
   it('when a user turns off encryption after upgrading an encrypted database, then no previous-release data remains', async () => {
-    await legacyEncryptedFile('correct horse', {
+    await rxDb13EncryptedFile('correct horse', {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
     const encrypted = await start('correct horse');
@@ -162,11 +162,11 @@ describe('opening the app database', () => {
 
   describe('with unencrypted data from before the upgrade', () => {
     beforeEach(() =>
-      legacyPlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
+      rxDb13PlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
     );
 
     it('if unencrypted previous-release data exists, then the data is migrated once and deleted on the next start', async () => {
-      const old = legacyDexieIdb('user_documents', 0);
+      const old = rxDb13DexieIdb('user_documents', 0);
       const db = await start();
       expect(await names(db)).toEqual(['Ada (migrated)']);
       expect(await idbExists(old)).toBe(true);
@@ -210,14 +210,14 @@ describe('opening the app database', () => {
     it('if the previous release writes during copying, then copying is cancelled and retried on the next start', async () => {
       const onProgress = ({ name }: OpeningStep) => {
         if (name === 'copying')
-          void legacyPlainCollection('user_documents', 0, [
+          void rxDb13PlainCollection('user_documents', 0, [
             { id: 'b', name: 'Bob' },
           ]);
       };
 
       await expect(
         openAppDatabase({ mode: 'plain' }, onProgress),
-      ).rejects.toMatchObject({ name: 'OldTabsOpenError' });
+      ).rejects.toMatchObject({ name: 'OldTabChangedRecordsError' });
       expect(await readStorageState()).toMatchObject({
         phase: 'copying',
         attempts: 0,
@@ -231,7 +231,7 @@ describe('opening the app database', () => {
   });
 
   it('when encryption is enabled, then no record IDs remain in storage state outside the encrypted rows', async () => {
-    await legacyPlainCollection('user_documents', 0, [
+    await rxDb13PlainCollection('user_documents', 0, [
       { id: 'patient-123', name: 'Ada', _meta: { lwt: 1 } },
     ]);
     const plain = await start();
@@ -247,9 +247,11 @@ describe('opening the app database', () => {
     await switchToDatabase(target);
     await target.close();
 
-    await finishModeChange({ mode: 'encrypted', password: 'pw' });
+    await finishSwitch({ mode: 'encrypted', password: 'pw' });
 
-    expect(await readStorageState()).toMatchObject({ legacy: undefined });
+    expect(await readStorageState()).toMatchObject({
+      rxDb13Database: undefined,
+    });
   });
 
   it('if startFresh is called when no recovery is pending, then existing records are kept', async () => {
@@ -257,13 +259,13 @@ describe('opening the app database', () => {
     await db.user_documents.insert({ id: 'a', name: 'Ada' });
     await close(db);
 
-    await startFresh('plain');
+    await startEmpty('plain');
 
     expect(await names(await start())).toEqual(['Ada']);
   });
 
   it('if the previous release switches to plain during an unfinished copy, then the next start migrates plain data', async () => {
-    await legacyPlainCollection('user_documents', 0, [
+    await rxDb13PlainCollection('user_documents', 0, [
       { id: 'a', name: 'Ada' },
     ]);
     await saveStorageState({
@@ -273,7 +275,9 @@ describe('opening the app database', () => {
       attempts: 1,
     });
 
-    await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
+    await expect(start('pw')).rejects.toBeInstanceOf(
+      EncryptionModeChangedError,
+    );
 
     expect(await readEncryptionMode(true)).toBe('plain');
     expect(await names(await start())).toEqual(['Ada (migrated)']);
@@ -294,11 +298,11 @@ describe('opening the app database', () => {
       phase: 'copying',
       attempts: 1,
     });
-    await legacyEncryptedFile('pw', {
+    await rxDb13EncryptedFile('pw', {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
 
-    await expect(start()).rejects.toBeInstanceOf(ModeChangedError);
+    await expect(start()).rejects.toBeInstanceOf(EncryptionModeChangedError);
     expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
 
     const left = (await indexedDB.databases()).map((database) => database.name);
@@ -306,17 +310,17 @@ describe('opening the app database', () => {
   });
 
   it('if both legacy databases exist with an encrypted fingerprint, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
-    await legacyPlainCollection('user_documents', 0, [
+    await rxDb13PlainCollection('user_documents', 0, [
       { id: 'x', name: 'Leftover' },
     ]);
-    await legacyEncryptedFile('pw', {
+    await rxDb13EncryptedFile('pw', {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
     await saveStorageState({
       mode: 'encrypted',
       slot: 0,
       phase: 'ready',
-      legacy: { mode: 'encrypted', fingerprint: 'before the rollback' },
+      rxDb13Database: { mode: 'encrypted', fingerprint: 'before the rollback' },
     });
 
     expect((await getRxDb13DatabaseStatus()).uncopiedMode).toBe('encrypted');
@@ -324,7 +328,7 @@ describe('opening the app database', () => {
 
   it('if the previous release saves records after migration, then getRxDb13DatabaseStatus offers plain mode', async () => {
     await close(await start());
-    await legacyPlainCollection('user_documents', 0, [
+    await rxDb13PlainCollection('user_documents', 0, [
       { id: 'r', name: 'Rollback' },
     ]);
 
@@ -334,10 +338,10 @@ describe('opening the app database', () => {
   });
 
   describe('the copy from before the upgrade, later on', () => {
-    const old = legacyDexieIdb('user_documents', 0);
+    const old = rxDb13DexieIdb('user_documents', 0);
 
     beforeEach(() =>
-      legacyPlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
+      rxDb13PlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
     );
     afterEach(() => {
       jest.restoreAllMocks();
@@ -346,7 +350,7 @@ describe('opening the app database', () => {
 
     it('if the previous release writes to the RxDB 13 database after migration, then the RxDB 13 database is kept', async () => {
       await close(await start());
-      await legacyPlainCollection('user_documents', 0, [
+      await rxDb13PlainCollection('user_documents', 0, [
         { id: 'b', name: 'only here' },
       ]);
 
@@ -377,13 +381,13 @@ describe('opening the app database', () => {
 
   describe('with encrypted data from before the upgrade', () => {
     beforeEach(() =>
-      legacyEncryptedFile('correct horse', {
+      rxDb13EncryptedFile('correct horse', {
         'user_documents-0': [{ id: 'a', name: 'Ada' }],
       }),
     );
 
     it('if an encrypted previous-release database is opened with a wrong password, then no new database is created', async () => {
-      await expect(start('wrong')).rejects.toBeInstanceOf(LegacyPasswordError);
+      await expect(start('wrong')).rejects.toBeInstanceOf(RxDb13PasswordError);
 
       expect(await readStorageState()).toBeUndefined();
       expect(await idbExists(rowStoreIdbName(ENCRYPTED_DATABASE_NAME))).toBe(
@@ -404,12 +408,12 @@ describe('opening the app database', () => {
 
     it('if an encrypted previous-release database is migrated, then the old file is deleted on the next start', async () => {
       await close(await start('correct horse'));
-      expect(await legacyLokiFileExists()).toBe(true);
+      expect(await rxDb13LokiFileExists()).toBe(true);
 
       expect(await names(await start('correct horse'))).toEqual([
         'Ada (migrated)',
       ]);
-      expect(await legacyLokiFileExists()).toBe(false);
+      expect(await rxDb13LokiFileExists()).toBe(false);
     });
   });
 
@@ -456,7 +460,7 @@ describe('opening the app database', () => {
       await close(db);
       await replacement.close();
 
-      await expect(start()).rejects.toBeInstanceOf(ModeChangeLostError);
+      await expect(start()).rejects.toBeInstanceOf(SwitchUndoneError);
 
       expect(await names(await start())).toEqual(['before the import']);
     });
@@ -524,7 +528,7 @@ describe('opening the app database', () => {
     it('if the new database loses records during a mode change, then the app reverts to the previous mode', async () => {
       await changeToEncrypted({ loseRecords: true });
 
-      await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
+      await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
 
       expect(await readEncryptionMode(true)).toBe('plain');
       expect(await names(await start())).toEqual(['Ada']);
@@ -540,13 +544,13 @@ describe('opening the app database', () => {
         .spyOn(RowStore, 'open')
         .mockRejectedValueOnce(new DamagedDatabaseError(1));
 
-      await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
+      await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
 
       expect(await names(await start())).toEqual(['Ada']);
     });
 
     it('when finishModeChange completes encryption, then all plain IndexedDB databases are deleted', async () => {
-      await legacyPlainCollection('user_documents', 0, [
+      await rxDb13PlainCollection('user_documents', 0, [
         { id: 'a', name: 'Ada' },
       ]);
       const plain = await start();
@@ -559,7 +563,7 @@ describe('opening the app database', () => {
       await switchToDatabase(target);
       await target.close();
 
-      await finishModeChange({ mode: 'encrypted', password: 'pw' });
+      await finishSwitch({ mode: 'encrypted', password: 'pw' });
 
       const left = (await indexedDB.databases()).map(
         (database) => database.name,
@@ -570,11 +574,13 @@ describe('opening the app database', () => {
       expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
     });
 
-    it('if another tab reverted the mode, then opening with the stale mode throws ModeChangedError', async () => {
+    it('if another tab reverted the mode, then opening with the stale mode throws EncryptionModeChangedError', async () => {
       await changeToEncrypted({ loseRecords: true });
-      await expect(start('pw')).rejects.toBeInstanceOf(ModeChangeLostError);
+      await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
 
-      await expect(start('pw')).rejects.toBeInstanceOf(ModeChangedError);
+      await expect(start('pw')).rejects.toBeInstanceOf(
+        EncryptionModeChangedError,
+      );
 
       expect(await names(await start())).toEqual(['Ada']);
     });
@@ -593,65 +599,65 @@ describe('opening the app database', () => {
       }
 
       it('if the RxDB 13 database is unchanged after encryption, then the RxDB 13 database is deleted', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await encryptAfterUpgrade();
 
         await start('pw');
 
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(
           false,
         );
       });
 
       it('if a previous-release tab may be open after encryption, then the RxDB 13 database is kept until closed', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await encryptAfterUpgrade();
         jest.mocked(oldTabsMayBeOpen).mockResolvedValueOnce(true);
 
         const db = await start('pw');
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
         await close(db);
 
         await start('pw');
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(
           false,
         );
       });
 
       it('if the previous release adds a record after encryption, then the RxDB 13 database is kept', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await encryptAfterUpgrade();
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'b', name: 'written during a rollback' },
         ]);
 
         await start('pw');
 
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
       });
 
       it('if the previous release edits a record after encryption, then the RxDB 13 database is kept', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada', _meta: { lwt: 1 } },
         ]);
         await encryptAfterUpgrade();
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada, edited during a rollback', _meta: { lwt: 2 } },
         ]);
 
         await start('pw');
 
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
       });
 
       it('if deleting the RxDB 13 database is interrupted, then a later start finishes the deletion', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await encryptAfterUpgrade();
@@ -669,15 +675,15 @@ describe('opening the app database', () => {
 
         await start('pw');
 
-        expect(await legacyPlainDatabases()).toEqual([]);
+        expect(await rxDb13PlainDatabases()).toEqual([]);
       });
 
       it('if only part of the RxDB 13 database remains after encryption, then getRxDb13DatabaseStatus reports the database', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await encryptAfterUpgrade();
-        await deleteIdb(LEGACY_DEXIE_INTERNAL_IDB);
+        await deleteIdb(RXDB13_DEXIE_INTERNAL_IDB);
         await saveStorageState({
           mode: 'encrypted',
           slot: 0,
@@ -691,7 +697,7 @@ describe('opening the app database', () => {
       });
 
       it('if only empty RxDB 13 databases remain after encryption, then getRxDb13DatabaseStatus ignores them', async () => {
-        await legacyPlainCollection('user_documents', 0, []);
+        await rxDb13PlainCollection('user_documents', 0, []);
         await saveStorageState({
           mode: 'encrypted',
           slot: 0,
@@ -705,7 +711,7 @@ describe('opening the app database', () => {
       });
 
       it('if the RxDB 13 database was never migrated, then encryption keeps the database as unprotected', async () => {
-        await legacyPlainCollection('user_documents', 0, [
+        await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
         await saveStorageState({
@@ -727,7 +733,7 @@ describe('opening the app database', () => {
 
         await start('pw');
 
-        expect(await idbExists(legacyDexieIdb('user_documents', 0))).toBe(true);
+        expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
         expect(await getRxDb13DatabaseStatus()).toMatchObject({
           unprotected: true,
         });
@@ -778,7 +784,7 @@ describe('opening the app database', () => {
       });
 
       expect(await names(target)).toEqual([]);
-      await destroyDatabase(target);
+      await deleteOpenDatabase(target);
       await close(plain);
     });
   });

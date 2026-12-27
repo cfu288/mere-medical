@@ -4,7 +4,7 @@ import { copyInto } from '../../../storage/copyInto';
 import {
   closeDatabase,
   damagedRecordCount,
-  destroyDatabase,
+  deleteOpenDatabase,
   flushDatabase,
   isEncrypted,
   syncDatabase,
@@ -12,7 +12,7 @@ import {
 import {
   switchToDatabase,
   createOtherModeDatabase,
-  finishModeChange,
+  finishSwitch,
 } from '../../../storage/openDatabase';
 import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
 import { withExclusiveTabLock } from '../../../storage/tabLock';
@@ -88,11 +88,11 @@ describe('encryption toggle', () => {
     jest.mocked(switchToDatabase).mockImplementation(async (selected) => {
       events.push(`commit-${(selected as unknown as typeof target).name}`);
     });
-    jest.mocked(finishModeChange).mockImplementation(async () => {
+    jest.mocked(finishSwitch).mockImplementation(async () => {
       events.push('finish');
     });
     jest
-      .mocked(destroyDatabase)
+      .mocked(deleteOpenDatabase)
       .mockImplementation((db) => (db as unknown as typeof source).remove());
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
@@ -137,13 +137,13 @@ describe('encryption toggle', () => {
 
   it('when a user toggles encryption, the mode change runs under an exclusive tab lock', async () => {
     await toggle(false);
-    await waitFor(() => expect(finishModeChange).toHaveBeenCalled());
+    await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(withExclusiveTabLock).toHaveBeenCalledTimes(1);
   });
 
   it('when a user enables encryption, the migration syncs first and commits only after flushing (#449.3)', async () => {
     await toggle(false);
-    await waitFor(() => expect(finishModeChange).toHaveBeenCalled());
+    await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith({
       mode: 'encrypted',
       password: 'test-password',
@@ -160,7 +160,7 @@ describe('encryption toggle', () => {
 
   it('when a user removes the password, then the plain target commits before cleanup runs', async () => {
     await toggle(true);
-    await waitFor(() => expect(finishModeChange).toHaveBeenCalled());
+    await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledWith({ mode: 'plain' });
     await waitFor(() =>
       expect(events.slice(-3)).toEqual(['flush', 'commit-target', 'finish']),
@@ -183,7 +183,7 @@ describe('encryption toggle', () => {
         expect(screen.getByRole('alert').textContent).toMatch(
           /Couldn.t (turn on|remove) password protection/,
         );
-        expect(finishModeChange).not.toHaveBeenCalled();
+        expect(finishSwitch).not.toHaveBeenCalled();
         expect(source.remove).not.toHaveBeenCalled();
         view.unmount();
       }
@@ -191,9 +191,9 @@ describe('encryption toggle', () => {
     },
   );
 
-  it('if ModeChangeLostError is thrown during cleanup, then an alert is shown and the target is kept', async () => {
-    const lost = Object.assign(new Error(), { name: 'ModeChangeLostError' });
-    jest.mocked(finishModeChange).mockRejectedValueOnce(lost);
+  it('if SwitchUndoneError is thrown during cleanup, then an alert is shown and the target is kept', async () => {
+    const lost = Object.assign(new Error(), { name: 'SwitchUndoneError' });
+    jest.mocked(finishSwitch).mockRejectedValueOnce(lost);
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -203,7 +203,7 @@ describe('encryption toggle', () => {
   });
 
   it('if cleanup fails after enabling encryption, then an alert warns about the unprotected copy', async () => {
-    jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
+    jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -264,7 +264,7 @@ describe('encryption toggle', () => {
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(switchToDatabase).not.toHaveBeenCalled();
-    expect(finishModeChange).not.toHaveBeenCalled();
+    expect(finishSwitch).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Reload Mere' })).toBeTruthy();
   });
 
@@ -284,7 +284,7 @@ describe('encryption toggle', () => {
   });
 
   it('if cleanup fails after commit, then the target is kept and reload is shown (#449.1)', async () => {
-    jest.mocked(finishModeChange).mockRejectedValueOnce(new Error());
+    jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
     await toggle(true);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(switchToDatabase).toHaveBeenCalledTimes(1);
@@ -297,7 +297,7 @@ describe('encryption toggle', () => {
     target.remove.mockRejectedValue(new Error());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(finishModeChange).not.toHaveBeenCalled();
+    expect(finishSwitch).not.toHaveBeenCalled();
     expect(source.remove).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toMatch(
       /Reload Mere before you try again/,
@@ -310,8 +310,8 @@ describe('encryption toggle', () => {
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Set Password' }));
-    await waitFor(() => expect(finishModeChange).toHaveBeenCalled());
+    await waitFor(() => expect(finishSwitch).toHaveBeenCalled());
     expect(createOtherModeDatabase).toHaveBeenCalledTimes(2);
-    expect(finishModeChange).toHaveBeenCalledTimes(1);
+    expect(finishSwitch).toHaveBeenCalledTimes(1);
   });
 });
