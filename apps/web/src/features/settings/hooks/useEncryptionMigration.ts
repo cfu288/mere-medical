@@ -81,6 +81,44 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
   }
 }
 
+async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
+  await assertIsCurrentDatabase(db);
+  if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
+    throw new UnsafeChange('diverged');
+  }
+  // Another tab can save records right before it releases its shared lock. Read
+  // them now, or the copy would miss them.
+  await syncDatabase(db);
+  assertNoDamagedRecords(db);
+}
+
+function assertNoDamagedRecords(db: AppDatabase) {
+  if (damagedRecordCount(db) > 0) {
+    throw new UnsafeChange('damaged');
+  }
+}
+
+/**
+ * Counts records saved from this tab after the copy, which the tab lock does
+ * not block and the copy would lack.
+ */
+function countWrites(db: AppDatabase) {
+  const writes = { count: 0 };
+  db.$.subscribe(() => writes.count++);
+  return writes;
+}
+
+/**
+ * Deletes the old database, and throws if an unprotected copy from before the
+ * update is still there, so the user is warned.
+ */
+async function deletePreviousDatabase(credentials: DatabaseCredentials) {
+  await finishSwitch(credentials);
+  if ((await getRxDb13DatabaseStatus())?.unprotected) {
+    throw new Error('the copy from before the update is still there');
+  }
+}
+
 type MigrationState =
   | { status: 'idle' }
   | {
@@ -206,50 +244,44 @@ export function useEncryptionMigration(onSuccess: () => void) {
       }
       const encrypting = credentials.mode === 'encrypted';
       dispatch({ type: 'START', encrypting });
-      let unswitchedTarget: AppDatabase | undefined;
+      let copyToDeleteOnFailure: AppDatabase | undefined;
 
       try {
-        if (damagedRecordCount(db) > 0) {
-          throw new UnsafeChange('damaged');
-        }
+        // Check for damaged records before taking the lock, because taking it
+        // reloads the user's other tabs.
+        assertNoDamagedRecords(db);
+        // Records with and without a password use different storage formats, so
+        // changing it copies every record into a new database, checks the copy,
+        // switches to it, and deletes the old one. Other tabs and sync must not
+        // save meanwhile, because a record saved to the old database after the
+        // copy would be lost.
         await withExclusiveTabLock(async () => {
-          let lateWrites = 0;
-          const target = await runWithSyncPaused(async () => {
-            await assertIsCurrentDatabase(db);
-            if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
-              throw new UnsafeChange('diverged');
-            }
-            // Another tab can save records right before it releases its shared
-            // lock. Read them now, or the copy would miss them.
-            await syncDatabase(db);
-            // Syncing can reveal damaged records.
-            if (damagedRecordCount(db) > 0) {
-              throw new UnsafeChange('damaged');
-            }
-            const copy = await createOtherModeDatabase(credentials);
-            unswitchedTarget = copy;
-            await copyInto(copy, allDocuments(db));
-            // withExclusiveTabLock blocks only other tabs. Watch for local
-            // writes until closeDatabase stops the source database.
-            db.$.subscribe(() => lateWrites++);
-            await assertSameContent(db, copy);
-            return copy;
-          });
+          const { copy, writesAfterCopy } = await runWithSyncPaused(
+            async () => {
+              await assertSafeToCopy(db, encrypting);
+              const copy = await createOtherModeDatabase(credentials);
+              copyToDeleteOnFailure = copy;
+              await copyInto(copy, allDocuments(db));
+              const writesAfterCopy = countWrites(db);
+              await assertSameContent(db, copy);
+              return { copy, writesAfterCopy };
+            },
+          );
+
           dispatch({ type: 'SOURCE_CLOSED' });
           await closeDatabase(db);
-          if (lateWrites > 0) {
+          if (writesAfterCopy.count > 0) {
             throw new Error(
               'records changed while encryption was being changed',
             );
           }
-          await switchToDatabase(target);
+
+          await switchToDatabase(copy);
           dispatch({ type: 'SWITCHED' });
-          unswitchedTarget = undefined;
-          await closeDatabase(target);
-          await finishSwitch(credentials);
-          if ((await getRxDb13DatabaseStatus())?.unprotected) {
-            throw new Error('the copy from before the update is still there');
-          }
+          copyToDeleteOnFailure = undefined;
+
+          await closeDatabase(copy);
+          await deletePreviousDatabase(credentials);
         });
         onSuccess();
         dispatch({ type: 'SUCCEEDED' });
@@ -260,9 +292,9 @@ export function useEncryptionMigration(onSuccess: () => void) {
           dispatch({ type: 'SWITCH_UNDONE' });
         }
         let cleanupFailed = false;
-        if (unswitchedTarget) {
+        if (copyToDeleteOnFailure) {
           try {
-            await deleteOpenDatabase(unswitchedTarget);
+            await deleteOpenDatabase(copyToDeleteOnFailure);
           } catch (e) {
             console.error(e);
             cleanupFailed = true;
