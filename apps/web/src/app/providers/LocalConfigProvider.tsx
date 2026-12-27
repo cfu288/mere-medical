@@ -55,7 +55,9 @@ const defaultLocalConfig: LocalConfig = {
  * @example const { registration_token } = getLocalConfig();
  */
 export function getLocalConfig(): LocalConfig {
-  // Outside the try: a storage error is not a bad config, see LocalConfigProvider.
+  // Let this throw if the browser blocks localStorage. With the default
+  // settings instead, Mere could look for the records in the wrong database
+  // after an update and show an empty app.
   const raw = localStorage.getItem('config');
   if (!raw) return defaultLocalConfig;
   try {
@@ -79,15 +81,11 @@ export function LocalConfigProvider(props: LocalConfigProviderProps) {
   const [config, setConfig] = useState<LocalConfig | undefined>(undefined),
     hasRun = useRef(false);
 
-  // DO NOT catch storage errors here or in getLocalConfig and fall back to the
-  // defaults. A read that silently returns the defaults would make the first
-  // start after an update look for an unencrypted database and miss the
-  // encrypted records; a save that silently fails would lose the setting the
-  // user just changed. Mere keeps records in IndexedDB, so it cannot run
-  // without site storage anyway.
   const updateLocalConfig = useCallback((config: Partial<LocalConfig>) => {
     const currentConfig = getLocalConfig();
     const newConfig = { ...currentConfig, ...config };
+    // Let this throw if the browser cannot save, so that the app does not show
+    // a change that will be gone after a reload.
     localStorage.setItem('config', JSON.stringify(newConfig));
     setConfig(newConfig);
   }, []);
