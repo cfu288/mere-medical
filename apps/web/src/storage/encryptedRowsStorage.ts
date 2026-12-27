@@ -64,7 +64,7 @@ export function getRxStorageEncryptedRows(
 ): EncryptedRowsStorage {
   // RxDB memory storage shares global state by databaseName, so each session
   // needs its own suffix.
-  const sessionId = Math.random().toString(36).slice(2, 10);
+  const sessionId = crypto.randomUUID();
   const openInstances = new Map<string, MemoryInstance[]>();
   const loadedNamespaces = new Map<string, Promise<void>>();
   // Set when a change may have reached the disk but not memory. Later saves are
