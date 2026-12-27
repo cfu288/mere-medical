@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Reads RxDB 13 documents from IndexedDB without loading RxDB 13. It migrates
-// each document to the current schema version. It never writes to IndexedDB.
+// RxDB 17 refuses to open an RxDB 13 database. Opening one with RxDB 17's
+// newer Dexie version can alter the stored data so the old release cannot open
+// it. This file reads records directly from IndexedDB without writing and
+// migrates each record to the current schema version.
 
 import type { CollectionSpec } from '../collections';
 import type { CopyBatch } from '../copyInto';

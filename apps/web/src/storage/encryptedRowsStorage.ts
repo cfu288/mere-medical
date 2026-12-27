@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// RxDB cannot sort or filter encrypted values, so queries need decrypted
+// records. This file lets RxDB query a decrypted copy in memory while storing
+// only encrypted rows on disk. It also keeps that copy up to date with saves
+// from other tabs.
 import {
   categorizeBulkWriteRows,
   createRevision,

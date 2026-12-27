@@ -1,3 +1,8 @@
+// After a crash or reload, Mere must know which database holds the records
+// and whether a copy or switch finished. Opening the wrong one could show
+// missing records or delete the good database. This file saves that answer in
+// IndexedDB and allows only the listed changes to it.
+
 import { awaitTransaction, awaitRequest } from './idb';
 
 export type EncryptionMode = 'plain' | 'encrypted';

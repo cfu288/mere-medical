@@ -1,3 +1,8 @@
+// Storing all records in one encrypted file would force every save to rewrite
+// every record. This module stores each record as its own encrypted row in
+// IndexedDB. The password only unlocks a random data key, and the key that
+// encrypts the rows is derived from that data key.
+
 import { awaitTransaction, deleteIdb, awaitRequest } from './idb';
 
 const ROW_FORMAT = 1;

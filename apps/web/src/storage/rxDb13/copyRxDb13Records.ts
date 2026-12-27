@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Copies RxDB 13 records into the new database during an update. Retries on a
-// later start if needed. Keeps the RxDB 13 database until a later start finds
-// that the new database opens with records and the old one is unchanged.
+// RxDB 17 cannot open RxDB 13 databases, so without this copy the user's
+// records would not appear after the update. This module copies them into a
+// new database and retries on a later start if needed. It keeps the RxDB 13
+// database until a later start finds that the new database opens with records
+// and the old one is unchanged.
 
 import { collectionSpecs } from '../collections';
 import { copyInto } from '../copyInto';

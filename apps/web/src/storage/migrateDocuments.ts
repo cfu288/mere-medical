@@ -1,4 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// RxDB migrates only the records in a database that it opens. The app reads
+// backup files and RxDB 13 databases without opening them in RxDB, so RxDB
+// never migrates their records. This file runs the same migration strategies
+// on those records.
+
 import type { CollectionSpec } from './collections';
 
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];

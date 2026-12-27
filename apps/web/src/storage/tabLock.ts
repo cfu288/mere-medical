@@ -1,6 +1,8 @@
-// Every open tab holds a shared lock. An exclusive operation asks other tabs
-// to reload. The browser makes reloaded tabs wait for the lock until the
-// operation finishes.
+// Turning password protection on or off, importing a backup, and starting empty
+// replace the whole database. Without a lock, replacing the database deletes
+// any record another tab saves to the old one after the copy. Every open tab
+// holds a shared lock. The tab replacing the database asks the others to
+// reload, and they wait for the lock until it finishes.
 const TAB_LOCK = 'mere-db';
 const RELOAD_CHANNEL = 'mere-app';
 const OTHER_TABS_TIMEOUT_MS = 15_000;

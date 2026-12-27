@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Decides which database is in use and changes it safely.
+// A crash or failed copy while replacing a database must not lose records.
+// Mere builds the new database beside the old one and switches to it with one
+// saved state change. It deletes the old database only after the new one opens
+// with the expected record counts.
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
