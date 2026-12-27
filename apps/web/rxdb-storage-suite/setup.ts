@@ -10,8 +10,12 @@ import { RowStore } from '../src/storage/rowStore';
 import { installFakeBrowserStorage } from '../src/test-utils/fakeBrowserStorage';
 
 /**
- * Lists RxDB cleanup tests to skip because Mere's encrypted storage keeps
- * deleted records so other tabs learn of deletions.
+ * Lists RxDB cleanup tests to skip because they expect cleanup to erase
+ * deleted records for good. In Mere's encrypted storage, each tab keeps an
+ * in-memory copy and reads rows other tabs saved since it last checked.
+ * Erasing a row leaves nothing to read, so a lagging tab keeps showing the
+ * deleted record. With RxDB's Dexie storage, tabs read the same database
+ * directly.
  */
 const NOT_SUPPORTED = [
   'should have cleaned up the deleted document',

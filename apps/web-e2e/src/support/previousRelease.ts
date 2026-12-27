@@ -14,6 +14,11 @@ type Collection = {
 };
 
 const versions = hashVersions as Record<string, Record<string, number>>;
+/**
+ * Gives the seeds and the checks the same records, so a test can compare every
+ * field after an update. The schema version is included because the previous
+ * release put it in its database and collection names.
+ */
 export const demoCollections: Collection[] = demoData.collections.map(
   (collection) => ({
     name: collection.name,
@@ -21,11 +26,17 @@ export const demoCollections: Collection[] = demoData.collections.map(
     docs: collection.docs as Record<string, unknown>[],
   }),
 );
+/** Lets a test tell a complete old copy from one that lost some records. */
 export const demoDocumentCount = demoCollections.reduce(
   (total, collection) => total + collection.docs.length,
   0,
 );
 
+/**
+ * Opens the app's origin without starting the app. IndexedDB belongs to an
+ * origin, so the old data must be written from there, and the app would start
+ * its update or create its own databases before the old data is in place.
+ */
 export async function openBlankPage(page: Page) {
   await page.route('**/__blank', (route) =>
     route.fulfill({
@@ -36,6 +47,11 @@ export async function openBlankPage(page: Page) {
   await page.goto('https://localhost:4200/__blank');
 }
 
+/**
+ * Puts the browser in the state of a user without a password who has not
+ * updated yet. It writes to IndexedDB directly because the RxDB in this build
+ * cannot create the stores that RxDB 13 left behind.
+ */
 export async function seedUnencryptedPreviousRelease(page: Page) {
   await openBlankPage(page);
   await page.evaluate(async (collections) => {
@@ -79,6 +95,12 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
   }, demoCollections);
 }
 
+/**
+ * Puts the browser in the state of a user with a password who has not updated
+ * yet. These users need their own seed because the previous release kept all
+ * their records in one encrypted file, so the update reads them another way
+ * and has to ask for the password first.
+ */
 export async function seedEncryptedPreviousRelease(
   page: Page,
   password: string,
@@ -166,11 +188,20 @@ export async function seedEncryptedPreviousRelease(
   );
 }
 
+/**
+ * Shows which databases an update created or kept, such as none for a wrong
+ * password. It lists names because opening a missing database creates it.
+ */
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>
     (await indexedDB.databases()).map((database) => database.name ?? ''),
   );
 
+/**
+ * Checks that an update leaves the old records in place until the user deletes
+ * them. The app shows records from the new database, so its screens cannot
+ * reveal that the old copy is gone.
+ */
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const names = (await indexedDB.databases())
