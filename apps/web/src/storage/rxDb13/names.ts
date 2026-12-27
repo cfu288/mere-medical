@@ -1,6 +1,6 @@
-// Locates, reads, and deletes RxDB 13 IndexedDB data. RxDB 13 stored data in
-// one Dexie database per collection and schema version, or in one LokiJS file
-// in IDBCatalog.
+// RxDB 17 cannot open RxDB 13 data, so Mere has to find, read and delete it in
+// IndexedDB directly. RxDB 13 kept one database per collection and schema
+// version, or one encrypted file in IDBCatalog.
 
 import { deleteIdb, idbExists, openExistingIdb, awaitRequest } from '../idb';
 
@@ -50,10 +50,6 @@ async function readLokiIndex<T>(
   }
 }
 
-/**
- * Returns the contents of the encrypted RxDB 13 file, still encrypted, or
- * undefined if there is none.
- */
 export async function rxDb13LokiFile(): Promise<string | undefined> {
   return (
     await readLokiIndex<{ val: string }>((index) => index.get(LOKI_FILE_KEY))
@@ -98,8 +94,9 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
 }
 
 /**
- * Lists the unencrypted RxDB 13 databases on the device, including RxDB's
- * internal one, which holds no user records.
+ * Lists the unencrypted RxDB 13 databases on the device, so Mere can check
+ * them for changes and delete them. RxDB's internal one is included so it does
+ * not stay behind, but it holds no user records.
  */
 export async function rxDb13PlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];

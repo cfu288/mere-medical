@@ -60,9 +60,9 @@ export class UpdateFailedError extends Error {
 }
 
 /**
- * Signals that another tab turned password protection on or off, so this
- * tab tried to open the wrong database during startup. Reload the page to
- * use the current setting.
+ * Thrown when password protection was turned on or off in another tab or in
+ * the RxDB 13 release, so this tab tried to open the wrong database. Reload the
+ * page to use the current setting.
  */
 export class EncryptionModeChangedError extends Error {
   constructor() {
@@ -80,15 +80,16 @@ export type OnProgress = (step: OpeningStep) => void;
 
 /**
  * Checks whether RxDB 13 records may be on the device. Returns true when it
- * cannot tell: for any encrypted file, and for an unencrypted database that
- * does not open.
+ * cannot tell, for any encrypted file and for an unencrypted database that
+ * does not open, so Mere never starts empty while old records may exist.
  */
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
-// Mere never deletes an old database that it could not read.
+// Marks an old database that Mere could not read. Mere does not delete it on
+// its own, because it may hold records that were not copied.
 const UNREADABLE = 'unreadable';
 
 async function summarizeDatabase(name: string): Promise<string> {
@@ -117,8 +118,8 @@ async function summarizeDatabase(name: string): Promise<string> {
 }
 
 /**
- * Summarizes the RxDB 13 databases so Mere can detect later whether they
- * changed after the copy.
+ * Summarizes the RxDB 13 databases so Mere can tell later whether they changed.
+ * If they did, they hold changes the copy lacks, and Mere must not delete them.
  */
 export async function rxDb13Fingerprint(
   mode: EncryptionMode,
@@ -154,10 +155,10 @@ export async function rxDb13DatabaseUnchanged(
 }
 
 /**
- * Copies the user's RxDB 13 records into a new database on the first start
- * after the update and returns it open. It leaves the old records in place.
- * It throws if the password is wrong, an old tab changes records during the
- * copy, or the copy fails.
+ * Copies the user's RxDB 13 records into a new database, because RxDB 17 cannot
+ * open the old one, and returns it open. The old records stay in place so
+ * nothing is lost if the copy fails. Throws if the password is wrong, an old
+ * tab changes records during the copy, or the copy fails.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -234,9 +235,9 @@ async function hasRecords(db: AppDatabase) {
 }
 
 /**
- * Deletes the RxDB 13 records at startup once the new database proves
- * complete and safe to keep. If anything is in doubt, it leaves them in
- * place and checks again on the next start.
+ * Deletes the RxDB 13 records at startup, because they take up space and may
+ * not be protected by the user's password. If Mere is not sure that the new
+ * database is complete, it keeps them and checks again on the next start.
  */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,

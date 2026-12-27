@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// This module reads Mere backup files and migrates records to the current
-// schemas. It writes migrated records into a database. It also exports RxDB 13
-// records when an update cannot copy them.
+// A backup file can come from an older version of Mere, so its records must be
+// brought up to date before they are saved. This file does that. It also
+// saves RxDB 13 records as a backup, so a user whose update failed can still
+// get them.
 
 import type { RxDatabase } from 'rxdb';
 import type { CollectionSpec } from './collections';
@@ -32,9 +33,10 @@ const BATCH_SIZE = 500;
 export type BackupRecords = Record<string, any[]>;
 
 /**
- * Validates an imported backup file and migrates its records to current
- * schemas without saving them. Throws if the file is not a Mere backup or
- * comes from an unknown version.
+ * Checks a backup file and brings its records up to date without saving
+ * anything, so a bad file is rejected before the user's current records are
+ * replaced. Throws if the file is not a Mere backup or comes from an unknown
+ * version.
  */
 export async function readBackup(
   dump: any,
@@ -77,8 +79,9 @@ function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
 }
 
 /**
- * Writes records from `readBackup` into an empty database to restore a
- * backup. Throws if any record is missing or differs after writing.
+ * Writes the records from `readBackup` into an empty database. Throws if any
+ * record is missing or differs after writing, so Mere does not replace the
+ * user's records with an incomplete import.
  */
 export function copyBackupInto(
   db: RxDatabase<any>,
@@ -119,8 +122,9 @@ export async function exportBackup(db: RxDatabase<any>) {
 }
 
 /**
- * Exports the RxDB 13 records on the device as a backup file that Mere can
- * import. The file is not encrypted, even if the records were.
+ * Turns the RxDB 13 records on the device into a backup file, so a user can
+ * still get records that the update did not copy. The file is not encrypted,
+ * even if the records were.
  */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,

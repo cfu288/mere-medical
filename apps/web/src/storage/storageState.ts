@@ -17,9 +17,9 @@ export type DatabaseCredentials =
   | { mode: 'encrypted'; password: string };
 
 /**
- * Summarizes the RxDB 13 data so Mere can tell later whether it changed. It has
- * one entry per unencrypted database, or a single 'file' entry for the
- * encrypted file.
+ * Summarizes the RxDB 13 data so Mere can tell later whether it changed,
+ * because changed data must not be deleted. It has one entry per unencrypted
+ * database, or a single 'file' entry for the encrypted file.
  */
 export type Fingerprint = Record<string, string>;
 
@@ -34,27 +34,31 @@ export type RxDb13Database = {
 };
 
 /**
- * Records which database holds the user's records and whether a copy or
- * switch into it has finished.
+ * Says which database holds the user's records and whether a copy or switch
+ * into it has finished, so the next start opens the right one even after a
+ * crash.
  */
 export type StorageState = DatabaseId &
   // Records may be only partly copied, so the next start deletes this
   // database and copies again.
   (| {
         phase: 'copying';
-        // Counts copies that started but did not finish. Mere shows the
-        // recovery screen after two.
+        // Counts copies that started but did not finish. After two, Mere shows the
+        // recovery screen, so the user is not stuck with a copy that fails
+        // on every start.
         attempts: number;
       }
-    // Mere just switched to this database. The next open checks the counts
-    // and goes back to `previous` if they differ.
+    // Mere just switched to this database, and a crash may have lost some
+    // of its records. The next open checks the counts and goes back to
+    // `previous` if they differ.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
         previous: DatabaseId;
         rxDb13Database?: RxDb13Database;
       }
-    // The database is complete and in use.
+    // No copy or switch is unfinished, so the next start just opens this
+    // database.
     | { phase: 'ready'; rxDb13Database?: RxDb13Database }
   );
 
@@ -65,7 +69,9 @@ export type StorageAction =
   | { type: 'COPY_POSTPONED' }
   // The user asked to try again, so the attempt count starts over.
   | { type: 'COPY_RETRIED' }
-  // The old records are now in the other encryption mode.
+  // The user turned password protection on or off in the RxDB 13 release
+  // before the copy finished, so the records to copy are now in the other
+  // mode.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -95,9 +101,10 @@ export class UnknownStorageStateError extends Error {
 }
 
 /**
- * Computes the next storage state for an action without saving anything. Pass
- * undefined when this version has never run on the device. It throws if the
- * action does not fit the current state.
+ * Computes the next storage state without saving it. It throws if the action
+ * does not fit the current state, because a wrong state could make Mere open
+ * or delete the wrong database. Pass undefined when this version has never
+ * run on the device.
  */
 export function storageStateReducer(
   state: StorageState | undefined,
@@ -220,8 +227,9 @@ function openStateIdb(): Promise<IDBDatabase> {
 }
 
 /**
- * Reads the saved storage state from IndexedDB. It returns undefined if this
- * version of Mere has never opened a database on this device.
+ * Reads which database holds the user's records. Returns undefined if this
+ * version of Mere has never opened one on this device, so startup knows to
+ * look for RxDB 13 records.
  */
 export async function readStorageState(): Promise<StorageState | undefined> {
   const db = await openStateIdb();

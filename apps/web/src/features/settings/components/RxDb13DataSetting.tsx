@@ -1,5 +1,7 @@
-// This component renders a Settings row when RxDB 13 databases remain on the
-// device. Users can download uncopied records or delete the old databases.
+// Mere keeps a user's RxDB 13 databases until it is safe to delete them. This
+// Settings row lets the user download records that were not copied, or delete
+// the old databases, which take up space and may not be protected by the
+// password.
 
 import { useEffect, useState } from 'react';
 import { useRunWithErrorMessage } from '../../../shared/hooks/useRunWithErrorMessage';

@@ -8,9 +8,9 @@ const COUNT_RETRY_MS = 1000;
 const MAX_UNANSWERED_COUNTS = 8;
 
 /**
- * Signals that a tab running the RxDB 13 release changed records while the
- * update copied them. The update discards the copy and runs again on the next
- * start.
+ * Thrown when a tab running the RxDB 13 release changed records during the
+ * copy. The copy may lack those changes, so the update discards it and copies
+ * again on the next start.
  */
 export class OldTabChangedRecordsError extends Error {
   constructor() {
@@ -75,9 +75,10 @@ function countOldTabs(): Promise<number | null> {
 }
 
 /**
- * Checks for open tabs running the RxDB 13 release before Mere deletes old
- * records. Returns true if the service worker does not answer, but false if
- * none is registered.
+ * Checks for tabs running the RxDB 13 release before Mere deletes old records,
+ * because such a tab may still be using them. Returns true if the service
+ * worker does not answer, so Mere keeps the records when it cannot tell.
+ * Returns false if there is no service worker to ask.
  */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;

@@ -1,4 +1,6 @@
-// Registers the schema and migration strategies for each database collection.
+// Lists every collection's schema and migration steps in one place, because
+// opening a database, importing a backup and copying RxDB 13 records must all
+// use the same ones.
 
 import { ClinicalDocumentSchema } from '../models/clinical-document/ClinicalDocument.collection';
 import { ClinicalDocumentMigrations } from '../models/clinical-document/ClinicalDocument.migration';

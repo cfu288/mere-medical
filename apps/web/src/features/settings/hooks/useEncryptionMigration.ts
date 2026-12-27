@@ -176,9 +176,10 @@ export function encryptionMigrationReducer(
 }
 
 /**
- * Turns password protection on or off in settings by copying all records to a
- * new database. `migrate` reloads on success and never throws, so show
- * `error`. If `needsReload` is true, reload the page before trying again.
+ * Turns password protection on or off by copying all records to a new database,
+ * so a failed change leaves the current one intact. `migrate` never throws, so
+ * show `error` or the user will not know it failed. If `needsReload` is true,
+ * reload the page first, because `migrate` does nothing until then.
  */
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
@@ -208,8 +209,8 @@ export function useEncryptionMigration(onSuccess: () => void) {
           if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
             throw new UnsafeChange('diverged');
           }
-          // Read writes that another tab committed right before releasing its
-          // shared lock.
+          // Another tab can save records right before it releases its shared
+          // lock. Read them now, or the copy would miss them.
           await syncDatabase(db);
           // Syncing can reveal damaged records.
           if (damagedRecordCount(db) > 0) throw new UnsafeChange('damaged');

@@ -35,9 +35,9 @@ const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
 /**
- * RxDB storage adapter that adds cross-tab sync controls for the database.
- * Call `sync` to load saves from other tabs, and call `stop` when closing to
- * end background listening for them.
+ * Adds two controls that RxDB's storage does not have. Call `sync` before
+ * copying the database, or the copy can miss saves from other tabs. Call `stop`
+ * when closing it, or it keeps checking for saves in the background.
  */
 export type EncryptedRowsStorage = RxStorage<any, any> & {
   stop: () => void;
@@ -54,9 +54,10 @@ function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
 }
 
 /**
- * Lets RxDB use an open RowStore as its storage. Queries read a decrypted copy
- * in memory, and saves go to the encrypted disk copy first. If a save reaches
- * the disk but not memory, all later saves fail until the page reloads.
+ * Lets RxDB search a decrypted copy in memory while only encrypted records are
+ * on disk. Saves go to disk first, so a record never appears saved when it is
+ * not. If a save reaches the disk but not memory, later saves fail until the
+ * page reloads, because the two copies no longer match.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,
@@ -66,8 +67,9 @@ export function getRxStorageEncryptedRows(
   const sessionId = Math.random().toString(36).slice(2, 10);
   const openInstances = new Map<string, MemoryInstance[]>();
   const loadedNamespaces = new Map<string, Promise<void>>();
-  // Holds the error when a save reached the disk but not memory.
-  // Saves stop until the page reloads.
+  // Set when a change may have reached the disk but not memory. Later saves are
+  // refused until the page reloads, because they would be checked against
+  // out-of-date records.
   let writeFailure: Error | undefined;
   const writeLock = `mere-rows-write:${store.name}`;
   const channel = new BroadcastChannel(`mere-rows:${store.name}`);

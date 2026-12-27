@@ -26,9 +26,9 @@ export type StartupAction =
   | { type: 'OPEN_FAILED'; error: unknown };
 
 /**
- * Converts a database-opening error into a user-facing message during app
- * startup. Pass the active encryption mode so unknown errors produce an
- * accurate fallback message.
+ * Tells the user why the database did not open and what to do next, which the
+ * raw error does not say. Pass the encryption mode, because the message for
+ * an unknown error depends on it.
  */
 export function getOpenErrorMessage(
   err: unknown,

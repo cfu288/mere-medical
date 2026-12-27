@@ -1,5 +1,6 @@
-// Jest uses this setup to run RxDB's own storage tests against Mere's
-// encrypted storage.
+// RxDB's storage tests ask a config file which storage to test. This file
+// gives them Mere's encrypted storage, to check that it behaves the way RxDB
+// expects.
 import type { RxStorageInstanceCreationParams } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { setConfig } from 'rxdb/plugins/test-utils';

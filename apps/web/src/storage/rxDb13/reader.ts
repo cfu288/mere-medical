@@ -165,8 +165,9 @@ async function listedVersions(loki: any | undefined) {
 }
 
 /**
- * Reads RxDB 13 records in batches during an upgrade and migrates them to
- * the current schemas without altering the source data. It throws
+ * Reads the RxDB 13 records and brings them up to date without changing the old
+ * data, so the update can run again if it fails. It returns them in batches so
+ * the copy can check and report progress as it goes. Throws
  * `RxDb13PasswordError` if the password is wrong.
  */
 export async function streamRxDb13Records(

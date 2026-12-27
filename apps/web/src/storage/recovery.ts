@@ -1,6 +1,6 @@
-// Provides recovery helpers when copying RxDB 13 records fails or leaves old
-// databases on the device. The recovery screen and Settings call them to retry
-// the copy, download old records, start empty, or delete RxDB 13 databases.
+// Some RxDB 13 records may not be copied, or may stay on the device after the
+// update. This file lets the user try the copy again, download those records,
+// start with no records, or delete the old databases.
 
 import { exportRxDb13Backup } from './backup';
 import { collectionSpecs } from './collections';
@@ -38,8 +38,9 @@ export async function resetCopyAttempts(): Promise<void> {
 }
 
 /**
- * Downloads the RxDB 13 records on the device as a backup file. The file is
- * not password protected, even if the records were.
+ * Downloads the RxDB 13 records as a backup file, so a user can keep or
+ * import records that the update did not copy. The file is not password
+ * protected, even if the records were, so tell the user.
  */
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
@@ -53,9 +54,10 @@ export async function downloadRxDb13Records(
 }
 
 /**
- * Makes Mere start without the RxDB 13 records after a failed update. Reload
- * the page afterwards. The old records stay on the device, and it does nothing
- * if Mere already has a working database.
+ * Lets a user whose RxDB 13 records cannot be copied use Mere anyway, for
+ * example to import a backup. Reload the page afterwards to open the empty
+ * database. The old records stay on the device, and nothing changes if Mere
+ * already has a working database.
  */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
@@ -67,8 +69,9 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Permanently deletes all RxDB 13 records on the device after an update, even
- * those never copied. Ask the user before calling this.
+ * Lets a user delete old records that Mere kept because it could not tell
+ * whether deleting them was safe. Ask the user first, because this also
+ * deletes records that were never copied, and they cannot be recovered.
  */
 export async function deleteRxDb13Databases(): Promise<void> {
   await deleteRxDb13Plain();
@@ -79,9 +82,10 @@ export async function deleteRxDb13Databases(): Promise<void> {
 }
 
 /**
- * Checks whether an unencrypted copy made by this version of Mere remains
- * after the user turned password protection on. `getRxDb13DatabaseStatus`
- * checks for RxDB 13 copies.
+ * Checks for an unencrypted copy made by this version of Mere after the
+ * user turned password protection on, so the app can warn that the password
+ * does not protect it. RxDB 13 copies are checked by
+ * `getRxDb13DatabaseStatus`.
  */
 export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
   return (
@@ -92,9 +96,10 @@ export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
 }
 
 /**
- * Describes RxDB 13 records left on the device. `uncopiedMode` is the kind of
- * old database that may hold records missing from the new one. `unprotected`
- * means that the user has a password now, but unencrypted old records remain.
+ * Tells the app what to warn the user about. `uncopiedMode` is set when old
+ * records may be missing from the new database. `unprotected` means the user
+ * has a password now, but unencrypted old records remain that anyone using
+ * the device could read.
  */
 export type RxDb13DatabaseStatus = {
   uncopiedMode?: EncryptionMode;
@@ -102,8 +107,10 @@ export type RxDb13DatabaseStatus = {
 };
 
 /**
- * Checks for RxDB 13 records left on the device after an update. Returns
- * `undefined` if none remain.
+ * Checks for RxDB 13 records left on the device, so the app can warn the
+ * user about records that were not copied or that the password does not
+ * protect. Returns `undefined` if there are none, or if Mere has not saved
+ * its storage state yet.
  */
 export async function getRxDb13DatabaseStatus(): Promise<
   RxDb13DatabaseStatus | undefined

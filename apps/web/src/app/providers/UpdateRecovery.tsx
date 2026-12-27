@@ -1,5 +1,6 @@
-// Renders the recovery screen when copying RxDB 13 records fails on this
-// device.
+// Without this screen, a user whose RxDB 13 records cannot be copied could not
+// get past startup. It lets them try again, download the old records, or start
+// with no records.
 
 import { useState } from 'react';
 import {

@@ -22,8 +22,9 @@ export class OtherTabsOpenError extends Error {
 }
 
 /**
- * Marks this tab as using the database. Call it at startup before opening the
- * database. It waits while another tab is replacing the database.
+ * Marks this tab as using the database, so no other tab replaces it while this
+ * tab may save to it. Call it before opening the database, or records saved
+ * here could be lost. It waits while another tab is replacing the database.
  */
 export function acquireSharedTabLock(): Promise<void> {
   if (releaseSharedLock) return Promise.resolve();
@@ -36,8 +37,9 @@ export function acquireSharedTabLock(): Promise<void> {
 }
 
 /**
- * Lets other tabs reload this tab before they replace the database. Call it
- * once when the app loads.
+ * Reloads this tab when another tab is about to replace the database. Without
+ * it, this tab would keep the database in use and the other tab would give up.
+ * Call it once when the app loads.
  */
 export function listenForReload(): void {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -47,9 +49,10 @@ export function listenForReload(): void {
 }
 
 /**
- * Runs a whole-database replacement, like a backup import, with no other Mere
- * tab using it. It reloads other tabs and throws OtherTabsOpenError without
- * running it if one stays open; it does not stop saves from this same tab.
+ * Runs an operation that replaces the whole database, such as a backup import,
+ * while no other tab uses it, so records saved in another tab are not lost.
+ * It reloads the other tabs and throws OtherTabsOpenError without running the
+ * operation if one stays open. It does not stop saves from this tab.
  */
 export async function withExclusiveTabLock<T>(
   operation: () => Promise<T>,

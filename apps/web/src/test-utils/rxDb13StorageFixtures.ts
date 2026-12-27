@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Writes raw IndexedDB test fixtures that match RxDB 13 storage formats. Tests
-// use these helpers to create plain Dexie stores and password-protected LokiJS
-// databases without running RxDB 13.
+// RxDB 13 is no longer installed, so tests cannot use it to create old data.
+// These helpers write the same databases directly, both unencrypted and
+// password-protected.
 
 import { awaitRequest } from '../storage/idb';
 import { rxDb13DexieIdb } from '../storage/rxDb13/names';
@@ -28,8 +28,9 @@ async function writeStore(
 }
 
 /**
- * Writes one unencrypted RxDB 13 collection to IndexedDB. Pass `listed` as
- * `false` for a leftover collection that RxDB 13 no longer used.
+ * Writes one unencrypted RxDB 13 collection for a test to copy. Pass `listed`
+ * as `false` for a leftover collection that RxDB 13 no longer used, to check
+ * that its removed records do not come back.
  */
 export async function rxDb13PlainCollection(
   collection: string,
@@ -60,8 +61,9 @@ export async function rxDb13PlainCollection(
 }
 
 /**
- * Writes an encrypted RxDB 13 file to IndexedDB. Key each collection by its
- * name and schema version, such as `user_documents-0`.
+ * Writes a password-protected RxDB 13 file for a test to copy. Name each
+ * collection with its schema version, such as `user_documents-0`, because the
+ * copy finds collections by that name.
  */
 export async function rxDb13EncryptedFile(
   password: string,

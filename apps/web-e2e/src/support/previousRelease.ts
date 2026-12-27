@@ -95,8 +95,8 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
 
 /**
  * Stores the demo data the way RxDB 13 did for a user with a password, in one
- * encrypted file, so a test can check that the update keeps every record. Call
- * it before opening the app.
+ * encrypted file, so a test can check that the update keeps every record.
+ * Call it before opening the app, because opening the app starts the update.
  */
 export async function seedEncryptedPreviousRelease(
   page: Page,
@@ -187,7 +187,8 @@ export async function seedEncryptedPreviousRelease(
 
 /**
  * Lists the databases in the browser so update tests can check which ones an
- * update created or kept. Call this only after navigating to the app's origin.
+ * update created or kept. Go to the app's address first, because a browser
+ * lists only the databases of the open page's address.
  */
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>

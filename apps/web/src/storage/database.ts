@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Opens, closes, and deletes a single Mere database. This module selects the
-// RxDB storage for each encryption mode: Dexie for plain databases and
-// encrypted rows for encrypted ones.
+// Opens, closes, and deletes unencrypted and password-protected databases.
+// They are stored in different ways, so this file hides which storage each
+// one uses from the rest of the app.
 
 import {
   addRxPlugin,
@@ -152,8 +152,9 @@ export async function collectionCounts(
 }
 
 /**
- * Returns the number of records that failed to decrypt and are missing from
- * the app. Always returns 0 for databases without password protection.
+ * Counts the records that failed to decrypt and are missing from the app, so
+ * Mere can warn the user and refuse changes that would delete them for good.
+ * Always 0 for databases without password protection.
  */
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
@@ -163,9 +164,10 @@ export const damagedRecordCount = (db: AppDatabase) =>
  * before switching to a new database, because the old copy is then deleted.
  */
 export async function flushDatabase(db: AppDatabase) {
-  // RxDB does not ask the browser to flush plain records to disk. An empty
-  // strict transaction in each database flushes the earlier writes. Encrypted
-  // databases already flush on every save.
+  // RxDB does not ask the browser to flush plain records to disk, so a crash
+  // could lose them. Writing and deleting a marker in a strict transaction
+  // flushes the earlier writes too. Encrypted databases already flush on
+  // every save.
   if (isEncrypted(db)) return;
   const prefix = plainIdbPrefix(db.name);
   const names = [
