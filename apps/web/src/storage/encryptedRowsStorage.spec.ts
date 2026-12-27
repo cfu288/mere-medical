@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { waitFor } from '@testing-library/react';
-import { createRxDatabase, type RxDatabase } from 'rxdb';
+import { addRxPlugin, createRxDatabase, type RxDatabase } from 'rxdb';
+import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
+import { RxStorageInstanceMemory } from 'rxdb/plugins/storage-memory';
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,
 } from './encryptedRowsStorage';
 import { RowStore } from './rowStore';
+
+addRxPlugin(RxDBMigrationSchemaPlugin);
 
 const schema = {
   version: 0,
@@ -26,7 +30,17 @@ type Tab = {
 };
 let tabs: Tab[] = [];
 
-async function openTab(): Promise<Tab> {
+const notes = { schema };
+const notesWithAuthor = {
+  schema: {
+    ...schema,
+    version: 1,
+    properties: { ...schema.properties, author: { type: 'string' } },
+  },
+  migrationStrategies: { 1: (doc: any) => ({ ...doc, author: 'unknown' }) },
+};
+
+async function openTab(collection: any = notes): Promise<Tab> {
   const store = (await RowStore.open('spec', 'pw', {
     create: true,
   })) as RowStore;
@@ -36,7 +50,7 @@ async function openTab(): Promise<Tab> {
     storage,
     multiInstance: false,
   });
-  await db.addCollections({ notes: { schema } });
+  await db.addCollections({ notes: collection });
   const tab = { db, store, storage };
   tabs.push(tab);
   return tab;
@@ -173,6 +187,46 @@ describe('encrypted rows storage', () => {
     await closeTab(tab);
 
     expect(await texts(await openTab())).toEqual([]);
+  });
+
+  it('converts the saved records when a record type changes', async () => {
+    const before = await openTab();
+    await before.db.notes.bulkInsert([
+      { id: 'a', text: 'one' },
+      { id: 'b', text: 'two' },
+      { id: 'c', text: 'deleted' },
+    ]);
+    await before.db.notes.bulkRemove(['c']);
+    await closeTab(before);
+
+    await closeTab(await openTab(notesWithAuthor));
+    const reopened = await openTab(notesWithAuthor);
+
+    const docs = await reopened.db.notes.find({ sort: [{ id: 'asc' }] }).exec();
+    expect(docs.map((doc: any) => [doc.id, doc.text, doc.author])).toEqual([
+      ['a', 'one', 'unknown'],
+      ['b', 'two', 'unknown'],
+    ]);
+    expect(reopened.store.stats.damagedRecords).toBe(0);
+  });
+
+  it('refuses more saves when memory fails after the disk write, and loses nothing', async () => {
+    const tab = await openTab();
+    await tab.db.notes.insert({ id: 'a', text: 'one' });
+    const memoryWrite = jest
+      .spyOn(RxStorageInstanceMemory.prototype, 'bulkWrite')
+      .mockRejectedValueOnce(new Error('memory failed'));
+
+    await expect(tab.db.notes.insert({ id: 'b', text: 'two' })).rejects.toThrow(
+      'memory failed',
+    );
+    memoryWrite.mockRestore();
+    await expect(
+      tab.db.notes.insert({ id: 'c', text: 'three' }),
+    ).rejects.toThrow('memory failed');
+
+    await closeTab(tab);
+    expect(await texts(await openTab())).toEqual(['one', 'two']);
   });
 
   it('can save again after a write that the disk refused', async () => {
