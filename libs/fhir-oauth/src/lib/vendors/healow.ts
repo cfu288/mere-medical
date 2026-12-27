@@ -269,6 +269,7 @@ export function createHealowClientWithProxy(
 export function createHealowClientConfidential(
   apiEndpoints: HealowApiEndpoints,
 ): HealowClient {
+  const getHeaders = apiEndpoints.headers ?? (() => ({}));
   return {
     initiateAuth,
 
@@ -283,7 +284,7 @@ export function createHealowClientConfidential(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...apiEndpoints.headers?.(),
+          ...getHeaders(),
         },
         body: JSON.stringify({
           code,
@@ -308,7 +309,7 @@ export function createHealowClientConfidential(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...apiEndpoints.headers?.(),
+          ...getHeaders(),
         },
         body: JSON.stringify({
           refresh_token: tokens.refreshToken,

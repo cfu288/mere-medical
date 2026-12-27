@@ -256,7 +256,7 @@ export async function startCapabilityStatementExtractionForVendor(
   const fetchable = documents.filter((row) => isHttpsUrl(row.url));
   const capabilityHeaders = {
     Accept: FHIR_ACCEPT,
-    ...adapter.capabilityHeaders?.(),
+    ...(adapter.capabilityHeaders ? adapter.capabilityHeaders() : {}),
   };
   console.log(
     `${vendor} ${fhirVersion}: ${fetchable.length} capability documents to fetch`,

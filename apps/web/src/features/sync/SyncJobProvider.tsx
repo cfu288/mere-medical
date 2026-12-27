@@ -22,7 +22,7 @@ import * as VA from '../../services/fhir/VA';
 import * as Healow from '../../services/fhir/Healow';
 import * as Athena from '../../services/fhir/Athena';
 import * as NextGen from '../../services/fhir/NextGen';
-import { SyncContext } from '../../services/fhir/sync';
+import { SyncContext, VendorSync } from '../../services/fhir/sync';
 import { from, ReplaySubject, Subject } from 'rxjs';
 import {
   newSyncJobQueue,
@@ -44,6 +44,15 @@ import {
   recordSyncError,
 } from '../../services/fhir/ConnectionService';
 
+async function refreshVendorToken<C extends AnyConnectionDocument>(
+  vendor: VendorSync<C>,
+  ctx: SyncContext<C>,
+) {
+  if (vendor.refreshToken) {
+    await vendor.refreshToken(ctx);
+  }
+}
+
 /**
  * Refreshes the connection's tokens when needed and returns the context to
  * sync with; the context passed in predates the refresh and must not be used.
@@ -52,28 +61,28 @@ async function refreshIfNeeded(ctx: SyncContext): Promise<SyncContext> {
   const document = ctx.document;
   switch (document.source) {
     case 'epic':
-      await Epic.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Epic.sync, { ...ctx, document });
       break;
     case 'cerner':
-      await Cerner.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Cerner.sync, { ...ctx, document });
       break;
     case 'healow':
-      await Healow.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Healow.sync, { ...ctx, document });
       break;
     case 'veradigm':
-      await Veradigm.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Veradigm.sync, { ...ctx, document });
       break;
     case 'athena':
-      await Athena.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Athena.sync, { ...ctx, document });
       break;
     case 'va':
-      await VA.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(VA.sync, { ...ctx, document });
       break;
     case 'onpatient':
-      await OnPatient.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(OnPatient.sync, { ...ctx, document });
       break;
     case 'nextgen':
-      await NextGen.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(NextGen.sync, { ...ctx, document });
       break;
     default:
       return assertNever(document);

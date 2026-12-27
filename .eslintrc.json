@@ -10,7 +10,11 @@
           "error",
           {
             "enforceBuildableLibDependency": true,
-            "allow": ["../../playwright.config.base"],
+            "allow": [
+              "../../playwright.config.base",
+              "../../../web/src/assets/demo.json",
+              "../../../web/src/storage/schemaHashVersions.json"
+            ],
             "depConstraints": [
               {
                 "sourceTag": "*",
@@ -29,7 +33,14 @@
         "@typescript-eslint/consistent-type-definitions": "off",
         "@typescript-eslint/no-extra-semi": "error",
         "no-extra-semi": "off",
-        "curly": ["warn", "all"]
+        "curly": ["warn", "all"],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[optional=true]",
+            "message": "Do not call a function with ?.(). Check for it with an if, or give it a default."
+          }
+        ]
       }
     },
     {
@@ -38,7 +49,14 @@
       "rules": {
         "@typescript-eslint/no-extra-semi": "error",
         "no-extra-semi": "off",
-        "curly": ["warn", "all"]
+        "curly": ["warn", "all"],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[optional=true]",
+            "message": "Do not call a function with ?.(). Check for it with an if, or give it a default."
+          }
+        ]
       }
     }
   ]

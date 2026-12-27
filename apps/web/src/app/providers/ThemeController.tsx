@@ -25,7 +25,9 @@ export function ThemeController() {
   const { theme } = useLocalConfig();
 
   useEffect(() => {
-    const media = window.matchMedia?.(DARK_COLOR_SCHEME_QUERY);
+    const media = window.matchMedia
+      ? window.matchMedia(DARK_COLOR_SCHEME_QUERY)
+      : undefined;
     const apply = () => applyTheme(resolveTheme(theme, !!media?.matches));
     apply();
     if (!media) {

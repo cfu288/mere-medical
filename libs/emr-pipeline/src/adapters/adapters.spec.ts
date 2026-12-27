@@ -86,7 +86,8 @@ describe('vendor adapters', () => {
 
   it('sends the epic client id header', () => {
     process.env['EPIC_CLIENT_ID'] = 'client-123';
-    expect(adapterFor('epic').capabilityHeaders?.()).toEqual({
+    const { capabilityHeaders = () => ({}) } = adapterFor('epic');
+    expect(capabilityHeaders()).toEqual({
       'Epic-Client-ID': 'client-123',
     });
     delete process.env['EPIC_CLIENT_ID'];
@@ -94,9 +95,8 @@ describe('vendor adapters', () => {
 
   it('refuses to build epic headers without a client id', () => {
     delete process.env['EPIC_CLIENT_ID'];
-    expect(() => adapterFor('epic').capabilityHeaders?.()).toThrow(
-      'EPIC_CLIENT_ID is not set',
-    );
+    const { capabilityHeaders = () => ({}) } = adapterFor('epic');
+    expect(() => capabilityHeaders()).toThrow('EPIC_CLIENT_ID is not set');
   });
 
   it('refuses to crawl a directory whose env variable is not set', () => {

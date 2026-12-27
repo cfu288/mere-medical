@@ -8,7 +8,9 @@ import {
 } from './LocalConfigProvider';
 
 // The provider's update function, for calling outside an event handler.
-const captured: { update?: ReturnType<typeof useUpdateLocalConfig> } = {};
+const captured: { update: ReturnType<typeof useUpdateLocalConfig> } = {
+  update: () => undefined,
+};
 
 function ConfigView() {
   const config = useLocalConfig();
@@ -105,7 +107,7 @@ describe('LocalConfigProvider', () => {
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(storageError);
 
     expect(() =>
-      act(() => captured.update?.({ use_encrypted_database: true })),
+      act(() => captured.update({ use_encrypted_database: true })),
     ).toThrow('The operation is insecure.');
     expect(await renderedConfig()).toEqual(before);
   });
