@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB only runs migrations when it opens a database; backups and RxDB 13 databases are read raw.
+// RxDB only runs migrations when it opens a database; backups and RxDB 13
+// databases are read directly without RxDB.
 
 import type { CollectionSpec } from './collections';
 
@@ -37,7 +38,10 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
   return migrated;
 }
 
-/** Pass the newest schema version first when sharing `seenKeys` across versions. */
+/**
+ * Pass the newest schema version first when sharing `seenKeys` across versions,
+ * because only the first document for each primary key is kept.
+ */
 export async function migrateDocuments(
   spec: CollectionSpec,
   from: number,

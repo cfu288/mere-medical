@@ -61,7 +61,10 @@ export const RxDbContext = React.createContext<
 
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
-/** Closes `db` on success; callers must reload the page afterwards. */
+/**
+ * Pause sync before calling; closes `db` on success, so reload the page
+ * afterwards.
+ */
 export async function handleJSONDataImport(
   jsonString: string,
   db: RxDatabase<DatabaseCollections>,
@@ -125,7 +128,6 @@ function getRecordWarnings(
       'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
     );
   } else if (rxDb13Database?.uncopiedMode) {
-    // Skip when `unprotected` is already shown; both point to the same Settings section.
     warnings.push(
       'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
     );
@@ -250,7 +252,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
   };
 
   useEffect(() => {
-    // Browsers only allow encryption and tab locks in secure contexts; the demo doesn't need either.
     if (IS_DEMO === 'enabled') {
       openDemo();
     } else if (window.isSecureContext === false) {

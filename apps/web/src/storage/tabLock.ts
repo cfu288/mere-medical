@@ -1,4 +1,3 @@
-// Replacing the whole database would drop any record another tab saves after the copy.
 const TAB_LOCK = 'mere-db';
 const RELOAD_CHANNEL = 'mere-app';
 const OTHER_TABS_TIMEOUT_MS = 15_000;
@@ -14,7 +13,11 @@ export class OtherTabsOpenError extends Error {
   }
 }
 
-/** Must be held before opening the database, or records saved here can be lost during a replacement. */
+/**
+ * Must be held before opening the database, or records saved here can be lost
+ * during a replacement. Held until this tab closes or reloads, or until
+ * `withExclusiveTabLock` temporarily releases it.
+ */
 export function acquireSharedTabLock(): Promise<void> {
   if (releaseSharedLock) {
     return Promise.resolve();
@@ -38,6 +41,11 @@ export function listenForReload(): void {
   };
 }
 
+/**
+ * Asks other open tabs to reload so they drop their shared locks, then runs
+ * `operation` under an exclusive lock. Throws `OtherTabsOpenError` if any tab
+ * fails to close or reload within `timeoutMs`.
+ */
 export async function withExclusiveTabLock<T>(
   operation: () => Promise<T>,
   timeoutMs = OTHER_TABS_TIMEOUT_MS,

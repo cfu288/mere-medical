@@ -102,7 +102,6 @@ function countWrites(db: AppDatabase) {
   return writes;
 }
 
-/** Verifies the switch and deletes the old database now instead of waiting for reload. */
 async function deletePreviousDatabase(credentials: DatabaseCredentials) {
   await finishSwitch(credentials);
   if ((await getRxDb13DatabaseStatus())?.unprotected) {
@@ -227,19 +226,17 @@ export function useEncryptionMigration(onSuccess: () => void) {
 
       try {
         assertNoDamagedRecords(db);
-        // Plain and encrypted modes use separate IndexedDB stores. Toggling a password
-        // copies every record to a new database, and the tab lock keeps other tabs from
-        // writing after the copy or opening the wrong database mid-switch.
+        // Lock out other tabs so none write after the copy or open the
+        // wrong database mid-switch.
         await withExclusiveTabLock(async () => {
-          // runWithSyncPaused only resumes sync if this throws, leaving it paused until
-          // reload on success. Keep db open until it returns.
+          // Keep db open until runWithSyncPaused returns; on failure, resumed
+          // sync jobs still use db.
           const { copy, writesAfterCopy } = await runWithSyncPaused(
             async () => {
               await assertSafeToCopy(db, encrypting);
               const copy = await createOtherModeDatabase(credentials);
               copyToDeleteOnFailure = copy;
               await copyInto(copy, allDocuments(db));
-              // Watch for writes that land between copyInto finishing and db closing.
               const writesAfterCopy = countWrites(db);
               await assertSameContent(db, copy);
               return { copy, writesAfterCopy };
@@ -259,7 +256,8 @@ export function useEncryptionMigration(onSuccess: () => void) {
           dispatch({ type: 'SWITCHED' });
           copyToDeleteOnFailure = undefined;
 
-          // RxDB cannot open the same database twice, and `deletePreviousDatabase` reopens it.
+          // deletePreviousDatabase reopens copy; RxDB allows only one open
+          // instance per tab.
           await closeDatabase(copy);
           await deletePreviousDatabase(credentials);
         });

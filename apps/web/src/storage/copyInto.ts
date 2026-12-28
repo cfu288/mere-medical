@@ -26,7 +26,10 @@ export function containsEveryField(stored: unknown, source: unknown): boolean {
   return stored === source;
 }
 
-/** Delete `target` if this throws; partial writes are not rolled back. */
+/**
+ * `target` must start empty. Delete `target` if this throws; partial writes
+ * are not rolled back.
+ */
 export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,
@@ -61,7 +64,8 @@ export async function copyInto(
     writtenTotal += docs.length;
     onProgress(writtenTotal);
   }
-  // Dexie's findByIds can still return records that queries miss when an indexed field is missing.
+  // Looking up by ID still finds records with missing indexed fields, even
+  // though queries using the affected index miss them.
   for (const [name, writtenCount] of writtenCounts) {
     const foundCount = await target.collections[name].count().exec();
     if (foundCount !== writtenCount) {

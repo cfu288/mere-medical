@@ -117,7 +117,7 @@ the storage refuses attachments.
 
 - `openDatabase.ts` — entry point; runs startup flow, confirms or undoes
   changes, and switches databases.
-- `database.ts` — opens (`openDatabase`, creating a missing database), flushes,
+- `database.ts` — opens (`openDatabaseInSlot`, creating a missing database), flushes,
   closes, and deletes a database.
 - `storageState.ts` — reads, validates, and durably transitions storage state.
 - `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.

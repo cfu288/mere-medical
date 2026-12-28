@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 17 cannot open RxDB 13's databases. Startup uses this module to copy
-// old records into a new database and clean up the old copy later.
 
 import { collectionSpecs } from '../collections';
 import { copyInto } from '../copyInto';
@@ -10,7 +8,7 @@ import {
   damagedRecordCount,
   deleteDatabase,
   flushDatabase,
-  openDatabase,
+  openDatabaseInSlot,
   type AppDatabase,
 } from '../database';
 import { awaitRequest, openExistingIdb } from '../idb';
@@ -121,7 +119,8 @@ const isSameFingerprint = (a: Fingerprint, b: Fingerprint) =>
   Object.entries(a).every(([name, summary]) => b[name] === summary);
 
 /**
- * Checks whether the old RxDB 13 data still matches what was copied, in case an older tab or rollback modified it.
+ * Checks that any remaining RxDB 13 data still matches what was copied;
+ * databases that are already gone are treated as unchanged.
  */
 export async function rxDb13DatabaseUnchanged(
   copiedDatabase: RxDb13Database,
@@ -134,7 +133,9 @@ export async function rxDb13DatabaseUnchanged(
 }
 
 /**
- * Called during startup to copy RxDB 13 records into slot 0 of the new database.
+ * Copies RxDB 13 records into slot 0, replacing any partial copy from an
+ * earlier attempt. Throws `UpdateFailedError` on a non-password read error or
+ * after `MAX_ATTEMPTS` failed copies.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -163,7 +164,8 @@ export async function copyRxDb13Records(
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
     throw new EncryptionModeChangedError();
   }
-  // Read the old records before modifying storage state or targetId so a wrong password fails cleanly.
+  // Start the read before touching storage state or slot 0 so a wrong
+  // password fails cleanly.
   const rxDb13Records = await streamRxDb13Records(
     credentials,
     collectionSpecs,
@@ -176,7 +178,7 @@ export async function copyRxDb13Records(
     : await rxDb13Fingerprint(mode);
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteDatabase(targetId);
-  const db = await openDatabase(targetId.slot, credentials);
+  const db = await openDatabaseInSlot(targetId.slot, credentials);
   try {
     const copiedCount = await copyInto(db, rxDb13Records.batches, (copied) =>
       onProgress({ name: 'copying', copied }),
@@ -194,7 +196,6 @@ export async function copyRxDb13Records(
   } catch (e) {
     await closeDatabase(db);
     if (e instanceof OldTabChangedRecordsError) {
-      // Don't count an old-tab interruption toward the attempt limit.
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }
@@ -210,9 +211,6 @@ async function hasRecords(db: AppDatabase) {
   return Object.values(counts).some((count) => count > 0);
 }
 
-/**
- * Called on startup after the new database opens to remove old RxDB 13 data once it is safe to delete.
- */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,
 ): Promise<void> {

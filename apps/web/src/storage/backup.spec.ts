@@ -7,7 +7,7 @@ import {
   readBackup,
   UnknownBackupError,
 } from './backup';
-import { closeDatabase, openDatabase } from './database';
+import { closeDatabase, openDatabaseInSlot } from './database';
 import hashVersions from './schemaHashVersions.json';
 import { collectionSpecs, type CollectionSpec } from './collections';
 import {
@@ -134,7 +134,7 @@ describe('backups', () => {
 
   it('if a clinical record has no date, then it still appears in queries and in an exported backup', async () => {
     installFakeBrowserStorage();
-    const db: any = await openDatabase(0, { mode: 'plain' });
+    const db: any = await openDatabaseInSlot(0, { mode: 'plain' });
     await db.clinical_documents.insert({
       user_id: 'user-a',
       connection_record_id: 'connection-a',

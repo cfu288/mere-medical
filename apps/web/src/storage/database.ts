@@ -131,10 +131,7 @@ async function openEncryptedDatabase(store: RowStore) {
   }
 }
 
-/**
- * Use `openAppDatabase` in app code instead.
- */
-export async function openDatabase(
+export async function openDatabaseInSlot(
   slot: Slot,
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
@@ -155,18 +152,11 @@ export async function collectionCounts(
   return counts;
 }
 
-/**
- * Records that failed to decrypt and are missing from the app.
- */
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
-/**
- * Flushes pending writes to disk before switching away from the old database.
- */
 export async function flushDatabase(db: AppDatabase) {
-  // RowStore already flushes every save. Plain RxDB writes do not use strict
-  // durability; committing a strict write-and-delete forces them to disk.
+  // RowStore already writes with strict durability.
   if (isEncrypted(db)) {
     return;
   }
@@ -187,6 +177,9 @@ export async function flushDatabase(db: AppDatabase) {
       if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) {
         continue;
       }
+      // Plain RxDB writes are not strict; a strict write-and-delete on
+      // `attachments` asks IndexedDB to flush without touching records, though
+      // the spec does not guarantee prior writes are flushed.
       const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
         durability: 'strict',
       });
@@ -210,7 +203,8 @@ export async function closeDatabase(db: AppDatabase) {
 }
 
 /**
- * Close the database in every tab first; deleting an open database breaks active connections.
+ * Close the database in every tab first; deleting hangs while another
+ * connection stays open.
  */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
@@ -228,6 +222,8 @@ export async function deleteDatabase(id: DatabaseId) {
         await deleteIdb(idbName);
       }
     }
+    // Delete the internal database last so `databaseExists` stays true if
+    // deletion stops partway through.
     await deleteIdb(internalIdbName);
     return;
   }
@@ -251,7 +247,8 @@ export const databaseExists = (id: DatabaseId) =>
   );
 
 /**
- * Used by backup imports to create a replacement database without re-prompting for the password.
+ * `current` must be an open encrypted database, and `id` must not already
+ * exist on disk.
  */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,

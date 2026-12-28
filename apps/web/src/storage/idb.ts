@@ -41,7 +41,6 @@ export function openExistingIdb(
 }
 
 export async function idbExists(name: string): Promise<boolean> {
-  // Firefox before version 126 has no indexedDB.databases().
   const idb = await openExistingIdb(name);
   idb?.close();
   return idb !== undefined;

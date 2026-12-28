@@ -11,12 +11,13 @@ export type DatabaseCredentials =
   | { mode: 'encrypted'; password: string };
 
 /**
- * One entry per unencrypted database, or `'file'` for the encrypted file.
+ * Maps each RxDB 13 database name (or `'file'` when encrypted) to a summary
+ * of its contents used to detect changes.
  */
 export type Fingerprint = Record<string, string>;
 
 /**
- * Old RxDB 13 database kept after migration; skip deleting it if its fingerprint changed (e.g. from a rollback or old tab).
+ * Metadata for the old RxDB 13 database kept on disk after copying.
  */
 export type RxDb13Database = {
   mode: EncryptionMode;
@@ -24,13 +25,15 @@ export type RxDb13Database = {
 };
 
 export type StorageState = DatabaseId &
-  // Partial copy; the next start deletes this database and retries.
+  // Copying RxDB 13 records into this slot; it may be incomplete.
   (| {
         phase: 'copying';
-        // After two failed attempts, Mere shows the recovery screen.
+        // Incremented when a copy starts; at 2, startup shows the recovery
+        // screen instead.
         attempts: number;
       }
-    // Next open checks `expectedCounts` and falls back to `previous` if they differ.
+    // Next open checks record counts per collection and reloads into `previous`
+    // if they differ.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
@@ -46,7 +49,7 @@ export type StorageAction =
   // Interrupted by an old tab; does not count as a failed attempt.
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  // User toggled encryption in RxDB 13 before the copy finished.
+  // RxDB 13 records are now in the other encryption mode.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -216,9 +219,6 @@ function openStateIdb(): Promise<IDBDatabase> {
   });
 }
 
-/**
- * Returns `undefined` when this version has never opened a database on this device.
- */
 export async function readStorageState(): Promise<StorageState | undefined> {
   const db = await openStateIdb();
   try {

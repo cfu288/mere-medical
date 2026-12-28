@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 17 cannot open RxDB 13 databases, and trying with its newer Dexie
-// version can break them for the old release.
+// Reads RxDB 13 data directly; newer Dexie can break stores for the old release.
 
 import type { CollectionSpec } from '../collections';
 import type { CopyBatch } from '../copyInto';
@@ -37,7 +36,8 @@ const INTERNAL_PAGE_SIZE = 1000;
 const COPY_BATCH_SIZE = 500;
 
 /**
- * RxDB 13 Dexie encoded a leading "|" in a field name or segment as "__".
+ * RxDB 13 Dexie encoded a leading "|" in a field name or dot-separated part as
+ * "__".
  */
 function restoreDexieFieldNames(value: any): any {
   if (!value || typeof value !== 'object') {
@@ -153,8 +153,8 @@ async function decryptLokiFile(
 }
 
 /**
- * Active collection-version keys from _rxdb_internal; unlisted stores can hold
- * removed documents.
+ * Returns active collection-version keys from `_rxdb_internal` so callers skip
+ * unlisted stores with removed documents, or `undefined` to check all stores.
  */
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
@@ -180,7 +180,10 @@ async function listedVersions(loki: any | undefined) {
   return listed.length ? new Set(listed) : undefined;
 }
 
-/** Throws `RxDb13PasswordError` if the password is wrong. */
+/**
+ * Throws `RxDb13PasswordError` if the password is empty or wrong, or if the
+ * encrypted data fails decryption.
+ */
 export async function streamRxDb13Records(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,
@@ -223,7 +226,8 @@ export async function streamRxDb13Records(
       .find((collection: any) => collection.name === `${name}-${version}`)
       .data.filter((doc: any) => !doc._deleted)
       .map(({ $loki, meta, ...doc }: any) => doc)
-      // Match RxDB 13's ascending-id migration order for first-wins deduplication.
+      // Match Dexie's id order so if two records migrate to the same key,
+      // migrateDocuments keeps the same one.
       .sort((left: any, right: any) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );

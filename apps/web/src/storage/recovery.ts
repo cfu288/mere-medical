@@ -31,10 +31,6 @@ export async function resetCopyAttempts(): Promise<void> {
   });
 }
 
-/**
- * The downloaded JSON file is unencrypted even if the RxDB 13 records had a
- * password.
- */
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
 ): Promise<void> {
@@ -46,10 +42,7 @@ export async function downloadRxDb13Records(
   setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-/**
- * Recovery escape hatch when copying RxDB 13 records fails; reload the page to
- * open the empty database.
- */
+/** Gives up on copying RxDB 13 records; reload to open an empty database. */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
     const state = await readStorageState();
@@ -92,8 +85,9 @@ export type RxDb13DatabaseStatus = {
 };
 
 /**
- * Checks for leftover RxDB 13 databases so the UI can warn about uncopied or
- * unencrypted records.
+ * Returns `undefined` when storage is uninitialized or no RxDB 13 records
+ * exist on the device. `uncopiedMode` is an uncopied or modified RxDB 13
+ * database's mode, preferring the previously copied mode.
  */
 export async function getRxDb13DatabaseStatus(): Promise<
   RxDb13DatabaseStatus | undefined

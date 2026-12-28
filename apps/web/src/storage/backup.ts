@@ -28,7 +28,6 @@ const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
 
-/** Validates and migrates a backup before replacing the active database. */
 export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
@@ -92,7 +91,10 @@ function rxDb13SchemaHash(collection: string, version: number) {
   return Object.keys(versions ?? {}).find((hash) => versions[hash] === version);
 }
 
-/** Exports the database in a format the RxDB 13 release can still import if the user rolls back. */
+/**
+ * Exports the database with RxDB 13 schema hashes where known so the old
+ * release can import them on rollback.
+ */
 export async function exportBackup(
   db: RxDatabase<any>,
 ): Promise<RxDumpDatabaseAny<any>> {
@@ -117,8 +119,8 @@ export async function exportBackup(
 }
 
 /**
- * Exports pre-upgrade RxDB 13 records for recovery if the upgrade fails.
- * The returned JSON blob is unencrypted even when the source database was encrypted.
+ * Exports pre-upgrade RxDB 13 records, migrated to the current schemas, as an
+ * unencrypted JSON blob for recovery if the upgrade fails.
  */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,

@@ -1,5 +1,3 @@
-// RxDB 17 cannot open RxDB 13's IndexedDB databases directly.
-
 import {
   deleteIdb,
   idbExists,
@@ -31,7 +29,8 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
-// RxDB 13 schemas only went up to version 6.
+// Known RxDB 13 schemas reached version 6; 12 leaves room for others without
+// checking too many IndexedDB databases.
 const MAX_RXDB13_VERSION = 12;
 
 async function readLokiIndex<T>(
@@ -71,7 +70,8 @@ export async function rxDb13LokiFileExists(): Promise<boolean> {
 }
 
 /**
- * Fingerprints the encrypted Loki file to detect whether RxDB 13 saved again.
+ * Fingerprints an encrypted Loki file by its length and prefix, which starts
+ * with a fresh salt and IV on every save.
  */
 export const rxDb13LokiSignatureOf = (file: string) =>
   // Joining the characters into a new string keeps the browser from holding the
@@ -106,9 +106,6 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
   }
 }
 
-/**
- * Lists existing unencrypted RxDB 13 databases, including RxDB's internal one for cleanup.
- */
 export async function rxDb13PlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];
   for (const collection of RXDB13_COLLECTIONS) {

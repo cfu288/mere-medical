@@ -74,9 +74,6 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
   return (await countOldTabs()) !== 0;
 }
 
-/**
- * Polls until no RxDB 13 tabs remain, or gives up if the service worker never answers.
- */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {
@@ -97,7 +94,8 @@ export async function waitForNoOldTabs(
     if (count === 0) {
       return;
     }
-    // After a hard reload, no service worker controls this tab and count is always null.
+    // Stop waiting if no service worker answers; copyRxDb13Records
+    // checks the old database's fingerprint for changes during the copy.
     if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) {
       return;
     }

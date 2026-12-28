@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// New databases are built beside the current one; the old copy is deleted
-// only after the new one opens with the expected record counts.
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
@@ -11,7 +9,7 @@ import {
   deleteDatabase,
   databaseNameOf,
   flushDatabase,
-  openDatabase,
+  openDatabaseInSlot,
   sameDatabase,
   type AppDatabase,
 } from './database';
@@ -63,7 +61,8 @@ export async function readEncryptionMode(
   if (wasEncryptedBeforeUpdate) {
     return 'encrypted';
   }
-  // Damaged settings reset to unencrypted; avoid opening empty if encrypted RxDB 13 records exist.
+  // `wasEncryptedBeforeUpdate` comes from localStorage, which resets to false
+  // if missing or corrupt, so still check the old records.
   const onlyEncryptedRecords =
     !(await rxDb13HasRecords('plain')) && (await rxDb13HasRecords('encrypted'));
   return onlyEncryptedRecords ? 'encrypted' : 'plain';
@@ -93,7 +92,7 @@ async function openFromStorageState(
       if (await rxDb13HasRecords(mode)) {
         return copyRxDb13Records(credentials, state, onProgress);
       }
-      const db = await openDatabase(0, credentials);
+      const db = await openDatabaseInSlot(0, credentials);
       await updateStorageState({ type: 'STARTED_EMPTY', mode });
       return db;
     }
@@ -114,7 +113,7 @@ async function openFromStorageState(
     }
 
     case 'ready': {
-      const db = await openDatabase(state.slot, credentials);
+      const db = await openDatabaseInSlot(state.slot, credentials);
       await deleteDatabasesExcept(state).catch(console.error);
       await deleteRxDb13DatabaseIfSafe(db).catch(console.error);
       return db;
@@ -136,13 +135,14 @@ async function openAndVerifySwitch(
 ): Promise<AppDatabase> {
   let db: AppDatabase | undefined;
   try {
-    db = await openDatabase(state.slot, credentials);
+    db = await openDatabaseInSlot(state.slot, credentials);
     if (await hasExpectedCounts(db, state.expectedCounts)) {
       // Commit before deleting old databases so a crash mid-delete cannot revert to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
       return db;
     }
   } catch (e) {
+    // Let the user retry a wrong password instead of reverting the switch.
     if (e instanceof WrongPasswordError) {
       throw e;
     }
@@ -155,7 +155,6 @@ async function openAndVerifySwitch(
   throw new SwitchUndoneError();
 }
 
-/** Prepares an empty database in the opposite encryption mode for toggling password protection. */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
@@ -163,7 +162,7 @@ export async function createOtherModeDatabase(
     throw new Error(`the ${credentials.mode} database is in use`);
   }
   await deleteDatabase({ mode: credentials.mode, slot: 0 });
-  return openDatabase(0, credentials);
+  return openDatabaseInSlot(0, credentials);
 }
 
 export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
@@ -173,7 +172,10 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   }
 }
 
-/** Opens a fresh database in the other slot so a backup import can run without risking current records. */
+/**
+ * Opens a fresh database in the unused slot (0 or 1) so `current` stays
+ * untouched if building the replacement fails.
+ */
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
@@ -185,14 +187,14 @@ export async function createReplacementDatabase(
   const id: DatabaseId = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
   await deleteDatabase(id);
   if (id.mode === 'plain') {
-    return openDatabase(id.slot, { mode: 'plain' });
+    return openDatabaseInSlot(id.slot, { mode: 'plain' });
   }
   return createEncryptedWithSameKey(current, id);
 }
 
 /**
- * Verifies the new database and deletes the old one immediately instead of waiting for the next startup.
- * Close both databases before calling; RxDB cannot open the same database twice.
+ * Verifies the new database and deletes the old one now instead of waiting for
+ * the next startup. Close open databases first so deleting does not hang.
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
@@ -200,7 +202,11 @@ export async function finishSwitch(
   await closeDatabase(await openAppDatabase(credentials));
 }
 
-/** Switches startup to `target`. Copy all records into it first; the next open deletes the previous database. */
+/**
+ * Points startup at `target`. The next open deletes the old database only if
+ * `target` opens with the same record counts; otherwise it reverts, unless the
+ * password was wrong.
+ */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) {

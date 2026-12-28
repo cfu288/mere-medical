@@ -36,7 +36,8 @@ export class WrongPasswordError extends Error {
   }
 }
 /**
- * Thrown when RxDB's internal rows fail to decrypt even though the password worked.
+ * RxDB's internal rows hold schemas and database metadata, so losing them
+ * makes the database unsafe to open (unlike losing a user record).
  */
 export class DamagedDatabaseError extends Error {
   constructor(public readonly count: number) {
@@ -57,7 +58,7 @@ type Header = {
 };
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
-// `namespace` is the collection name and schema version.
+// `namespace` is `<collectionName>@<schemaVersion>`, e.g. `notes@0`.
 export type RowDoc = { namespace: string; id: string; doc: unknown };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
@@ -236,6 +237,7 @@ async function unwrapDataKey(header: Header, password: string) {
 
 export class RowStore {
   closed = false;
+  // Write counter for the last change this tab has seen; used to sync tabs.
   seq = 0;
   damagedRecordCount = 0;
   private waitingRecords = new Map<string, Map<string, unknown>>();
@@ -248,8 +250,10 @@ export class RowStore {
   ) {}
 
   /**
-   * Opens or creates the store and decrypts all records into memory; RxDB
-   * cannot query encrypted rows on disk.
+   * Opens or creates the store and loads readable records into memory because
+   * RxDB cannot query encrypted rows on disk; damaged user records are
+   * skipped and counted in `damagedRecordCount`, while damaged internal rows
+   * throw `DamagedDatabaseError`.
    */
   static async open(name: string, password: string): Promise<RowStore> {
     const idb = await openIdb(rowStoreIdbName(name));
@@ -268,7 +272,8 @@ export class RowStore {
   }
 
   /**
-   * Used when importing a backup so the user isn't prompted for their password again.
+   * Creates a new store sharing `source`'s key; use only for a replacement
+   * database (such as a backup import) to avoid re-prompting for the password.
    */
   static async createWithSameKey(
     source: RowStore,
@@ -396,9 +401,6 @@ export class RowStore {
     return docs;
   }
 
-  /**
-   * Latest write sequence number across all tabs.
-   */
   async seqOnDisk(): Promise<number> {
     return (
       ((await awaitRequest(
@@ -408,7 +410,8 @@ export class RowStore {
   }
 
   /**
-   * Advances `seq` as it reads; reset `seq` if the caller fails to apply the returned rows.
+   * Advances `seq` as it reads; save `seq` beforehand and restore it if the
+   * caller fails to apply the returned rows.
    */
   async readUnreadRows(): Promise<RowDoc[]> {
     if (this.closed) {
@@ -437,8 +440,8 @@ export class RowStore {
   }
 
   /**
-   * Callers must hold the cross-tab write lock and call `readUnreadRows()` first;
-   * otherwise `this.seq` skips other tabs' writes.
+   * Callers must hold a per-store cross-tab lock (`navigator.locks`) and call
+   * `readUnreadRows()` first; otherwise `this.seq` skips other tabs' writes.
    */
   async write(records: RowDoc[]) {
     if (this.closed) {
@@ -485,8 +488,8 @@ export class RowStore {
   }
 
   /**
-   * Permanently deletes rows; requires the cross-tab write lock. Set `recordErasure`
-   * for individual deletes so other tabs notice, or `false` when dropping a collection.
+   * Set `recordErasure` so `erasedSince()` reports the deletion to other tabs;
+   * pass `false` when dropping a whole collection.
    */
   async erase(
     namespace: string,
@@ -515,8 +518,8 @@ export class RowStore {
   }
 
   /**
-   * Returns which of `ids` were erased after `seq`, since deleted rows leave
-   * no record for `readUnreadRows()`.
+   * Returns every id in `ids` missing from disk if `namespace` had an erasure
+   * after `seq` (including ids missing for other reasons).
    */
   async erasedSince(
     seq: number,

@@ -1,7 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 13 is no longer installed, so tests cannot use it to create old data.
-// These helpers write the same databases directly, both unencrypted and
-// password-protected.
+// RxDB 13 is no longer installed, so tests cannot use it to create fixtures.
 
 import { awaitRequest } from '../storage/idb';
 import { rxDb13DexieIdb } from '../storage/rxDb13/names';
@@ -33,9 +31,8 @@ async function writeStore(
 }
 
 /**
- * Writes one unencrypted RxDB 13 collection for a test to copy. Pass `listed`
- * as `false` for a leftover collection that RxDB 13 no longer used, to check
- * that its removed records do not come back.
+ * Pass `listed = false` to omit the collection from `_rxdb_internal`, letting
+ * tests check that unlisted stores are ignored.
  */
 export async function rxDb13PlainCollection(
   collection: string,
@@ -65,11 +62,7 @@ export async function rxDb13PlainCollection(
   );
 }
 
-/**
- * Writes a password-protected RxDB 13 file for a test to copy. Name each
- * collection with its schema version, such as `user_documents-0`, because the
- * copy finds collections by that name.
- */
+/** Keys in `collections` must include the schema version, such as `user_documents-0`. */
 export async function rxDb13EncryptedFile(
   password: string,
   collections: Record<string, any[]>,
