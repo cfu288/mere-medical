@@ -1,4 +1,4 @@
-import { encryptionMigrationReducer } from './useEncryptionMigration';
+import { encryptionMigrationReducer } from './encryptionMigrationReducer';
 
 type State = Parameters<typeof encryptionMigrationReducer>[0];
 

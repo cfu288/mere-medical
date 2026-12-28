@@ -88,7 +88,7 @@ active one is then deleted. Any interruption leaves a complete DB.
   during a rollback, it is kept, the app tells the user at startup (and also
   warns when an old copy is not protected by the password), and Settings can
   download it as a backup file to import.
-- **Encryption on or off** (`apps/web/src/features/settings/hooks/useEncryptionMigration.ts`):
+- **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
   copies records to the other mode's database, verifies, commits, and finishes
   via `finishSwitch`.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
