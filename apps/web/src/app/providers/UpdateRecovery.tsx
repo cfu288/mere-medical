@@ -25,7 +25,6 @@ type UpdateRecoveryProps = {
 export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   const [password, setPassword] = useState(initialPassword);
   const [isPasswordWrong, setIsPasswordWrong] = useState(false);
-  const [downloadStarted, setDownloadStarted] = useState(false);
   const [isConfirmingEmpty, setIsConfirmingEmpty] = useState(false);
   const saving = useRunWithErrorMessage(
     'Could not save the file. If this device is low on storage space, freeing some space and trying again may help.',
@@ -43,10 +42,8 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   };
 
   const saveRecords = async () => {
-    setDownloadStarted(false);
     try {
       await downloadRxDb13Records(credentials);
-      setDownloadStarted(true);
     } catch (error) {
       if ((error as Error)?.name === 'RxDb13PasswordError') {
         setIsPasswordWrong(true);
@@ -63,21 +60,18 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   if (isConfirmingEmpty) {
     return (
       <div role="alert" className={panelClass}>
-        <h2 className="text-xl font-semibold">
-          Open Mere empty and keep your earlier records saved?
-        </h2>
+        <h2 className="text-xl font-semibold">Open Mere with no records?</h2>
         <p>
-          Mere will open empty and will not try to move your earlier records
-          again on its own.
+          When Mere opens, you will see no records. Mere will not move your
+          earlier records on its own.
         </p>
         <p>
-          Your earlier records stay on this device. You can download or delete
-          them later in Settings, under &quot;Records from before the
-          update&quot;.
+          Your earlier records are not deleted. They stay saved on this device.
         </p>
         <p>
-          You can import a saved file in Settings, or connect your healthcare
-          providers again.
+          To get them back into Mere, go to Settings and look under
+          &quot;Records from before the update&quot;. Download your earlier
+          records there, then import that file as a backup in Settings.
         </p>
         <button
           type="button"
@@ -93,7 +87,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
           className={plainButtonClass}
           onClick={() => opening.run(openEmpty)}
         >
-          Open empty and keep earlier records
+          Open with no records
         </button>
         {opening.errorMessage && <p>{opening.errorMessage}</p>}
       </div>
@@ -141,12 +135,6 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
       <p className="text-sm">
         This file has no password, so keep it somewhere private.
       </p>
-      {downloadStarted && (
-        <p>
-          Your download has started, so check your downloads folder to make sure
-          the file is there.
-        </p>
-      )}
       {saving.errorMessage && <p>{saving.errorMessage}</p>}
       <button
         type="button"
@@ -154,7 +142,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
         className="mt-4 p-2 text-sm underline disabled:opacity-50"
         onClick={() => setIsConfirmingEmpty(true)}
       >
-        Open Mere empty for now and keep your earlier records
+        Open Mere with no records
       </button>
     </div>
   );

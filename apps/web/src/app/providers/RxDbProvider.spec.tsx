@@ -279,7 +279,6 @@ describe('RxDbProvider', () => {
         password: 'wrong',
       }),
     );
-    await screen.findByText(/Your download has started/);
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
   });
 
@@ -289,22 +288,22 @@ describe('RxDbProvider', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Open Mere empty for now and keep your earlier records',
+        name: 'Open Mere with no records',
       }),
     );
-    screen.getByText(/Your earlier records stay on this device/);
+    screen.getByText(/Your earlier records are not deleted/);
     expect(startEmpty).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
     screen.getByRole('button', { name: 'Try again' });
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Open Mere empty for now and keep your earlier records',
+        name: 'Open Mere with no records',
       }),
     );
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Open empty and keep earlier records',
+        name: 'Open with no records',
       }),
     );
     await waitFor(() => expect(startEmpty).toHaveBeenCalledWith('plain'));

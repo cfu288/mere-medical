@@ -58,8 +58,9 @@ describe('RxDb13DataSetting', () => {
       .mockResolvedValue({ uncopiedMode: 'plain', unprotected: false });
     render(<RxDb13DataSetting />);
 
-    await screen.findByText(/older copy of your records/);
+    await screen.findByText(/were not copied into Mere/);
     expect(screen.queryByText(/deletes it the next time/)).toBeNull();
+    screen.getByRole('button', { name: 'Delete older records' });
   });
 
   it('if the RxDB 13 database is unprotected, then RxDb13DataSetting shows a password warning', async () => {

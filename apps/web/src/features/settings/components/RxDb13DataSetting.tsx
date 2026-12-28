@@ -46,13 +46,13 @@ export function RxDb13DataSetting() {
         <h2 className="text-primary-800 dark:text-primary-200 text-lg leading-6">
           Records from before the update
         </h2>
-        <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-          An update to Mere left an older copy of your records on this device.{' '}
-          {status.uncopiedMode
-            ? 'You can delete it to free up space.'
-            : 'Mere deletes it the next time it opens, or you can delete it now.'}{' '}
-          Only an older version of Mere needs it.
-        </p>
+        {!status.uncopiedMode && (
+          <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
+            An update to Mere left an older copy of your records on this device.
+            Mere deletes it the next time it opens, or you can delete it now.
+            Only an older version of Mere needs it.
+          </p>
+        )}
         {status.unprotected && (
           <p
             role="status"
@@ -65,9 +65,11 @@ export function RxDb13DataSetting() {
         {status.uncopiedMode && (
           <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
             <p role="status">
-              This copy holds records from an older version of Mere that are not
-              in the records you see now. To use them, download them and import
-              the file as a backup. Importing replaces the records you see now.
+              These records are from before the update and were not copied into
+              Mere. They may be your only copy. To bring them back, download
+              them below and import the file as a backup. Importing replaces the
+              records you see now. Deleting the older records removes them
+              permanently.
             </p>
             {status.uncopiedMode === 'encrypted' && (
               <input
@@ -116,7 +118,7 @@ export function RxDb13DataSetting() {
           className={`${deleteButtonClass} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
           onClick={() => setIsConfirmingDelete(true)}
         >
-          Delete old copy
+          {status.uncopiedMode ? 'Delete older records' : 'Delete old copy'}
         </button>
       )}
     </li>
