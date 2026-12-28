@@ -17,15 +17,19 @@ import {
 import { RowStore, type RowDoc } from './rowStore';
 
 const memory = getRxStorageMemory();
-// Fallback poll in case a tab closes after writing to disk before notifying other tabs.
-const POLL_MS = 5000;
+
+const POLL_INTERVAL_MS = 5000;
 
 export const namespaceOf = (params: {
   collectionName: string;
   schema: { version: number };
 }) => `${params.collectionName}@${params.schema.version}`;
 
-/** Compare `lwt` too; erasing and re-adding a record can produce the same `_rev`. */
+/**
+ * `_rev` is the RxDB revision and `_meta.lwt` is the last-write timestamp.
+ * Checking both catches a record that was erased and re-added with the same
+ * revision, while `_rev` still distinguishes writes from different tabs.
+ */
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
@@ -44,55 +48,131 @@ type EncryptedRowsStorageInstance<RxDocType> = RxStorageInstance<
   Options
 >;
 
-/** Flush RxDB's buffered write so `internals.documents` is up to date. */
+/**
+ * Flushes RxDB's deferred index writes so `internals.documents` is current.
+ */
 function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
   memoryInstance.ensurePersistence();
   return memoryInstance.internals.documents as Map<string, any>;
 }
 
-/**
- * Queries a decrypted copy in memory while keeping encrypted rows on disk,
- * since RxDB cannot sort or filter encrypted values.
- */
-export function getRxStorageEncryptedRows(
-  store: RowStore,
-): EncryptedRowsStorage {
-  // RxDB memory storage shares global state by databaseName, so each session
-  // needs its own suffix.
-  const sessionId = crypto.randomUUID();
-  const openInstances = new Map<string, MemoryInstance[]>();
-  const loadedNamespaces = new Map<string, Promise<void>>();
-  // Set if a disk write succeeds but updating memory fails; further writes stay blocked until reload.
-  let writeFailure: Error | undefined;
-  const writeLock = `mere-rows-write:${store.name}`;
-  const channel = new BroadcastChannel(`mere-rows:${store.name}`);
+function groupByNamespace(rows: RowDoc[]): Map<string, RowDoc[]> {
+  const byNamespace = new Map<string, RowDoc[]>();
+  for (const row of rows) {
+    let list = byNamespace.get(row.namespace);
+    if (!list) {
+      list = [];
+      byNamespace.set(row.namespace, list);
+    }
+    list.push(row);
+  }
+  return byNamespace;
+}
 
-  async function applyOtherTabsSaves() {
-    const seqBefore = store.seq;
-    try {
-      await applySavedRows();
-      if (store.seq > seqBefore) {
-        await applyErasedRows(seqBefore);
+function toWriteError(error: unknown): Error {
+  if (error instanceof Error) {
+    return error;
+  }
+  return new Error(`encrypted write failed: ${String(error)}`);
+}
+
+function createTombstone(sessionId: string, previous: any): any {
+  return {
+    ...previous,
+    _deleted: true,
+    _meta: { ...previous._meta, lwt: now() },
+    _rev: createRevision(sessionId, previous),
+  };
+}
+
+class EncryptedRowsSession {
+  // RxDB memory storage shares a global Map keyed by databaseName even when
+  // multiInstance is false, so each session needs a unique suffix.
+  private readonly sessionId = crypto.randomUUID();
+  // Instances for a namespace share one in-memory store, so [0] covers all
+  // of them.
+  private readonly openInstances = new Map<string, MemoryInstance[]>();
+  private readonly loadedNamespaces = new Map<string, Promise<void>>();
+  // Blocks locked operations until reload after a failure that may leave disk
+  // and memory out of sync.
+  private writeFailure: Error | undefined;
+  private readonly writeLockName: string;
+  private readonly channel: BroadcastChannel;
+  private readonly pollTimer: ReturnType<typeof setInterval>;
+
+  constructor(private readonly store: RowStore) {
+    this.writeLockName = `mere-rows-write:${store.name}`;
+    this.channel = new BroadcastChannel(`mere-rows:${store.name}`);
+    this.channel.onmessage = this.triggerBackgroundSync;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.pollTimer = setInterval(async () => {
+      if (this.store.closed || document.visibilityState !== 'visible') {
+        return;
       }
-    } catch (e) {
-      store.seq = seqBefore;
-      throw e;
+      const diskSeq = await this.store.seqOnDisk().catch(() => this.store.seq);
+      if (diskSeq > this.store.seq) {
+        this.triggerBackgroundSync();
+      }
+    }, POLL_INTERVAL_MS);
+  }
+
+  private readonly triggerBackgroundSync = (): void => {
+    if (!this.store.closed) {
+      void this.withWriteLock(async () => undefined).catch(() => undefined);
+    }
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') {
+      this.triggerBackgroundSync();
+    }
+  };
+
+  private withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+    return navigator.locks.request(this.writeLockName, async () => {
+      if (this.writeFailure) {
+        throw this.writeFailure;
+      }
+      await this.pullRemoteChanges();
+      return operation();
+    }) as Promise<T>;
+  }
+
+  private async blockSavesOnFailure<T>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      this.writeFailure ??= toWriteError(error);
+      throw this.writeFailure;
     }
   }
 
-  async function applySavedRows() {
-    const byNamespace = new Map<string, RowDoc[]>();
-    for (const row of await store.readUnreadRows()) {
-      (
-        byNamespace.get(row.namespace) ??
-        byNamespace.set(row.namespace, []).get(row.namespace)!
-      ).push(row);
+  /**
+   * Syncs disk changes since `store.seq` (this tab's last-seen write counter).
+   * Rewinding it on error is safe because re-applying changes is a no-op.
+   */
+  private async pullRemoteChanges(): Promise<void> {
+    const seqBefore = this.store.seq;
+    try {
+      await this.applyRemoteSaves();
+      if (this.store.seq > seqBefore) {
+        await this.applyRemoteErasures(seqBefore);
+      }
+    } catch (error) {
+      this.store.seq = seqBefore;
+      throw error;
     }
+  }
+
+  private async applyRemoteSaves(): Promise<void> {
+    const byNamespace = groupByNamespace(await this.store.readUnreadRows());
     for (const [namespace, rows] of byNamespace) {
-      const memoryInstance = openInstances.get(namespace)?.[0];
+      const memoryInstance = this.openInstances.get(namespace)?.[0];
       if (!memoryInstance) {
         for (const row of rows) {
-          store.addWaitingRecord(namespace, row.id, row.doc);
+          this.store.addWaitingRecord(namespace, row.id, row.doc);
         }
         continue;
       }
@@ -118,12 +198,15 @@ export function getRxStorageEncryptedRows(
     }
   }
 
-  /** `applySavedRows` cannot see deleted rows because `erase` removes them from IndexedDB. */
-  async function applyErasedRows(since: number) {
-    await store.dropErasedWaitingRecords(since);
-    for (const [namespace, [memoryInstance]] of openInstances) {
+  /**
+   * A record erased and recreated between syncs is left alone because
+   * `erasedSince` verifies the key is still missing on disk.
+   */
+  private async applyRemoteErasures(since: number): Promise<void> {
+    await this.store.dropErasedWaitingRecords(since);
+    for (const [namespace, [memoryInstance]] of this.openInstances) {
       const documents = currentDocuments(memoryInstance);
-      const erased = await store.erasedSince(since, namespace, [
+      const erased = await this.store.erasedSince(since, namespace, [
         ...documents.keys(),
       ]);
       const writes = erased
@@ -131,12 +214,7 @@ export function getRxStorageEncryptedRows(
         .filter((previous) => !previous._deleted)
         .map((previous) => ({
           previous,
-          document: {
-            ...previous,
-            _deleted: true,
-            _meta: { ...previous._meta, lwt: now() },
-            _rev: createRevision(sessionId, previous),
-          },
+          document: createTombstone(this.sessionId, previous),
         }));
       if (!writes.length) {
         continue;
@@ -153,61 +231,90 @@ export function getRxStorageEncryptedRows(
     }
   }
 
-  function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
-    return navigator.locks.request(writeLock, async () => {
-      if (writeFailure) {
-        throw writeFailure;
-      }
-      await applyOtherTabsSaves();
-      return fn();
-    }) as Promise<T>;
+  private addOpenInstance(
+    namespace: string,
+    memoryInstance: MemoryInstance,
+  ): void {
+    const existing = this.openInstances.get(namespace) ?? [];
+    this.openInstances.set(namespace, [...existing, memoryInstance]);
   }
 
-  async function blockSavesOnFailure<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (e) {
-      writeFailure ??=
-        e instanceof Error
-          ? e
-          : new Error(`encrypted write failed: ${String(e)}`);
-      throw writeFailure;
-    }
-  }
-
-  const syncInBackground = () => {
-    if (!store.closed) {
-      void withWriteLock(async () => undefined).catch(() => undefined);
-    }
-  };
-  const onVisible = () => {
-    if (document.visibilityState === 'visible') {
-      syncInBackground();
-    }
-  };
-  channel.onmessage = syncInBackground;
-  document.addEventListener('visibilitychange', onVisible);
-  const poll = setInterval(async () => {
-    if (store.closed || document.visibilityState !== 'visible') {
-      return;
-    }
-    if ((await store.seqOnDisk().catch(() => store.seq)) > store.seq) {
-      syncInBackground();
-    }
-  }, POLL_MS);
-
-  function removeInstance(namespace: string, memoryInstance: MemoryInstance) {
-    const remaining = (openInstances.get(namespace) ?? []).filter(
+  private removeOpenInstance(
+    namespace: string,
+    memoryInstance: MemoryInstance,
+  ): void {
+    const remaining = (this.openInstances.get(namespace) ?? []).filter(
       (instance) => instance !== memoryInstance,
     );
     if (remaining.length) {
-      openInstances.set(namespace, remaining);
+      this.openInstances.set(namespace, remaining);
     } else {
-      openInstances.delete(namespace);
+      this.openInstances.delete(namespace);
     }
   }
 
-  function wrapMemoryInstance<RxDocType>(
+  /**
+   * Loads records `store` decrypted before open under the write lock, so
+   * remote changes are pulled in first.
+   */
+  private async openNamespace(
+    namespace: string,
+    memoryInstance: MemoryInstance,
+  ): Promise<void> {
+    const existingLoad = this.loadedNamespaces.get(namespace);
+    if (existingLoad) {
+      await existingLoad;
+      this.addOpenInstance(namespace, memoryInstance);
+      return;
+    }
+
+    const loading = this.withWriteLock(async () => {
+      const docs = this.store.takeWaitingRecords(namespace);
+      if (docs.length) {
+        const result = await memoryInstance.bulkWrite(
+          docs.map((document) => ({ document }) as any),
+          'encrypted-rows-hydrate',
+        );
+        if (result.error.length) {
+          throw new Error(
+            `could not load ${result.error.length} ${namespace} records`,
+          );
+        }
+      }
+      this.openInstances.set(namespace, [memoryInstance]);
+    });
+    this.loadedNamespaces.set(namespace, loading);
+    loading.catch(() => this.loadedNamespaces.delete(namespace));
+    await loading;
+  }
+
+  private async closeInstance(
+    namespace: string,
+    memoryInstance: MemoryInstance,
+  ): Promise<void> {
+    this.removeOpenInstance(namespace, memoryInstance);
+    if (this.openInstances.has(namespace)) {
+      return memoryInstance.close();
+    }
+    // Move records back into `store` before yielding to `remove()`, so a
+    // concurrent sync or reopen sees them in waiting records.
+    this.loadedNamespaces.delete(namespace);
+    const documents = currentDocuments(memoryInstance);
+    if (!this.store.closed) {
+      for (const [id, doc] of documents) {
+        this.store.addWaitingRecord(namespace, id, doc);
+      }
+    }
+    // `close()` keeps the collection in RxDB's global state map; `remove()`
+    // drops it, and clearing the maps frees this instance's references.
+    await memoryInstance.remove();
+    documents.clear();
+    for (const index of Object.values<any>(memoryInstance.internals.byIndex)) {
+      index.docsWithIndex.length = 0;
+    }
+  }
+
+  private wrapInstance<RxDocType>(
     memoryInstance: MemoryInstance,
     params: RxStorageInstanceCreationParams<RxDocType, Options>,
   ): EncryptedRowsStorageInstance<RxDocType> {
@@ -216,49 +323,92 @@ export function getRxStorageEncryptedRows(
       params.schema.primaryKey,
     ) as string;
     let closing: Promise<void> | undefined;
-    const instance: EncryptedRowsStorageInstance<RxDocType> = {
+
+    const bulkWrite: EncryptedRowsStorageInstance<RxDocType>['bulkWrite'] = (
+      rows,
+      context,
+    ) =>
+      this.withWriteLock(async () => {
+        const hasAttachments = rows.some(
+          (row) => Object.keys(row.document._attachments ?? {}).length > 0,
+        );
+        if (hasAttachments) {
+          throw new Error('the encrypted storage does not store attachments');
+        }
+        // Pre-check against memory so rejected writes never reach disk;
+        // `memoryInstance.bulkWrite` runs `categorizeBulkWriteRows` on the same
+        // documents map under this lock.
+        const categorized = categorizeBulkWriteRows(
+          memoryInstance as any,
+          primaryPath as any,
+          currentDocuments(memoryInstance),
+          rows,
+          context,
+        );
+        const acceptedWrites = [
+          ...categorized.bulkInsertDocs,
+          ...categorized.bulkUpdateDocs,
+        ].map((row) => ({
+          namespace,
+          id: (row.document as any)[primaryPath],
+          doc: row.document,
+        }));
+        // Write disk before memory so a failed disk write leaves memory untouched.
+        await this.store.write(acceptedWrites);
+        return this.blockSavesOnFailure(async () => {
+          const result = await memoryInstance.bulkWrite(rows, context);
+          if (result.error.length !== categorized.errors.length) {
+            throw new Error('memory and disk disagree on conflicts');
+          }
+          if (acceptedWrites.length) {
+            this.channel.postMessage(this.store.seq);
+          }
+          return result;
+        });
+      });
+
+    const cleanup: EncryptedRowsStorageInstance<RxDocType>['cleanup'] = (
+      minimumDeletedTime,
+    ) =>
+      this.withWriteLock(async () => {
+        const deletedBefore = now() - minimumDeletedTime;
+        const ids = [...currentDocuments(memoryInstance)]
+          .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
+          .map(([id]) => id);
+        if (!ids.length) {
+          return true;
+        }
+        await this.store.erase(namespace, ids, { recordErasure: true });
+        return this.blockSavesOnFailure(() =>
+          memoryInstance.cleanup(minimumDeletedTime),
+        );
+      });
+
+    const remove: EncryptedRowsStorageInstance<RxDocType>['remove'] =
+      async () => {
+        await this.withWriteLock(() =>
+          this.blockSavesOnFailure(async () => {
+            const ids = [...currentDocuments(memoryInstance).keys()];
+            if (!this.store.closed) {
+              // Skip the disk marker that tells other tabs to delete missing
+              // rows, so dropping a collection doesn't wipe their open docs.
+              await this.store.erase(namespace, ids, { recordErasure: false });
+            }
+            this.removeOpenInstance(namespace, memoryInstance);
+            this.loadedNamespaces.delete(namespace);
+            await memoryInstance.remove();
+          }),
+        );
+        closing = Promise.resolve();
+      };
+
+    return {
       databaseName: params.databaseName,
       collectionName: params.collectionName,
       schema: params.schema,
       options: params.options,
       internals: memoryInstance.internals,
-      bulkWrite: (rows, context) =>
-        withWriteLock(async () => {
-          if (
-            rows.some(
-              (row) => Object.keys(row.document._attachments ?? {}).length,
-            )
-          ) {
-            throw new Error('the encrypted storage does not store attachments');
-          }
-          // Pre-check conflicts against memory so rejected writes never reach disk.
-          const categorized = categorizeBulkWriteRows(
-            memoryInstance as any,
-            primaryPath as any,
-            currentDocuments(memoryInstance),
-            rows,
-            context,
-          );
-          const acceptedWrites = [
-            ...categorized.bulkInsertDocs,
-            ...categorized.bulkUpdateDocs,
-          ].map((row) => ({
-            namespace,
-            id: (row.document as any)[primaryPath],
-            doc: row.document,
-          }));
-          await store.write(acceptedWrites);
-          return blockSavesOnFailure(async () => {
-            const result = await memoryInstance.bulkWrite(rows, context);
-            if (result.error.length !== categorized.errors.length) {
-              throw new Error('memory and disk disagree on conflicts');
-            }
-            if (acceptedWrites.length) {
-              channel.postMessage(store.seq);
-            }
-            return result;
-          });
-        }),
+      bulkWrite,
       findDocumentsById: (ids, withDeleted) =>
         memoryInstance.findDocumentsById(ids, withDeleted),
       query: (q) => memoryInstance.query(q),
@@ -266,110 +416,60 @@ export function getRxStorageEncryptedRows(
       getAttachmentData: (docId, attachmentId, digest) =>
         memoryInstance.getAttachmentData(docId, attachmentId, digest),
       changeStream: () => memoryInstance.changeStream(),
-      cleanup: (minimumDeletedTime) =>
-        withWriteLock(async () => {
-          const deletedBefore = now() - minimumDeletedTime;
-          const ids = [...currentDocuments(memoryInstance)]
-            .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
-            .map(([id]) => id);
-          if (!ids.length) {
-            return true;
-          }
-          await store.erase(namespace, ids, { recordErasure: true });
-          return blockSavesOnFailure(() =>
-            memoryInstance.cleanup(minimumDeletedTime),
-          );
-        }),
-      remove: async () => {
-        await withWriteLock(() =>
-          blockSavesOnFailure(async () => {
-            const ids = [...currentDocuments(memoryInstance).keys()];
-            if (!store.closed) {
-              await store.erase(namespace, ids, { recordErasure: false });
-            }
-            removeInstance(namespace, memoryInstance);
-            loadedNamespaces.delete(namespace);
-            await memoryInstance.remove();
-          }),
-        );
-        closing = Promise.resolve();
-      },
-      close: () => (closing ??= closeOnce()),
-    };
-    const closeOnce = async () => {
-      removeInstance(namespace, memoryInstance);
-      if (openInstances.has(namespace)) {
-        return memoryInstance.close();
-      }
-      // Put records back in `store` in case this collection is reopened without reloading.
-      loadedNamespaces.delete(namespace);
-      const documents = currentDocuments(memoryInstance);
-      if (!store.closed) {
-        for (const [id, doc] of documents) {
-          store.addWaitingRecord(namespace, id, doc);
+      cleanup,
+      remove,
+      close: () => {
+        if (!closing) {
+          closing = this.closeInstance(namespace, memoryInstance);
         }
-      }
-      await memoryInstance.remove();
-      documents.clear();
-      for (const index of Object.values<any>(
-        memoryInstance.internals.byIndex,
-      )) {
-        index.docsWithIndex.length = 0;
-      }
+        return closing;
+      },
     };
-    return instance;
   }
 
+  async createInstance<RxDocType>(
+    params: RxStorageInstanceCreationParams<RxDocType, Options>,
+  ): Promise<EncryptedRowsStorageInstance<RxDocType>> {
+    if (this.store.closed) {
+      throw new Error('row store closed');
+    }
+    const namespace = namespaceOf(params);
+    const memoryInstance = (await memory.createStorageInstance({
+      ...params,
+      databaseName: `${params.databaseName}~${this.sessionId}`,
+      multiInstance: false,
+    })) as MemoryInstance;
+    await this.openNamespace(namespace, memoryInstance);
+    return this.wrapInstance(memoryInstance, params);
+  }
+
+  /**
+   * `withWriteLock` pulls remote changes before running the callback.
+   */
+  sync(): Promise<void> {
+    return this.withWriteLock(async () => undefined);
+  }
+
+  stop(): void {
+    clearInterval(this.pollTimer);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.channel.close();
+  }
+}
+
+/**
+ * Queries a decrypted copy in memory while keeping encrypted rows on disk,
+ * since RxDB cannot sort or filter encrypted values.
+ */
+export function getRxStorageEncryptedRows(
+  store: RowStore,
+): EncryptedRowsStorage {
+  const session = new EncryptedRowsSession(store);
   return {
     name: 'encrypted-rows',
     rxdbVersion: memory.rxdbVersion,
-    async createStorageInstance<RxDocType>(
-      params: RxStorageInstanceCreationParams<RxDocType, Options>,
-    ): Promise<EncryptedRowsStorageInstance<RxDocType>> {
-      if (store.closed) {
-        throw new Error('row store closed');
-      }
-      const namespace = namespaceOf(params);
-      const memoryInstance = (await memory.createStorageInstance({
-        ...params,
-        databaseName: `${params.databaseName}~${sessionId}`,
-        multiInstance: false,
-      })) as MemoryInstance;
-      // Hydrate under the write lock so we don't miss a concurrent save from another tab.
-      let loading = loadedNamespaces.get(namespace);
-      if (!loading) {
-        loading = withWriteLock(async () => {
-          const docs = store.takeWaitingRecords(namespace);
-          if (docs.length) {
-            const result = await memoryInstance.bulkWrite(
-              docs.map((document) => ({ document }) as any),
-              'encrypted-rows-hydrate',
-            );
-            if (result.error.length) {
-              throw new Error(
-                `could not load ${result.error.length} ${namespace} records`,
-              );
-            }
-          }
-          openInstances.set(namespace, [memoryInstance]);
-        });
-        loadedNamespaces.set(namespace, loading);
-        loading.catch(() => loadedNamespaces.delete(namespace));
-        await loading;
-      } else {
-        await loading;
-        openInstances.set(namespace, [
-          ...(openInstances.get(namespace) ?? []),
-          memoryInstance,
-        ]);
-      }
-      return wrapMemoryInstance(memoryInstance, params);
-    },
-    sync: () => withWriteLock(async () => undefined),
-    stop() {
-      clearInterval(poll);
-      document.removeEventListener('visibilitychange', onVisible);
-      channel.close();
-    },
+    createStorageInstance: (params) => session.createInstance(params),
+    sync: () => session.sync(),
+    stop: () => session.stop(),
   };
 }
