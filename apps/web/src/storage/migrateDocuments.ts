@@ -3,6 +3,8 @@
 
 import type { CollectionSpec } from './collections';
 
+type MigrateWithoutCollection = (doc: any) => any;
+
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
 
 function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
@@ -18,7 +20,9 @@ function primaryOf(schema: CollectionSpec['schema'], doc: any): string {
 async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
   let migrated: any = structuredClone(doc);
   for (let version = from + 1; version <= spec.schema.version; version++) {
-    const migrate = spec.migrationStrategies[version];
+    const migrate = spec.migrationStrategies[version] as
+      | MigrateWithoutCollection
+      | undefined;
     if (!migrate) {
       throw new Error(`missing migration strategy ${version}`);
     }

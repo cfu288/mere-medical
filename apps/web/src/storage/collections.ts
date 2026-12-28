@@ -1,3 +1,5 @@
+import type { RxCollectionCreator } from 'rxdb';
+import type { DatabaseCollections } from '../app/providers/DatabaseCollections';
 import { ClinicalDocumentSchema } from '../models/clinical-document/ClinicalDocument.collection';
 import { ClinicalDocumentMigrations } from '../models/clinical-document/ClinicalDocument.migration';
 import { ConnectionDocumentSchema } from '../models/connection-document/ConnectionDocument.collection';
@@ -10,7 +12,14 @@ import { UserDocumentMigrations } from '../models/user-document/UserDocument.mig
 import { UserPreferencesDocumentSchema } from '../models/user-preferences/UserPreferences.collection';
 import { UserPreferencesMigrations } from '../models/user-preferences/UserPreferences.migration';
 
-export const databaseCollections = {
+export type CollectionSpec = Required<
+  Pick<RxCollectionCreator, 'schema' | 'migrationStrategies'>
+>;
+
+export const databaseCollections: Record<
+  keyof DatabaseCollections,
+  CollectionSpec
+> = {
   clinical_documents: {
     schema: ClinicalDocumentSchema,
     migrationStrategies: ClinicalDocumentMigrations,
@@ -47,14 +56,5 @@ export const databaseCollections = {
   },
 };
 
-export type CollectionSpec = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  schema: { version: number; primaryKey: any };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  migrationStrategies: Record<number, (doc: any) => any>;
-};
-
-export const collectionSpecs = databaseCollections as unknown as Record<
-  string,
-  CollectionSpec
->;
+export const collectionSpecs: Record<string, CollectionSpec> =
+  databaseCollections;

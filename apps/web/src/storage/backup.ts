@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import type { RxDatabase } from 'rxdb';
+import type { RxDatabase, RxDumpCollectionAny, RxDumpDatabaseAny } from 'rxdb';
 import type { CollectionSpec } from './collections';
 import { copyInto } from './copyInto';
 import { migrateDocuments } from './migrateDocuments';
@@ -93,22 +93,26 @@ function rxDb13SchemaHash(collection: string, version: number) {
 }
 
 /** Exports the database in a format the RxDB 13 release can still import if the user rolls back. */
-export async function exportBackup(db: RxDatabase<any>) {
+export async function exportBackup(
+  db: RxDatabase<any>,
+): Promise<RxDumpDatabaseAny<any>> {
   const dump = await db.exportJSON();
   return {
     ...dump,
-    collections: dump.collections.map((collection: any) => {
-      const schemaVersion = db.collections[collection.name].schema.version;
-      return {
-        ...collection,
-        schemaVersion,
-        // The RxDB 13 release deletes its records before it rejects a backup
-        // with an unknown hash.
-        schemaHash:
-          rxDb13SchemaHash(collection.name, schemaVersion) ??
-          collection.schemaHash,
-      };
-    }),
+    collections: dump.collections.map(
+      (collection: RxDumpCollectionAny<any>) => {
+        const schemaVersion = db.collections[collection.name].schema.version;
+        return {
+          ...collection,
+          schemaVersion,
+          // The RxDB 13 release deletes its records before it rejects a backup
+          // with an unknown hash.
+          schemaHash:
+            rxDb13SchemaHash(collection.name, schemaVersion) ??
+            collection.schemaHash,
+        };
+      },
+    ),
   };
 }
 

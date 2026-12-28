@@ -48,7 +48,7 @@ export async function seedTestDatabase(
   const dump = data ?? (await import('../assets/demo.json'));
   const records = await readBackup(
     (dump as any).default ?? dump,
-    databaseCollections as any,
+    databaseCollections,
   );
   await copyBackupInto(db, records);
 }

@@ -106,7 +106,7 @@ async function openRxDatabase(
     multiInstance,
   });
   try {
-    await db.addCollections<DatabaseCollections>(databaseCollections as any);
+    await db.addCollections<DatabaseCollections>(databaseCollections);
   } catch (e) {
     await db.close().catch(() => undefined);
     throw e;

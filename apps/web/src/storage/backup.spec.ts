@@ -150,7 +150,7 @@ describe('backups', () => {
     expect(
       collections
         .find(({ name }: any) => name === 'clinical_documents')
-        .docs.map(({ metadata }: any) => metadata.id),
+        ?.docs.map(({ metadata }: any) => metadata.id),
     ).toEqual(['no-date']);
   });
 

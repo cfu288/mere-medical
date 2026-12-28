@@ -1,6 +1,6 @@
-import type { RxStorageInstanceCreationParams } from 'rxdb';
+import type { RxStorage } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
-import { setConfig } from 'rxdb/plugins/test-utils';
+import { setConfig, type TestConfig } from 'rxdb/plugins/test-utils';
 import {
   getRxStorageEncryptedRows,
   type EncryptedRowsStorage,
@@ -18,7 +18,8 @@ globalThis.it = ((name: string, testBody: (this: unknown) => unknown) =>
     () => testBody.call({ timeout: () => undefined }) as Promise<void>,
   )) as typeof jestIt;
 
-function getStorage() {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getStorage(): RxStorage<any, any> {
   const storages = new Map<string, Promise<EncryptedRowsStorage>>();
   const openStorage = async (name: string): Promise<EncryptedRowsStorage> =>
     navigator.locks.request('open', async () =>
@@ -27,10 +28,7 @@ function getStorage() {
   return {
     name: 'encrypted-rows',
     rxdbVersion: getRxStorageMemory().rxdbVersion,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async createStorageInstance(
-      params: RxStorageInstanceCreationParams<any, any>,
-    ) {
+    async createStorageInstance(params) {
       const name = params.databaseName;
       if (!storages.has(name)) {
         storages.set(name, openStorage(name));
@@ -40,17 +38,19 @@ function getStorage() {
   };
 }
 
-const config = {
+const config: TestConfig = {
   storage: {
     name: 'encrypted-rows',
     getStorage,
-    getPersistentStorage: getStorage,
+    getPerformanceStorage: () => ({
+      storage: getStorage(),
+      description: 'encrypted-rows',
+    }),
     hasPersistence: true,
     hasMultiInstance: true,
     hasAttachments: false,
-    hasEncryption: false,
+    hasReplication: false,
   },
 };
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-setConfig(config as any);
+setConfig(config);
 export default config;

@@ -4,14 +4,15 @@ import {
   createRevision,
   getPrimaryFieldOfPrimaryKey,
   now,
-  type BulkWriteRow,
   type RxStorage,
   type RxStorageInstance,
   type RxStorageInstanceCreationParams,
 } from 'rxdb';
 import {
   getRxStorageMemory,
+  type MemoryStorageInternals,
   type RxStorageInstanceMemory,
+  type RxStorageMemoryInstanceCreationOptions,
 } from 'rxdb/plugins/storage-memory';
 import { RowStore, type RowDoc } from './rowStore';
 
@@ -28,12 +29,20 @@ export const namespaceOf = (params: {
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
-export type EncryptedRowsStorage = RxStorage<any, any> & {
-  stop: () => void;
-  sync: () => Promise<void>;
-};
-
+type Internals = MemoryStorageInternals<any>;
+type Options = RxStorageMemoryInstanceCreationOptions;
 type MemoryInstance = RxStorageInstanceMemory<any>;
+
+export interface EncryptedRowsStorage extends RxStorage<Internals, Options> {
+  stop(): void;
+  sync(): Promise<void>;
+}
+
+type EncryptedRowsStorageInstance<RxDocType> = RxStorageInstance<
+  RxDocType,
+  Internals,
+  Options
+>;
 
 /** Flush RxDB's buffered write so `internals.documents` is up to date. */
 function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
@@ -198,22 +207,22 @@ export function getRxStorageEncryptedRows(
     }
   }
 
-  function wrapMemoryInstance(
+  function wrapMemoryInstance<RxDocType>(
     memoryInstance: MemoryInstance,
-    params: RxStorageInstanceCreationParams<any, any>,
-  ) {
+    params: RxStorageInstanceCreationParams<RxDocType, Options>,
+  ): EncryptedRowsStorageInstance<RxDocType> {
     const namespace = namespaceOf(params);
     const primaryPath = getPrimaryFieldOfPrimaryKey(
       params.schema.primaryKey,
     ) as string;
     let closing: Promise<void> | undefined;
-    const instance: RxStorageInstance<any, any, any> = {
+    const instance: EncryptedRowsStorageInstance<RxDocType> = {
       databaseName: params.databaseName,
       collectionName: params.collectionName,
       schema: params.schema,
       options: params.options,
       internals: memoryInstance.internals,
-      bulkWrite: (rows: BulkWriteRow<any>[], context: string) =>
+      bulkWrite: (rows, context) =>
         withWriteLock(async () => {
           if (
             rows.some(
@@ -314,9 +323,9 @@ export function getRxStorageEncryptedRows(
   return {
     name: 'encrypted-rows',
     rxdbVersion: memory.rxdbVersion,
-    async createStorageInstance(
-      params: RxStorageInstanceCreationParams<any, any>,
-    ) {
+    async createStorageInstance<RxDocType>(
+      params: RxStorageInstanceCreationParams<RxDocType, Options>,
+    ): Promise<EncryptedRowsStorageInstance<RxDocType>> {
       if (store.closed) {
         throw new Error('row store closed');
       }

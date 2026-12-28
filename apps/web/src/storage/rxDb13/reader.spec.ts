@@ -12,7 +12,7 @@ type Doc = Record<string, unknown>;
 
 const specs: Record<string, CollectionSpec> = {
   notes: {
-    schema: { version: 2, primaryKey: 'id' },
+    schema: { version: 2, primaryKey: 'id' } as CollectionSpec['schema'],
     migrationStrategies: {
       1: (doc: Doc) => ({ ...doc, words: 1 }),
       2: (doc: Doc) => (doc['gone'] ? null : { ...doc, id: `v2-${doc['id']}` }),
