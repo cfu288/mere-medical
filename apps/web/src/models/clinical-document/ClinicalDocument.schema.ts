@@ -12,7 +12,7 @@ export const clinicalDocumentSchemaLiteral = {
   properties: {
     id: {
       type: 'string',
-      // Composite keys (connection|user|FHIR url) are routinely ~250 chars.
+      // Composite keys often reach ~250 chars.
       maxLength: 512,
       description:
         "The document's unique identifier, generated from connection_record_id, user_id, and metadata.id",
@@ -92,10 +92,7 @@ export const clinicalDocumentSchemaLiteral = {
   },
   // RxDB 17 Dexie requires top-level indexed fields in `required` (error DXE1).
   required: ['id', 'user_id', 'connection_record_id'],
-  // Keep `user_id` first, because RxDB reads all records for a backup through
-  // the first index. An index leaves out records that lack its field, so
-  // putting `metadata.date` first would drop records without a date from
-  // backups.
+  // Keep a required field first; RxDB skips records missing that field in queries and backups.
   indexes: [
     'user_id',
     'connection_record_id',

@@ -1,7 +1,3 @@
-// Some RxDB 13 records may not be copied, or may stay on the device after the
-// update. This file lets the user try the copy again, download those records,
-// start with no records, or delete the old databases.
-
 import { exportRxDb13Backup } from './backup';
 import { collectionSpecs } from './collections';
 import { deleteRxDb13LokiFile, deleteRxDb13Plain } from './rxDb13/names';
@@ -26,10 +22,7 @@ import { withExclusiveTabLock } from './tabLock';
 
 const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
-/**
- * Lets an update retry copying RxDB 13 records after Mere gave up. Reload the
- * page afterwards to run the copy.
- */
+/** Resets the copy-attempt count; reload the page to run the copy again. */
 export async function resetCopyAttempts(): Promise<void> {
   await navigator.locks.request(START_LOCK, async () => {
     if ((await readStorageState())?.phase === 'copying') {
@@ -39,9 +32,8 @@ export async function resetCopyAttempts(): Promise<void> {
 }
 
 /**
- * Downloads the RxDB 13 records as a backup file, so a user can keep or
- * import records that the update did not copy. The file is not password
- * protected, even if the records were, so tell the user.
+ * The downloaded JSON file is unencrypted even if the RxDB 13 records had a
+ * password.
  */
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
@@ -55,10 +47,8 @@ export async function downloadRxDb13Records(
 }
 
 /**
- * Lets a user whose RxDB 13 records cannot be copied use Mere anyway, for
- * example to import a backup. Reload the page afterwards to open the empty
- * database. The old records stay on the device, and nothing changes if Mere
- * already has a working database.
+ * Recovery escape hatch when copying RxDB 13 records fails; reload the page to
+ * open the empty database.
  */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
@@ -72,9 +62,8 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Lets a user delete old records that Mere kept because it could not tell
- * whether deleting them was safe. Ask the user first, because this also
- * deletes records that were never copied, and they cannot be recovered.
+ * Permanently deletes all RxDB 13 databases, including any records that were
+ * never copied.
  */
 export async function deleteRxDb13Databases(): Promise<void> {
   await deleteRxDb13Plain();
@@ -86,10 +75,8 @@ export async function deleteRxDb13Databases(): Promise<void> {
 }
 
 /**
- * Checks for an unencrypted copy made by this version of Mere after the
- * user turned password protection on, so the app can warn that the password
- * does not protect it. RxDB 13 copies are checked by
- * `getRxDb13DatabaseStatus`.
+ * Used to warn the user when unencrypted RxDB 17 databases remain after
+ * enabling a password.
  */
 export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
   return (
@@ -99,22 +86,14 @@ export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
   );
 }
 
-/**
- * Tells the app what to warn the user about. `uncopiedMode` is set when old
- * records may be missing from the new database. `unprotected` means the user
- * has a password now, but unencrypted old records remain that anyone using
- * the device could read.
- */
 export type RxDb13DatabaseStatus = {
   uncopiedMode?: EncryptionMode;
   unprotected: boolean;
 };
 
 /**
- * Checks for RxDB 13 records left on the device, so the app can warn the
- * user about records that were not copied or that the password does not
- * protect. Returns `undefined` if there are none, or if Mere has not saved
- * its storage state yet.
+ * Checks for leftover RxDB 13 databases so the UI can warn about uncopied or
+ * unencrypted records.
  */
 export async function getRxDb13DatabaseStatus(): Promise<
   RxDb13DatabaseStatus | undefined

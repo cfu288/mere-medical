@@ -15,8 +15,7 @@ export function awaitTransaction(tx: IDBTransaction): Promise<void> {
 }
 
 /**
- * Opens a browser database, or returns undefined if it does not exist. A
- * normal open would create a missing database.
+ * `indexedDB.open` creates missing databases; this returns `undefined` instead.
  */
 export function openExistingIdb(
   name: string,
@@ -57,9 +56,7 @@ export function deleteIdb(name: string): Promise<void> {
 }
 
 /**
- * Lists the names of the browser's databases, or returns undefined when the
- * browser cannot list them (Firefox before version 126 has no such function).
- * Callers must handle undefined with another way to find the database.
+ * Returns `undefined` in browsers without `indexedDB.databases()` (Firefox < 126).
  */
 export async function listIdbNames(): Promise<string[] | undefined> {
   if (typeof indexedDB.databases !== 'function') {

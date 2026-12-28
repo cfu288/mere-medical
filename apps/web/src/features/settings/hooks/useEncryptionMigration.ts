@@ -63,7 +63,6 @@ async function assertSameContent(source: AppDatabase, target: AppDatabase) {
         copy?.toMutableJSON(),
         doc.toMutableJSON(),
       ];
-      // Compare both ways so the copy has no missing or extra fields.
       if (
         !copy ||
         !containsEveryField(targetDoc, sourceDoc) ||
@@ -86,8 +85,7 @@ async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
   if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
     throw new UnsafeChange('diverged');
   }
-  // Another tab can save records right before it releases its shared lock. Read
-  // them now, or the copy would miss them.
+  // Pull in records another tab may have written before releasing its lock.
   await syncDatabase(db);
   assertNoDamagedRecords(db);
 }
@@ -98,20 +96,13 @@ function assertNoDamagedRecords(db: AppDatabase) {
   }
 }
 
-/**
- * Counts records saved from this tab after the copy, which the tab lock does
- * not block and the copy would lack.
- */
 function countWrites(db: AppDatabase) {
   const writes = { count: 0 };
   db.$.subscribe(() => writes.count++);
   return writes;
 }
 
-/**
- * Deletes the old database, and throws if an unprotected copy from before the
- * update is still there, so the user is warned.
- */
+/** Verifies the switch and deletes the old database now instead of waiting for reload. */
 async function deletePreviousDatabase(credentials: DatabaseCredentials) {
   await finishSwitch(credentials);
   if ((await getRxDb13DatabaseStatus())?.unprotected) {
@@ -157,10 +148,6 @@ function failureMessage(
   );
 }
 
-/**
- * Tracks how far turning password protection on or off in settings has
- * progressed, because a failure produces a different message at each step.
- */
 export function encryptionMigrationReducer(
   state: MigrationState,
   action: MigrationAction,
@@ -219,17 +206,9 @@ export function encryptionMigrationReducer(
   }
 }
 
-/**
- * Turns password protection on or off by copying all records to a new database,
- * so a failed change leaves the current one intact. `migrate` never throws, so
- * show `error` or the user will not know it failed. If `needsReload` is true,
- * reload the page first, because `migrate` does nothing until then.
- */
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const runWithSyncPaused = useRunWithSyncPaused();
-  // Updated immediately, unlike React state, so a second call before the next
-  // render sees the current step.
   const stateRef = useRef<MigrationState>({ status: 'idle' });
   const [state, setState] = useState(stateRef.current);
   const dispatch = useCallback((action: MigrationAction) => {
@@ -247,27 +226,27 @@ export function useEncryptionMigration(onSuccess: () => void) {
       let copyToDeleteOnFailure: AppDatabase | undefined;
 
       try {
-        // Check for damaged records before taking the lock, because taking it
-        // reloads the user's other tabs.
         assertNoDamagedRecords(db);
-        // Records with and without a password use different storage formats, so
-        // changing it copies every record into a new database, checks the copy,
-        // switches to it, and deletes the old one. Other tabs and sync must not
-        // save meanwhile, because a record saved to the old database after the
-        // copy would be lost.
+        // Plain and encrypted modes use separate IndexedDB stores. Toggling a password
+        // copies every record to a new database, and the tab lock keeps other tabs from
+        // writing after the copy or opening the wrong database mid-switch.
         await withExclusiveTabLock(async () => {
+          // runWithSyncPaused only resumes sync if this throws, leaving it paused until
+          // reload on success. Keep db open until it returns.
           const { copy, writesAfterCopy } = await runWithSyncPaused(
             async () => {
               await assertSafeToCopy(db, encrypting);
               const copy = await createOtherModeDatabase(credentials);
               copyToDeleteOnFailure = copy;
               await copyInto(copy, allDocuments(db));
+              // Watch for writes that land between copyInto finishing and db closing.
               const writesAfterCopy = countWrites(db);
               await assertSameContent(db, copy);
               return { copy, writesAfterCopy };
             },
           );
 
+          // Mark closed before awaiting `closeDatabase` in case closing itself fails partway.
           dispatch({ type: 'SOURCE_CLOSED' });
           await closeDatabase(db);
           if (writesAfterCopy.count > 0) {
@@ -280,6 +259,7 @@ export function useEncryptionMigration(onSuccess: () => void) {
           dispatch({ type: 'SWITCHED' });
           copyToDeleteOnFailure = undefined;
 
+          // RxDB cannot open the same database twice, and `deletePreviousDatabase` reopens it.
           await closeDatabase(copy);
           await deletePreviousDatabase(credentials);
         });

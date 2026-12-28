@@ -1,6 +1,4 @@
-// RxDB 17 cannot open RxDB 13 data, so Mere has to find, read and delete it in
-// IndexedDB directly. RxDB 13 kept one database per collection and schema
-// version, or one encrypted file in IDBCatalog.
+// RxDB 17 cannot open RxDB 13's IndexedDB databases directly.
 
 import {
   deleteIdb,
@@ -33,7 +31,7 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
-// Twelve exceeds every schema version an RxDB 13 release used (max 6).
+// RxDB 13 schemas only went up to version 6.
 const MAX_RXDB13_VERSION = 12;
 
 async function readLokiIndex<T>(
@@ -73,8 +71,7 @@ export async function rxDb13LokiFileExists(): Promise<boolean> {
 }
 
 /**
- * Returns a short string that changes each time RxDB 13 saves its encrypted
- * file, so Mere can detect a later save.
+ * Fingerprints the encrypted Loki file to detect whether RxDB 13 saved again.
  */
 export const rxDb13LokiSignatureOf = (file: string) =>
   // Joining the characters into a new string keeps the browser from holding the
@@ -110,9 +107,7 @@ export async function deleteRxDb13LokiFile(): Promise<void> {
 }
 
 /**
- * Lists the unencrypted RxDB 13 databases on the device, so Mere can check
- * them for changes and delete them. RxDB's internal one is included so it does
- * not stay behind, but it holds no user records.
+ * Lists existing unencrypted RxDB 13 databases, including RxDB's internal one for cleanup.
  */
 export async function rxDb13PlainDatabases(): Promise<string[]> {
   const candidates: string[] = [];

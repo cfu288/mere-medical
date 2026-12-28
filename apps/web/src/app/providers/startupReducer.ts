@@ -25,11 +25,6 @@ export type StartupAction =
   | { type: 'OPENED'; db: AppDatabase }
   | { type: 'OPEN_FAILED'; error: unknown };
 
-/**
- * Tells the user why the database did not open and what to do next, which the
- * raw error does not say. Pass the encryption mode, because the message for
- * an unknown error depends on it.
- */
 export function getOpenErrorMessage(
   err: unknown,
   mode: EncryptionMode,
@@ -55,12 +50,6 @@ export function getOpenErrorMessage(
   }
 }
 
-/**
- * Chooses what the user sees while Mere starts: the password prompt, the
- * progress screen, an error, the recovery screen, or the app itself. Once the
- * app is open, it ignores any remaining startup action so the user is not sent
- * back to a loading or password screen.
- */
 export function startupReducer(
   state: StartupState,
   action: StartupAction,

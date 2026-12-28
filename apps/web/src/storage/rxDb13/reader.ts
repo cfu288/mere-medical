@@ -1,9 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 17 refuses to open an RxDB 13 database. Even a failed attempt to open
-// one with RxDB 17's newer Dexie version can alter the stored data so that the
-// old release can no longer open it. This file reads records directly from
-// IndexedDB without writing and migrates each record to the current schema
-// version.
+// RxDB 17 cannot open RxDB 13 databases, and trying with its newer Dexie
+// version can break them for the old release.
 
 import type { CollectionSpec } from '../collections';
 import type { CopyBatch } from '../copyInto';
@@ -18,13 +15,9 @@ import {
   rxDb13LokiSignatureOf,
 } from './names';
 
-/**
- * Streams migrated RxDB 13 records during a database upgrade. Its signature
- * identifies the encrypted file so callers can detect a later save by an old
- * tab; unencrypted reads omit it.
- */
 export type RxDb13Stream = {
   batches: AsyncGenerator<CopyBatch>;
+  /** Present for encrypted reads to detect a later save by an old tab. */
   signature?: string;
 };
 
@@ -43,7 +36,9 @@ const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
 const INTERNAL_PAGE_SIZE = 1000;
 const COPY_BATCH_SIZE = 500;
 
-// RxDB 13 Dexie encoded a leading "|" in a field name or segment as "__".
+/**
+ * RxDB 13 Dexie encoded a leading "|" in a field name or segment as "__".
+ */
 function restoreDexieFieldNames(value: any): any {
   if (!value || typeof value !== 'object') {
     return value;
@@ -157,8 +152,10 @@ async function decryptLokiFile(
   };
 }
 
-// Reads active collection versions from _rxdb_internal. Callers skip unlisted
-// stores because they can contain removed documents.
+/**
+ * Active collection-version keys from _rxdb_internal; unlisted stores can hold
+ * removed documents.
+ */
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {
@@ -183,12 +180,7 @@ async function listedVersions(loki: any | undefined) {
   return listed.length ? new Set(listed) : undefined;
 }
 
-/**
- * Reads the RxDB 13 records and brings them up to date without changing the old
- * data, so the update can run again if it fails. It returns them in batches so
- * the copy can check and report progress as it goes. Throws
- * `RxDb13PasswordError` if the password is wrong.
- */
+/** Throws `RxDb13PasswordError` if the password is wrong. */
 export async function streamRxDb13Records(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,
@@ -231,8 +223,7 @@ export async function streamRxDb13Records(
       .find((collection: any) => collection.name === `${name}-${version}`)
       .data.filter((doc: any) => !doc._deleted)
       .map(({ $loki, meta, ...doc }: any) => doc)
-      // RxDB 13 migrated records in ascending ID order. Matching that order
-      // ensures first-wins deduplication keeps the same record.
+      // Match RxDB 13's ascending-id migration order for first-wins deduplication.
       .sort((left: any, right: any) =>
         left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
       );

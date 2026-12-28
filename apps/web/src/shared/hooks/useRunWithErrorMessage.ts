@@ -1,11 +1,5 @@
 import { useState } from 'react';
 
-/**
- * Shows the user when a button action fails, because an error in a click
- * handler would otherwise reach only the console. A wrong password for RxDB 13
- * records shows its own message instead of yours, so the user knows to type it
- * again.
- */
 export function useRunWithErrorMessage(failureMessage: string) {
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');

@@ -35,7 +35,9 @@ describe('handleJSONDataImport', () => {
     jest.restoreAllMocks();
   });
 
-  // The app reloads after an import, so open the database again.
+  /**
+   * The app reloads after an import, so open the database again.
+   */
   async function reopen() {
     await closeDatabase(db);
     db = await openAppDatabase({ mode: 'plain' });

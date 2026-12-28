@@ -1,8 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// A backup file can come from an older version of Mere, so its records must be
-// brought up to date before they are saved. This file does that. It also
-// saves RxDB 13 records as a backup, so a user whose update failed can still
-// get them.
 
 import type { RxDatabase } from 'rxdb';
 import type { CollectionSpec } from './collections';
@@ -32,12 +28,7 @@ const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
 
-/**
- * Checks a backup file and brings its records up to date without saving
- * anything, so a bad file is rejected before the user's current records are
- * replaced. Throws if the file is not a Mere backup or comes from an unknown
- * version.
- */
+/** Validates and migrates a backup before replacing the active database. */
 export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
@@ -87,11 +78,6 @@ function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
   }
 }
 
-/**
- * Writes the records from `readBackup` into an empty database. Throws if any
- * record is missing or differs after writing, so Mere does not replace the
- * user's records with an incomplete import.
- */
 export function copyBackupInto(
   db: RxDatabase<any>,
   records: BackupRecords,
@@ -106,11 +92,7 @@ function rxDb13SchemaHash(collection: string, version: number) {
   return Object.keys(versions ?? {}).find((hash) => versions[hash] === version);
 }
 
-/**
- * Returns all records as an object in the backup file format, ready for
- * `JSON.stringify`. The RxDB 13 release can import it too, in case the user
- * goes back to it.
- */
+/** Exports the database in a format the RxDB 13 release can still import if the user rolls back. */
 export async function exportBackup(db: RxDatabase<any>) {
   const dump = await db.exportJSON();
   return {
@@ -131,9 +113,8 @@ export async function exportBackup(db: RxDatabase<any>) {
 }
 
 /**
- * Turns the RxDB 13 records on the device into a backup file, so a user can
- * still get records that the update did not copy. The file is not encrypted,
- * even if the records were.
+ * Exports pre-upgrade RxDB 13 records for recovery if the upgrade fails.
+ * The returned JSON blob is unencrypted even when the source database was encrypted.
  */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,

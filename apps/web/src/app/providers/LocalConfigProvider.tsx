@@ -16,7 +16,7 @@ import {
 } from '../../shared/utils/theme';
 
 interface LocalConfig {
-  /** @deprecated Kept unchanged for RxDB 13 rollback. Use isEncrypted(db). */
+  /** @deprecated Use isEncrypted(db) instead; kept only for RxDB 13 rollback. */
   use_encrypted_database: boolean;
   developer_mode_enabled?: boolean;
   theme?: ThemePreference;

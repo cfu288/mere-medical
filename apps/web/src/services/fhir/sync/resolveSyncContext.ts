@@ -142,11 +142,10 @@ export function resolveSyncContext(input: {
 }
 
 /**
- * Returns the sync context with the login tokens that a refresh just saved.
- * Use it instead of ctx, which still holds the old ones.
+ * Replaces the stale connection snapshot in `ctx` after a token refresh.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
-  // RxDB leaves existing document handles unchanged when token refresh writes a new revision.
+  // RxDB document handles stay on the old revision after a write.
   const connection = ctx.connection.getLatest();
   const document = connection.toMutableJSON();
   return {

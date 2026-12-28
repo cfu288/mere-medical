@@ -1,5 +1,3 @@
-// Tests our custom encrypted storage against RxDB's published storage tests to
-// check that our implementation is correct.
 import type { RxStorageInstanceCreationParams } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { setConfig } from 'rxdb/plugins/test-utils';

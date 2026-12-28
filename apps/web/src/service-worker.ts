@@ -59,8 +59,7 @@ worker.addEventListener('message', (event) => {
           type: 'window',
           includeUncontrolled: true,
         });
-        // The browser can restart the service worker, which empties
-        // tabIdsOnThisRelease. Ask every tab for its release before counting.
+        // The browser can restart the service worker and wipe tabIdsOnThisRelease.
         for (const tab of tabs) {
           tab.postMessage({ type: TAB_MESSAGE.askRelease });
         }

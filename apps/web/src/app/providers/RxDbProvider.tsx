@@ -61,11 +61,7 @@ export const RxDbContext = React.createContext<
 
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
-/**
- * Replaces all user records with a JSON backup and returns a status message.
- * Reload the page after it succeeds because it closes the database.
- * On failure, it throws an error and leaves the current records intact.
- */
+/** Closes `db` on success; callers must reload the page afterwards. */
 export async function handleJSONDataImport(
   jsonString: string,
   db: RxDatabase<DatabaseCollections>,
@@ -82,8 +78,6 @@ export async function handleJSONDataImport(
   }
 }
 
-// Copy records into a new database so a failed import leaves the current
-// records intact.
 function replaceRecordsWithNewDatabase(
   currentDb: RxDatabase<DatabaseCollections>,
   backup: BackupRecords,
@@ -131,9 +125,7 @@ function getRecordWarnings(
       'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
     );
   } else if (rxDb13Database?.uncopiedMode) {
-    // An unprotected old database can also hold uncopied records.
-    // The privacy warning comes first because both send the user to the same
-    // place in Settings.
+    // Skip when `unprotected` is already shown; both point to the same Settings section.
     warnings.push(
       'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
     );
@@ -164,8 +156,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } catch (error) {
       console.error(error);
-      // Password protection changed after this tab started, so reload to start
-      // again with the current setting.
       if (isEncryptionChangeError(error)) {
         window.location.reload();
       } else {
@@ -255,16 +245,12 @@ export function RxDbProvider(props: RxDbProviderProps) {
         await openUserDatabase({ mode });
         break;
       case 'encrypted':
-        // Nothing opens yet. The password screen appears, and submitPassword
-        // continues from there.
         break;
     }
   };
 
   useEffect(() => {
-    // The demo skips the secure-address check because it stores nothing on the
-    // device. Browsers offer the encryption and tab locks Mere needs only on
-    // secure addresses.
+    // Browsers only allow encryption and tab locks in secure contexts; the demo doesn't need either.
     if (IS_DEMO === 'enabled') {
       openDemo();
     } else if (window.isSecureContext === false) {

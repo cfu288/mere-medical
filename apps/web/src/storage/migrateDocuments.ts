@@ -1,8 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB migrates only the records in a database that it opens. The app reads
-// backup files and RxDB 13 databases without opening them in RxDB, so RxDB
-// never migrates their records. This file runs the same migration strategies
-// on those records.
+// RxDB only runs migrations when it opens a database; backups and RxDB 13 databases are read raw.
 
 import type { CollectionSpec } from './collections';
 
@@ -36,12 +33,7 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
   return migrated;
 }
 
-/**
- * Upgrades records saved by an older version of Mere to the current schema.
- * Share one `seenKeys` set per collection and pass the newest schema version
- * first, because only the first copy of a record is kept. Throws if a
- * migration step is missing.
- */
+/** Pass the newest schema version first when sharing `seenKeys` across versions. */
 export async function migrateDocuments(
   spec: CollectionSpec,
   from: number,

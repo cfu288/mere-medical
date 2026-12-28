@@ -1,7 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Opens, closes, and deletes unencrypted and password-protected databases.
-// They are stored in different ways, so this file hides which storage each
-// one uses from the rest of the app.
 
 import {
   addRxPlugin,
@@ -48,9 +45,7 @@ addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
- * Base name for unencrypted app databases, distinct from `mere_db` used by
- * RxDB 13. Opening `mere_db` with this version modifies it so an RxDB 13
- * rollback can no longer read it.
+ * Separate from `mere_db`; opening the RxDB 13 database here would break rollbacks.
  */
 export const PLAIN_DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
@@ -85,7 +80,9 @@ const openEncryptedDatabases = new Map<
   { store: RowStore; storage: EncryptedRowsStorage }
 >();
 
-// RxDB's dev-mode plugin rejects storage without a schema validator.
+/**
+ * RxDB's dev-mode plugin rejects storage without a schema validator.
+ */
 async function withDevValidation<A, B>(
   storage: RxStorage<A, B>,
 ): Promise<RxStorage<A, B>> {
@@ -135,9 +132,7 @@ async function openEncryptedDatabase(store: RowStore) {
 }
 
 /**
- * Opens the database for a slot and credentials, or creates it if missing.
- * App code should call `openAppDatabase` instead, which knows which database
- * holds the user's records.
+ * Use `openAppDatabase` in app code instead.
  */
 export async function openDatabase(
   slot: Slot,
@@ -161,22 +156,17 @@ export async function collectionCounts(
 }
 
 /**
- * Counts the records that failed to decrypt and are missing from the app, so
- * Mere can warn the user and refuse changes that would delete them for good.
- * Always 0 for databases without password protection.
+ * Records that failed to decrypt and are missing from the app.
  */
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
 /**
- * Ensures saved records are written to disk so they survive a crash. This
- * matters because Mere deletes the old copy after switching to a new one.
+ * Flushes pending writes to disk before switching away from the old database.
  */
 export async function flushDatabase(db: AppDatabase) {
-  // RxDB does not ask the browser to flush plain records to disk, so a crash
-  // could lose them. Writing and deleting a marker in a strict transaction
-  // flushes the earlier writes too. Encrypted databases already flush on
-  // every save.
+  // RowStore already flushes every save. Plain RxDB writes do not use strict
+  // durability; committing a strict write-and-delete forces them to disk.
   if (isEncrypted(db)) {
     return;
   }
@@ -220,8 +210,7 @@ export async function closeDatabase(db: AppDatabase) {
 }
 
 /**
- * Permanently deletes a database from browser storage. Close it in every tab
- * first, because an open tab loses its connection.
+ * Close the database in every tab first; deleting an open database breaks active connections.
  */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
@@ -262,9 +251,7 @@ export const databaseExists = (id: DatabaseId) =>
   );
 
 /**
- * Creates an empty encrypted database at `id` with the same password as
- * `current`, so an import does not ask for it again. Throws if a database
- * exists at `id`, or if `current` is not open and encrypted.
+ * Used by backup imports to create a replacement database without re-prompting for the password.
  */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,
@@ -283,10 +270,8 @@ export async function createEncryptedWithSameKey(
 }
 
 /**
- * Loads records that other tabs saved to an encrypted database. Call this
- * before copying the database, or the copy can miss those records.
+ * Pulls in saves from other tabs; call before copying an encrypted database.
  */
 export async function syncDatabase(db: AppDatabase) {
-  // Plain Dexie reads from IndexedDB. Only encrypted databases can lag.
   await openEncryptedDatabases.get(db.name)?.storage.sync();
 }

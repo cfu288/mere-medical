@@ -1,17 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Copies record batches into a target database and verifies every written
-// record. Throws on any mismatch so callers do not proceed with an incomplete
-// copy.
 
 import type { RxDatabase } from 'rxdb';
 
 export type CopyBatch = { collection: string; docs: any[] };
 
-/**
- * Checks that a stored record kept every defined field from the original
- * during a database copy. It allows extra fields on the stored record
- * because RxDB can add schema defaults on insert.
- */
+/** Allows extra fields on `stored` since RxDB adds schema defaults on insert. */
 export function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {
     return (
@@ -33,12 +26,7 @@ export function containsEveryField(stored: unknown, source: unknown): boolean {
   return stored === source;
 }
 
-/**
- * Copies records into an empty database, checks each stored record, and
- * returns how many it copied. It skips collections that the target does not
- * have. If it throws, delete the target, because it may hold only part of the
- * records.
- */
+/** Delete `target` if this throws; partial writes are not rolled back. */
 export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,
@@ -73,9 +61,7 @@ export async function copyInto(
     writtenTotal += docs.length;
     onProgress(writtenTotal);
   }
-  // RxDB's Dexie storage returns a record by ID but leaves it out of queries
-  // when an indexed field such as user_id is missing, so the counts must also
-  // match.
+  // Dexie's findByIds can still return records that queries miss when an indexed field is missing.
   for (const [name, writtenCount] of writtenCounts) {
     const foundCount = await target.collections[name].count().exec();
     if (foundCount !== writtenCount) {

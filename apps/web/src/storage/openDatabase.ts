@@ -1,8 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// A crash or failed copy while replacing a database must not lose records.
-// Mere builds the new database beside the old one and switches to it with one
-// saved state change. It deletes the old database only after the new one opens
-// with the expected record counts.
+// New databases are built beside the current one; the old copy is deleted
+// only after the new one opens with the expected record counts.
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
@@ -34,18 +32,10 @@ import {
   type StorageState,
 } from './storageState';
 
-/**
- * Names the browser lock that a tab holds while it opens the database. Startup
- * can copy or delete databases, so tabs must start one at a time. All tabs
- * can use the database afterwards.
- */
+/** Held during startup to keep tabs from copying or deleting databases at the same time. */
 export const START_LOCK = 'mere-start';
 
-/**
- * Thrown when the new database is incomplete or does not open, so Mere went
- * back to the previous one. Reload the app, because the previous database
- * may use the other encryption mode.
- */
+/** Reload when caught; the restored database may use a different encryption mode. */
 export class SwitchUndoneError extends Error {
   constructor() {
     super('the last change did not survive a crash; it was undone');
@@ -63,12 +53,6 @@ async function hasExpectedCounts(
   );
 }
 
-/**
- * Returns the encryption mode so startup knows whether to ask for a password.
- * Until Mere saves state, it uses the old setting, but asks anyway if only
- * password-protected RxDB 13 records exist because damaged settings reset to
- * 'no password' and Mere would open empty.
- */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
 ): Promise<EncryptionMode> {
@@ -79,18 +63,12 @@ export async function readEncryptionMode(
   if (wasEncryptedBeforeUpdate) {
     return 'encrypted';
   }
+  // Damaged settings reset to unencrypted; avoid opening empty if encrypted RxDB 13 records exist.
   const onlyEncryptedRecords =
     !(await rxDb13HasRecords('plain')) && (await rxDb13HasRecords('encrypted'));
   return onlyEncryptedRecords ? 'encrypted' : 'plain';
 }
 
-/**
- * Opens the database that holds the user's records when the app starts. An
- * update or crash can leave the records in an old database or a switch
- * unfinished, so it first copies RxDB 13 records and finishes or undoes the
- * switch. Throws `SwitchUndoneError` if it goes back to the previous
- * database.
- */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
@@ -160,8 +138,7 @@ async function openAndVerifySwitch(
   try {
     db = await openDatabase(state.slot, credentials);
     if (await hasExpectedCounts(db, state.expectedCounts)) {
-      // Confirm the switch before deleting the old database so a crash during
-      // deletion cannot revert Mere to a half-deleted copy.
+      // Commit before deleting old databases so a crash mid-delete cannot revert to a half-deleted copy.
       await updateStorageState({ type: 'SWITCH_CONFIRMED' });
       return db;
     }
@@ -178,11 +155,7 @@ async function openAndVerifySwitch(
   throw new SwitchUndoneError();
 }
 
-/**
- * Creates an empty database to copy records into when password protection is
- * turned on or off, so the current one stays intact if the copy fails.
- * Throws if passed the mode in use.
- */
+/** Prepares an empty database in the opposite encryption mode for toggling password protection. */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
@@ -200,12 +173,7 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   }
 }
 
-/**
- * Creates an empty database to import a backup into, so a failed import
- * leaves the current records intact. It reuses the current password so the
- * user does not have to type it. Mere keeps using the current database until
- * you call `switchToDatabase`.
- */
+/** Opens a fresh database in the other slot so a backup import can run without risking current records. */
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
@@ -223,11 +191,8 @@ export async function createReplacementDatabase(
 }
 
 /**
- * Checks the new database and deletes the old one now instead of on the next
- * start, so no unprotected copy remains after a user turns password
- * protection on. Close both databases first, because RxDB does not open the
- * same database twice. Throws `SwitchUndoneError` if Mere went back to the
- * old one.
+ * Verifies the new database and deletes the old one immediately instead of waiting for the next startup.
+ * Close both databases before calling; RxDB cannot open the same database twice.
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
@@ -235,10 +200,7 @@ export async function finishSwitch(
   await closeDatabase(await openAppDatabase(credentials));
 }
 
-/**
- * Marks the target database as the one Mere opens from now on. Copy all
- * records into it first, because the next open deletes the previous database.
- */
+/** Switches startup to `target`. Copy all records into it first; the next open deletes the previous database. */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) {

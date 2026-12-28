@@ -1,8 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB cannot sort or filter encrypted values, so queries need decrypted
-// records. This file lets RxDB query a decrypted copy in memory while storing
-// only encrypted rows on disk. It also keeps that copy up to date with saves
-// from other tabs.
 import {
   categorizeBulkWriteRows,
   createRevision,
@@ -20,8 +16,7 @@ import {
 import { RowStore, type RowDoc } from './rowStore';
 
 const memory = getRxStorageMemory();
-// This check finds a save when the tab that made it closed before it could
-// notify the others.
+// Fallback poll in case a tab closes after writing to disk before notifying other tabs.
 const POLL_MS = 5000;
 
 export const namespaceOf = (params: {
@@ -29,16 +24,10 @@ export const namespaceOf = (params: {
   schema: { version: number };
 }) => `${params.collectionName}@${params.schema.version}`;
 
-// Compare save times as well as revisions because erasing a record and adding
-// it again can produce the same revision as the original.
+/** Compare `lwt` too; erasing and re-adding a record can produce the same `_rev`. */
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
-/**
- * Adds two controls that RxDB's storage does not have. Call `sync` before
- * copying the database, or the copy can miss saves from other tabs. Call `stop`
- * when closing it, or it keeps checking for saves in the background.
- */
 export type EncryptedRowsStorage = RxStorage<any, any> & {
   stop: () => void;
   sync: () => Promise<void>;
@@ -46,18 +35,15 @@ export type EncryptedRowsStorage = RxStorage<any, any> & {
 
 type MemoryInstance = RxStorageInstanceMemory<any>;
 
-// RxDB postpones applying the last write to its document map.
-// ensurePersistence() applies it.
+/** Flush RxDB's buffered write so `internals.documents` is up to date. */
 function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
   memoryInstance.ensurePersistence();
   return memoryInstance.internals.documents as Map<string, any>;
 }
 
 /**
- * Lets RxDB search a decrypted copy in memory while only encrypted records are
- * on disk. Saves go to disk first, so a record never appears saved when it is
- * not. If a save reaches the disk but not memory, later saves fail until the
- * page reloads, because the two copies no longer match.
+ * Queries a decrypted copy in memory while keeping encrypted rows on disk,
+ * since RxDB cannot sort or filter encrypted values.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,
@@ -67,9 +53,7 @@ export function getRxStorageEncryptedRows(
   const sessionId = crypto.randomUUID();
   const openInstances = new Map<string, MemoryInstance[]>();
   const loadedNamespaces = new Map<string, Promise<void>>();
-  // Set when a change may have reached the disk but not memory. Later saves are
-  // refused until the page reloads, because they would be checked against
-  // out-of-date records.
+  // Set if a disk write succeeds but updating memory fails; further writes stay blocked until reload.
   let writeFailure: Error | undefined;
   const writeLock = `mere-rows-write:${store.name}`;
   const channel = new BroadcastChannel(`mere-rows:${store.name}`);
@@ -125,8 +109,7 @@ export function getRxStorageEncryptedRows(
     }
   }
 
-  // Mark records erased by another tab as deleted so open screens drop them.
-  // An erased row leaves nothing for applySavedRows() to read.
+  /** `applySavedRows` cannot see deleted rows because `erase` removes them from IndexedDB. */
   async function applyErasedRows(since: number) {
     await store.dropErasedWaitingRecords(since);
     for (const [namespace, [memoryInstance]] of openInstances) {
@@ -239,8 +222,7 @@ export function getRxStorageEncryptedRows(
           ) {
             throw new Error('the encrypted storage does not store attachments');
           }
-          // Find writes that conflict with newer data before saving so rejected
-          // writes never reach disk.
+          // Pre-check conflicts against memory so rejected writes never reach disk.
           const categorized = categorizeBulkWriteRows(
             memoryInstance as any,
             primaryPath as any,
@@ -310,8 +292,7 @@ export function getRxStorageEncryptedRows(
       if (openInstances.has(namespace)) {
         return memoryInstance.close();
       }
-      // Return decrypted records to RowStore when the last open copy closes so
-      // reopening the collection before reload still finds them.
+      // Put records back in `store` in case this collection is reopened without reloading.
       loadedNamespaces.delete(namespace);
       const documents = currentDocuments(memoryInstance);
       if (!store.closed) {
@@ -345,8 +326,7 @@ export function getRxStorageEncryptedRows(
         databaseName: `${params.databaseName}~${sessionId}`,
         multiInstance: false,
       })) as MemoryInstance;
-      // Load a collection version's decrypted records into memory once under the
-      // write lock, so this tab cannot miss another tab's save while loading.
+      // Hydrate under the write lock so we don't miss a concurrent save from another tab.
       let loading = loadedNamespaces.get(namespace);
       if (!loading) {
         loading = withWriteLock(async () => {
