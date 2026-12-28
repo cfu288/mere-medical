@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react';
 import logo from '../../assets/img/white-logo.svg';
 import type { OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
 import { AppLoadingSkeleton } from './AppLoadingSkeleton';
-import type { StartupState } from './startupReducer';
+import type { StartupState } from './startupState';
 import { UpdateRecovery } from './UpdateRecovery';
 
 type PasswordFormProps = {

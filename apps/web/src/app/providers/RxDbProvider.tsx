@@ -3,7 +3,6 @@ import React, {
   PropsWithChildren,
   useContext,
   useEffect,
-  useReducer,
   useState,
 } from 'react';
 import { RxDatabase } from 'rxdb';
@@ -13,10 +12,10 @@ import { useLocalConfig } from './LocalConfigProvider';
 import { DatabaseCollections } from './DatabaseCollections';
 import {
   getOpenErrorMessage,
+  openFailedState,
   openingState,
-  startupReducer,
   type StartupState,
-} from './startupReducer';
+} from './startupState';
 import { StartupScreen, UpdateProgress } from './StartupScreens';
 import {
   copyBackupInto,
@@ -145,7 +144,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     IS_DEMO === 'enabled'
       ? openingState('plain')
       : { status: 'checking-encryption' };
-  const [state, dispatch] = useReducer(startupReducer, initialState);
+  const [state, setState] = useState(initialState);
   const notifyDispatch = useNotificationDispatch();
   const [password, setPassword] = useState<string>('');
   const { use_encrypted_database: wasEncryptedBeforeUpdate } = useLocalConfig();
@@ -154,19 +153,21 @@ export function RxDbProvider(props: RxDbProviderProps) {
     let db: RxDatabase<DatabaseCollections>;
     try {
       db = await openAppDatabase(credentials, (step) =>
-        dispatch({ type: 'PROGRESS', step }),
+        setState((current) =>
+          current.status === 'opening' ? { ...current, step } : current,
+        ),
       );
     } catch (error) {
       console.error(error);
       if (isEncryptionChangeError(error)) {
         window.location.reload();
       } else {
-        dispatch({ type: 'OPEN_FAILED', error });
+        setState(openFailedState(error, credentials.mode));
       }
       return;
     }
     setPassword('');
-    dispatch({ type: 'OPENED', db });
+    setState({ status: 'ready', db });
     await showRecordWarnings(db);
   };
 
@@ -198,7 +199,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     if (state.status === 'opening') {
       return;
     }
-    dispatch({ type: 'PASSWORD_SUBMITTED' });
+    setState(openingState('encrypted'));
     openUserDatabase({ mode: 'encrypted', password });
   };
 
@@ -208,7 +209,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       db = await openDemoDatabase();
     } catch (error) {
       console.error(error);
-      dispatch({ type: 'OPEN_FAILED', error });
+      setState(openFailedState(error, 'plain'));
       return;
     }
     try {
@@ -225,7 +226,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
         variant: 'error',
       });
     }
-    dispatch({ type: 'OPENED', db });
+    setState({ status: 'ready', db });
   };
 
   const openOrAskForPassword = async () => {
@@ -235,28 +236,26 @@ export function RxDbProvider(props: RxDbProviderProps) {
       mode = await readEncryptionMode(wasEncryptedBeforeUpdate);
     } catch (error) {
       console.error(error);
-      dispatch({
-        type: 'CANNOT_START',
+      setState({
+        status: 'failed',
         message: getOpenErrorMessage(error, 'plain'),
       });
       return;
     }
-    dispatch({ type: 'ENCRYPTION_CHECKED', mode });
-    switch (mode) {
-      case 'plain':
-        await openUserDatabase({ mode });
-        break;
-      case 'encrypted':
-        break;
+    if (mode === 'encrypted') {
+      setState({ status: 'locked' });
+      return;
     }
+    setState(openingState(mode));
+    await openUserDatabase({ mode });
   };
 
   useEffect(() => {
     if (IS_DEMO === 'enabled') {
       openDemo();
     } else if (window.isSecureContext === false) {
-      dispatch({
-        type: 'CANNOT_START',
+      setState({
+        status: 'failed',
         message:
           'Mere needs a secure address (https://, or localhost) to store your records. Open it over HTTPS.',
       });
@@ -286,7 +285,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
           password={password}
           onPasswordChange={(newPassword) => {
             setPassword(newPassword);
-            dispatch({ type: 'PASSWORD_EDITED' });
+            setState((current) =>
+              current.status === 'locked' ? { status: 'locked' } : current,
+            );
           }}
           onSubmitPassword={submitPassword}
         />

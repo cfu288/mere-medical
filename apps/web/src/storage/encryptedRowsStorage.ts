@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   categorizeBulkWriteRows,
-  createRevision,
   getPrimaryFieldOfPrimaryKey,
-  now,
   type RxStorage,
   type RxStorageInstance,
   type RxStorageInstanceCreationParams,
@@ -76,15 +74,6 @@ function toWriteError(error: unknown): Error {
   return new Error(`encrypted write failed: ${String(error)}`);
 }
 
-function createTombstone(sessionId: string, previous: any): any {
-  return {
-    ...previous,
-    _deleted: true,
-    _meta: { ...previous._meta, lwt: now() },
-    _rev: createRevision(sessionId, previous),
-  };
-}
-
 /**
  * Connects RxDB's in-memory storage in one tab to the encrypted `RowStore` on
  * disk. RxDB cannot sort or filter encrypted values, so each open namespace
@@ -138,7 +127,8 @@ class EncryptedRowsSession {
   /**
    * Runs `operation` under a cross-tab browser lock. Stops if an earlier
    * write failed, and pulls newer disk changes from other tabs first. All
-   * writes, cleanups, opens, and syncs use this so memory stays current.
+   * writes, collection removals, opens, and syncs use this so memory stays
+   * current.
    */
   private withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     return navigator.locks.request(this.writeLockName, async () => {
@@ -175,9 +165,6 @@ class EncryptedRowsSession {
     const seqBefore = this.store.seq;
     try {
       await this.applyRemoteSaves();
-      if (this.store.seq > seqBefore) {
-        await this.applyRemoteErasures(seqBefore);
-      }
     } catch (error) {
       this.store.seq = seqBefore;
       throw error;
@@ -211,39 +198,6 @@ class EncryptedRowsSession {
       if (result.error.length) {
         throw new Error(
           `could not apply ${result.error.length} ${namespace} changes from another tab`,
-        );
-      }
-    }
-  }
-
-  /**
-   * A record erased and recreated between syncs is left alone because
-   * `erasedSince` verifies the key is still missing on disk.
-   */
-  private async applyRemoteErasures(since: number): Promise<void> {
-    await this.store.dropErasedWaitingRecords(since);
-    for (const [namespace, [memoryInstance]] of this.openInstances) {
-      const documents = currentDocuments(memoryInstance);
-      const erased = await this.store.erasedSince(since, namespace, [
-        ...documents.keys(),
-      ]);
-      const writes = erased
-        .map((id) => documents.get(id))
-        .filter((previous) => !previous._deleted)
-        .map((previous) => ({
-          previous,
-          document: createTombstone(this.sessionId, previous),
-        }));
-      if (!writes.length) {
-        continue;
-      }
-      const result = await memoryInstance.bulkWrite(
-        writes,
-        'encrypted-rows-erased',
-      );
-      if (result.error.length) {
-        throw new Error(
-          `could not apply ${result.error.length} ${namespace} deletions from another tab`,
         );
       }
     }
@@ -386,32 +340,13 @@ class EncryptedRowsSession {
         });
       });
 
-    const cleanup: EncryptedRowsStorageInstance<RxDocType>['cleanup'] = (
-      minimumDeletedTime,
-    ) =>
-      this.withWriteLock(async () => {
-        const deletedBefore = now() - minimumDeletedTime;
-        const ids = [...currentDocuments(memoryInstance)]
-          .filter(([, doc]) => doc._deleted && doc._meta.lwt <= deletedBefore)
-          .map(([id]) => id);
-        if (!ids.length) {
-          return true;
-        }
-        await this.store.erase(namespace, ids, { recordErasure: true });
-        return this.blockSavesOnFailure(() =>
-          memoryInstance.cleanup(minimumDeletedTime),
-        );
-      });
-
     const remove: EncryptedRowsStorageInstance<RxDocType>['remove'] =
       async () => {
         await this.withWriteLock(() =>
           this.blockSavesOnFailure(async () => {
             const ids = [...currentDocuments(memoryInstance).keys()];
             if (!this.store.closed) {
-              // Skip the disk marker that tells other tabs to delete missing
-              // rows, so dropping a collection doesn't wipe their open docs.
-              await this.store.erase(namespace, ids, { recordErasure: false });
+              await this.store.erase(namespace, ids);
             }
             this.removeOpenInstance(namespace, memoryInstance);
             this.loadedNamespaces.delete(namespace);
@@ -435,7 +370,13 @@ class EncryptedRowsSession {
       getAttachmentData: (docId, attachmentId, digest) =>
         memoryInstance.getAttachmentData(docId, attachmentId, digest),
       changeStream: () => memoryInstance.changeStream(),
-      cleanup,
+      /**
+       * RxDB only calls cleanup from plugins Mere does not install; fail loudly
+       * if something calls it because this storage never erases deleted rows.
+       */
+      cleanup: async () => {
+        throw new Error('the encrypted storage does not erase deleted records');
+      },
       remove,
       close: () => {
         if (!closing) {

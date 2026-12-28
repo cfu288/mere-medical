@@ -19,7 +19,6 @@ const ROWS_STORE = 'rows';
 const INTERNAL_STORE = 'internal';
 const HEADER_KEY = 'header';
 const SEQ_KEY = 'seq';
-const ERASED_KEY_PREFIX = 'erased:';
 const SEQ_INDEX = 'seq';
 const RXDB_INTERNAL_PREFIX = '_rxdb_internal@';
 
@@ -380,10 +379,6 @@ export class RowStore {
     return toHex(new Uint8Array(digest));
   }
 
-  private async erasedKey(namespace: string) {
-    return `${ERASED_KEY_PREFIX}${await this.rowKey(namespace, '')}`;
-  }
-
   /**
    * Buffers a decrypted record in memory until RxDB opens its collection.
    */
@@ -487,68 +482,19 @@ export class RowStore {
     this.seq = nextSeq;
   }
 
-  /**
-   * Set `recordErasure` so `erasedSince()` reports the deletion to other tabs;
-   * pass `false` when dropping a whole collection.
-   */
-  async erase(
-    namespace: string,
-    ids: string[],
-    { recordErasure }: { recordErasure: boolean },
-  ) {
+  async erase(namespace: string, ids: string[]) {
     if (this.closed) {
       throw new Error('row store closed');
     }
     const keys = await Promise.all(ids.map((id) => this.rowKey(namespace, id)));
-    const erasedKey = await this.erasedKey(namespace);
     const store = storeOf(namespace);
-    const tx = this.idb.transaction([META_STORE, store], 'readwrite', {
+    const tx = this.idb.transaction(store, 'readwrite', {
       durability: 'strict',
     });
     for (const key of keys) {
       tx.objectStore(store).delete(key);
     }
-    const meta = tx.objectStore(META_STORE);
-    if (recordErasure) {
-      meta.put(this.seq, erasedKey);
-    } else {
-      meta.delete(erasedKey);
-    }
     await awaitTransaction(tx);
-  }
-
-  /**
-   * Returns every id in `ids` missing from disk if `namespace` had an erasure
-   * after `seq` (including ids missing for other reasons).
-   */
-  async erasedSince(
-    seq: number,
-    namespace: string,
-    ids: string[],
-  ): Promise<string[]> {
-    const erasedKey = await this.erasedKey(namespace);
-    const store = storeOf(namespace);
-    const tx = this.idb.transaction([META_STORE, store]);
-    const erasedUpTo = (await awaitRequest(
-      tx.objectStore(META_STORE).get(erasedKey),
-    )) as number | undefined;
-    if (erasedUpTo === undefined || erasedUpTo <= seq) {
-      return [];
-    }
-    const savedKeys = new Set(
-      await awaitRequest(tx.objectStore(store).getAllKeys()),
-    );
-    const keys = await Promise.all(ids.map((id) => this.rowKey(namespace, id)));
-    return ids.filter((_, i) => !savedKeys.has(keys[i]));
-  }
-
-  async dropErasedWaitingRecords(seq: number) {
-    for (const [namespace, docs] of this.waitingRecords) {
-      const erased = await this.erasedSince(seq, namespace, [...docs.keys()]);
-      for (const id of erased) {
-        docs.delete(id);
-      }
-    }
   }
 
   close() {

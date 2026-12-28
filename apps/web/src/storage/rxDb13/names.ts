@@ -33,8 +33,9 @@ const RXDB13_COLLECTIONS = [
 // checking too many IndexedDB databases.
 const MAX_RXDB13_VERSION = 12;
 
-async function readLokiIndex<T>(
-  read: (index: IDBIndex) => IDBRequest<T>,
+async function requestFromLokiStore<T>(
+  mode: IDBTransactionMode,
+  request: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T | undefined> {
   const db = await openExistingIdb(LOKI_CATALOG_IDB);
   if (!db) {
@@ -44,30 +45,28 @@ async function readLokiIndex<T>(
     if (!db.objectStoreNames.contains(LOKI_STORE)) {
       return undefined;
     }
-    return await awaitRequest(
-      read(
-        db
-          .transaction(LOKI_STORE)
-          .objectStore(LOKI_STORE)
-          .index(LOKI_FILE_KEY_INDEX),
-      ),
-    );
+    const store = db.transaction(LOKI_STORE, mode).objectStore(LOKI_STORE);
+    return await awaitRequest(request(store));
   } finally {
     db.close();
   }
 }
 
+const rxDb13LokiKey = () =>
+  requestFromLokiStore('readonly', (store) =>
+    store.index(LOKI_FILE_KEY_INDEX).getKey(LOKI_FILE_KEY),
+  );
+
 export async function rxDb13LokiFile(): Promise<string | undefined> {
-  return (
-    await readLokiIndex<{ val: string }>((index) => index.get(LOKI_FILE_KEY))
-  )?.val;
+  const row = await requestFromLokiStore<{ val: string } | undefined>(
+    'readonly',
+    (store) => store.index(LOKI_FILE_KEY_INDEX).get(LOKI_FILE_KEY),
+  );
+  return row?.val;
 }
 
-export async function rxDb13LokiFileExists(): Promise<boolean> {
-  return (
-    (await readLokiIndex((index) => index.getKey(LOKI_FILE_KEY))) !== undefined
-  );
-}
+export const rxDb13LokiFileExists = async () =>
+  (await rxDb13LokiKey()) !== undefined;
 
 /**
  * Fingerprints an encrypted Loki file by its length and prefix, which starts
@@ -84,25 +83,9 @@ export async function rxDb13LokiSignature(): Promise<string | undefined> {
 }
 
 export async function deleteRxDb13LokiFile(): Promise<void> {
-  if (!(await rxDb13LokiFileExists())) {
-    return;
-  }
-  const db = await openExistingIdb(LOKI_CATALOG_IDB);
-  if (!db) {
-    return;
-  }
-  try {
-    const store = db
-      .transaction(LOKI_STORE, 'readwrite')
-      .objectStore(LOKI_STORE);
-    const key = await awaitRequest(
-      store.index(LOKI_FILE_KEY_INDEX).getKey(LOKI_FILE_KEY),
-    );
-    if (key !== undefined) {
-      await awaitRequest(store.delete(key));
-    }
-  } finally {
-    db.close();
+  const key = await rxDb13LokiKey();
+  if (key !== undefined) {
+    await requestFromLokiStore('readwrite', (store) => store.delete(key));
   }
 }
 

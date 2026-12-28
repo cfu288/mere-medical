@@ -2,6 +2,7 @@
 
 import { Page } from '@playwright/test';
 import demoData from '../../../web/src/assets/demo.json';
+import { encodeRxDb13File } from '../../../web/src/test-utils/encodeRxDb13File';
 import hashVersions from '../../../web/src/storage/schemaHashVersions.json';
 
 type Collection = {
@@ -35,20 +36,25 @@ export async function openBlankPage(page: Page) {
   await page.goto('https://localhost:4200/__blank');
 }
 
-/** Call before opening the app, because opening the app starts the update. */
-export async function seedUnencryptedPreviousRelease(page: Page) {
-  await openBlankPage(page);
-  await page.evaluate(async (collections) => {
-    const put = (name: string, rows: unknown[]) =>
+async function writeStore(
+  page: Page,
+  database: string,
+  store: string,
+  rows: object[],
+) {
+  await page.evaluate(
+    ({ database, store, rows }) =>
       new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open(name, 1);
+        const open = indexedDB.open(database, 1);
         open.onupgradeneeded = () =>
-          open.result.createObjectStore('docs', { keyPath: 'id' });
+          open.result
+            .createObjectStore(store, { keyPath: 'id' })
+            .createIndex('appkey', 'appkey');
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const tx = open.result.transaction('docs', 'readwrite');
+          const tx = open.result.transaction(store, 'readwrite');
           for (const row of rows) {
-            tx.objectStore('docs').put(row);
+            tx.objectStore(store).put(row);
           }
           tx.oncomplete = () => {
             open.result.close();
@@ -56,29 +62,41 @@ export async function seedUnencryptedPreviousRelease(page: Page) {
           };
           tx.onerror = () => reject(tx.error);
         };
-      });
-    const meta = {
-      _deleted: false,
-      _rev: '1-previous',
-      _meta: { lwt: 1 },
-      _attachments: {},
-    };
-    for (const collection of collections) {
-      await put(
-        `rxdb-dexie-mere_db--${collection.version}--${collection.name}`,
-        collection.docs.map((doc) => ({ ...doc, ...meta })),
-      );
-    }
-    await put(
-      'rxdb-dexie-mere_db--0--_rxdb_internal',
-      collections.map((collection) => ({
-        id: `collection|${collection.name}-${collection.version}`,
-        key: `${collection.name}-${collection.version}`,
-        context: 'collection',
-        ...meta,
-      })),
+      }),
+    { database, store, rows },
+  );
+}
+
+/** Call before opening the app, because opening the app starts the update. */
+export async function seedUnencryptedPreviousRelease(page: Page) {
+  await openBlankPage(page);
+  const meta = {
+    _deleted: false,
+    _rev: '1-previous',
+    _meta: { lwt: 1 },
+    _attachments: {},
+  };
+  for (const { name, version, docs } of demoCollections) {
+    const rows = docs.map((doc) => ({ ...doc, ...meta }));
+    await writeStore(
+      page,
+      `rxdb-dexie-mere_db--${version}--${name}`,
+      'docs',
+      rows,
     );
-  }, demoCollections);
+  }
+  const listedCollections = demoCollections.map(({ name, version }) => ({
+    id: `collection|${name}-${version}`,
+    key: `${name}-${version}`,
+    context: 'collection',
+    ...meta,
+  }));
+  await writeStore(
+    page,
+    'rxdb-dexie-mere_db--0--_rxdb_internal',
+    'docs',
+    listedCollections,
+  );
 }
 
 export async function seedEncryptedPreviousRelease(
@@ -86,87 +104,26 @@ export async function seedEncryptedPreviousRelease(
   password: string,
 ) {
   await openBlankPage(page);
-  await page.evaluate(
-    async ({ collections, password }) => {
-      const lokiDatabase = {
-        collections: [
-          ...collections.map((collection) => ({
-            name: `${collection.name}-${collection.version}`,
-            data: collection.docs.map((doc, index) => ({
-              ...doc,
-              _deleted: false,
-              $loki: index + 1,
-              meta: {},
-            })),
-          })),
-          {
-            name: '_rxdb_internal-0',
-            data: collections.map((collection) => ({
-              key: `${collection.name}-${collection.version}`,
-              context: 'collection',
-            })),
-          },
-        ],
-      };
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const passwordMaterial = await crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(password),
-        'PBKDF2',
-        false,
-        ['deriveKey'],
-      );
-      const key = await crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt, iterations: 250_000, hash: 'SHA-256' },
-        passwordMaterial,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt'],
-      );
-      const ciphertext = new Uint8Array(
-        await crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv },
-          key,
-          new TextEncoder().encode(JSON.stringify(lokiDatabase)),
-        ),
-      );
-      const bytes = new Uint8Array(salt.length + iv.length + ciphertext.length);
-      bytes.set(salt);
-      bytes.set(iv, salt.length);
-      bytes.set(ciphertext, salt.length + iv.length);
-      let binary = '';
-      for (const byte of bytes) {
-        binary += String.fromCharCode(byte);
-      }
-      const encodedFile = btoa(binary).replace(/\+/g, '_').replace(/\//g, '-');
-      await new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('IDBCatalog', 1);
-        open.onupgradeneeded = () =>
-          open.result
-            .createObjectStore('IDBAKV', { keyPath: 'id', autoIncrement: true })
-            .createIndex('appkey', 'appkey');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const tx = open.result.transaction('IDBAKV', 'readwrite');
-          tx.objectStore('IDBAKV').put({
-            app: 'sylvie',
-            key: 'mere_db.db',
-            appkey: 'sylvie,mere_db.db',
-            val: encodedFile,
-          });
-          tx.oncomplete = () => {
-            open.result.close();
-            resolve();
-          };
-        };
-      });
-      localStorage.setItem(
-        'config',
-        JSON.stringify({ use_encrypted_database: true }),
-      );
+  const collections = Object.fromEntries(
+    demoCollections.map(({ name, version, docs }) => [
+      `${name}-${version}`,
+      docs.map((doc) => ({ ...doc, _deleted: false })),
+    ]),
+  );
+  await writeStore(page, 'IDBCatalog', 'IDBAKV', [
+    {
+      id: 1,
+      app: 'sylvie',
+      key: 'mere_db.db',
+      appkey: 'sylvie,mere_db.db',
+      val: await encodeRxDb13File(password, collections),
     },
-    { collections: demoCollections, password },
+  ]);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'config',
+      JSON.stringify({ use_encrypted_database: true }),
+    ),
   );
 }
 

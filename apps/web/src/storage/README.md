@@ -110,33 +110,32 @@ post-copy fingerprint comparison to catch changes made by an old tab.
 can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
 the unit tests after bumping the version and before merging; it downloads
 RxDB's storage tests for the installed version and runs them on encrypted
-storage (CI runs it on every PR). Only the attachment tests do not run, because
-the storage refuses attachments.
+storage (CI runs it on every PR). Attachment tests and cleanup tests do not run,
+because the storage refuses attachments and does not erase deleted records.
 
 ## Files
 
-- `openDatabase.ts` — entry point; runs startup flow, confirms or undoes
+- `openDatabase.ts`: entry point; runs startup flow, confirms or undoes
   changes, and switches databases.
-- `database.ts` — opens (`openDatabaseInSlot`, creating a missing database), flushes,
+- `database.ts`: opens (`openDatabaseInSlot`, creating a missing database), flushes,
   closes, and deletes a database.
-- `storageState.ts` — reads, validates, and durably transitions storage state.
-- `rowStore.ts` — AES-GCM encrypted row format, keys, and IndexedDB store.
-- `encryptedRowsStorage.ts` — RxDB storage over `rowStore.ts` and memory.
-- `copyInto.ts` — verified batch copy routine shared by all three flows.
-- `migrateDocuments.ts` — migrates records to current schemas for backups and
+- `storageState.ts`: reads, validates, and durably transitions storage state.
+- `rowStore.ts`: AES-GCM encrypted row format, keys, and IndexedDB store.
+- `encryptedRowsStorage.ts`: RxDB storage over `rowStore.ts` and memory.
+- `copyInto.ts`: verified batch copy routine shared by all three flows.
+- `migrateDocuments.ts`: migrates records to current schemas for backups and
   the RxDB 13 copy.
-- `backup.ts` — backup validation, write, and export (backups include
+- `backup.ts`: backup validation, write, and export (backups include
   `schemaVersion`, plus RxDB 13 export).
-- `recovery.ts` — recovery-screen actions on failed copy and deleting RxDB 13
+- `recovery.ts`: recovery-screen actions on failed copy and deleting RxDB 13
   databases.
-- `tabLock.ts` — shared/exclusive Web Lock and reload broadcast across tabs.
-- `oldTabs.ts` — detects previous-release tabs through the service worker.
-- `oldTabMessages.ts` — release ID and message names that tabs and the service
-  worker share.
-- `collections.ts` — RxDB collection schemas and migration strategies.
-- `idb.ts` — promise helpers for IndexedDB requests, commits, and deletion.
-- `schemaHashVersions.json` — maps RxDB 13 dump schema hashes to schema
+- `tabLock.ts`: shared/exclusive Web Lock and reload broadcast across tabs.
+- `oldTabs.ts`: detects previous-release tabs through the service worker and
+  defines the message names they share.
+- `collections.ts`: RxDB collection schemas and migration strategies.
+- `idb.ts`: promise helpers for IndexedDB requests, commits, and deletion.
+- `schemaHashVersions.json`: maps RxDB 13 dump schema hashes to schema
   versions when `schemaVersion` is absent.
-- `rxDb13/` — one-time RxDB 13 copy and `deleteRxDb13DatabaseIfSafe`
+- `rxDb13/`: one-time RxDB 13 copy and `deleteRxDb13DatabaseIfSafe`
   (`copyRxDb13Records.ts`), read-only reader (`reader.ts`), and locator
   (`names.ts`).

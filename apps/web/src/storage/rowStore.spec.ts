@@ -176,7 +176,7 @@ describe('RowStore', () => {
     const store = await create();
     await store.write([{ namespace: NAMESPACE, id: 'a', doc: { id: 'a' } }]);
 
-    await store.erase(NAMESPACE, ['a'], { recordErasure: true });
+    await store.erase(NAMESPACE, ['a']);
 
     await editRows('rows', (rows) => expect(rows).toHaveLength(0));
   });

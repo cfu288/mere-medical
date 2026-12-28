@@ -3,7 +3,7 @@
 
 import type { CollectionSpec } from '../collections';
 import type { CopyBatch } from '../copyInto';
-import { idbExists, openExistingIdb } from '../idb';
+import { awaitRequest, idbExists, openExistingIdb } from '../idb';
 import { migrateDocuments } from '../migrateDocuments';
 import type { DatabaseCredentials } from '../storageState';
 import {
@@ -73,25 +73,18 @@ async function* dexiePages(
     for (;;) {
       const range =
         last === undefined ? undefined : IDBKeyRange.lowerBound(last, true);
-      const page = await new Promise<{ keys: IDBValidKey[]; values: any[] }>(
-        (resolve, reject) => {
-          const store = db
-            .transaction(RXDB13_DOCS_STORE)
-            .objectStore(RXDB13_DOCS_STORE);
-          const keys = store.getAllKeys(range, size);
-          const values = store.getAll(range, size);
-          values.onsuccess = () =>
-            resolve({ keys: keys.result, values: values.result });
-          values.onerror = () => reject(values.error);
-        },
-      );
-      if (!page.values.length) {
+      const store = db
+        .transaction(RXDB13_DOCS_STORE)
+        .objectStore(RXDB13_DOCS_STORE);
+      const [keys, docs] = await Promise.all([
+        awaitRequest(store.getAllKeys(range, size)),
+        awaitRequest<any[]>(store.getAll(range, size)),
+      ]);
+      if (!keys.length) {
         return;
       }
-      last = page.keys[page.keys.length - 1];
-      yield page.values
-        .map(restoreDexieFieldNames)
-        .filter((doc) => !doc._deleted);
+      last = keys[keys.length - 1];
+      yield docs.map(restoreDexieFieldNames).filter((doc) => !doc._deleted);
     }
   } finally {
     db.close();
@@ -100,10 +93,10 @@ async function* dexiePages(
 
 async function decryptLokiFile(
   password: string,
-): Promise<{ loki: any; signature: string } | undefined> {
+): Promise<{ loki: any; signature: string }> {
   const file = await rxDb13LokiFile();
   if (file === undefined) {
-    return undefined;
+    throw new Error('no encrypted data from before the upgrade');
   }
   if (!password) {
     throw new RxDb13PasswordError();
@@ -152,6 +145,21 @@ async function decryptLokiFile(
   };
 }
 
+function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
+  const collection = loki.collections.find((other: any) => other.name === name);
+  const docs = (collection?.data ?? [])
+    .filter((doc: any) => !doc._deleted)
+    .map(({ $loki, meta, ...doc }: any) => doc)
+    // Match Dexie's id order so if two records migrate to the same key,
+    // migrateDocuments keeps the same one.
+    .sort((left: any, right: any) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    );
+  for (let i = 0; i < docs.length; i += size) {
+    yield docs.slice(i, i + size);
+  }
+}
+
 /**
  * Returns active collection-version keys from `_rxdb_internal` so callers skip
  * unlisted stores with removed documents, or `undefined` to check all stores.
@@ -164,9 +172,6 @@ async function listedVersions(loki: any | undefined) {
         (collection: any) => collection.name === LOKI_INTERNAL_COLLECTION,
       )?.data ?? [];
   } else {
-    if (!(await idbExists(RXDB13_DEXIE_INTERNAL_IDB))) {
-      return undefined;
-    }
     for await (const page of dexiePages(
       RXDB13_DEXIE_INTERNAL_IDB,
       INTERNAL_PAGE_SIZE,
@@ -194,62 +199,37 @@ export async function streamRxDb13Records(
       ? await decryptLokiFile(credentials.password)
       : undefined;
   const loki = file?.loki;
-  if (credentials.mode === 'encrypted' && !loki) {
-    throw new Error('no encrypted data from before the upgrade');
-  }
   const listed = await listedVersions(loki);
-  const plan: { name: string; spec: CollectionSpec; version: number }[] = [];
+  const plan: {
+    name: string;
+    spec: CollectionSpec;
+    version: number;
+    seenKeys: Set<string>;
+  }[] = [];
   for (const [name, spec] of Object.entries(specs)) {
+    const seenKeys = new Set<string>();
     for (let version = spec.schema.version; version >= 0; version--) {
       if (listed && !listed.has(`${name}-${version}`)) {
         continue;
       }
-      const present = loki
-        ? loki.collections.some(
-            (collection: any) => collection.name === `${name}-${version}`,
-          )
-        : await idbExists(rxDb13DexieIdb(name, version));
-      if (present) {
-        plan.push({ name, spec, version });
+      if (loki || (await idbExists(rxDb13DexieIdb(name, version)))) {
+        plan.push({ name, spec, version, seenKeys });
       }
     }
   }
 
-  async function* pagesOf(
-    name: string,
-    version: number,
-  ): AsyncGenerator<any[]> {
-    if (!loki) {
-      return yield* dexiePages(rxDb13DexieIdb(name, version), batchSize);
-    }
-    const docs = loki.collections
-      .find((collection: any) => collection.name === `${name}-${version}`)
-      .data.filter((doc: any) => !doc._deleted)
-      .map(({ $loki, meta, ...doc }: any) => doc)
-      // Match Dexie's id order so if two records migrate to the same key,
-      // migrateDocuments keeps the same one.
-      .sort((left: any, right: any) =>
-        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-      );
-    for (let i = 0; i < docs.length; i += batchSize) {
-      yield docs.slice(i, i + batchSize);
-    }
-  }
-
   async function* batches(): AsyncGenerator<CopyBatch> {
-    const seen = new Map<string, Set<string>>();
-    for (const { name, spec, version } of plan) {
-      const keys = seen.get(name) ?? seen.set(name, new Set()).get(name)!;
-      for await (const page of pagesOf(name, version)) {
-        const docs = await migrateDocuments(spec, version, page, keys);
+    for (const { name, spec, version, seenKeys } of plan) {
+      const pages = loki
+        ? lokiPages(loki, `${name}-${version}`, batchSize)
+        : dexiePages(rxDb13DexieIdb(name, version), batchSize);
+      for await (const page of pages) {
+        const docs = await migrateDocuments(spec, version, page, seenKeys);
         if (docs.length) {
           yield { collection: name, docs };
         }
       }
     }
   }
-  return {
-    batches: batches(),
-    signature: file?.signature,
-  };
+  return { batches: batches(), signature: file?.signature };
 }

@@ -1,4 +1,9 @@
-import { STORAGE_VERSION, TAB_MESSAGE } from './oldTabMessages';
+export const TAB_MESSAGE = {
+  runningThisRelease: 'RUNNING_THIS_RELEASE',
+  askRelease: 'ASK_RELEASE',
+  countOldTabs: 'COUNT_OLD_TABS',
+  oldTabCount: 'OLD_TAB_COUNT',
+} as const;
 
 const COUNT_TIMEOUT_MS = 2000;
 const COUNT_RETRY_MS = 1000;
@@ -27,7 +32,6 @@ export function announceCurrentTab(): void {
         // Hard-reloaded tabs have no navigator.serviceWorker.controller.
         (event.source as ServiceWorker | null)?.postMessage({
           type: TAB_MESSAGE.runningThisRelease,
-          storageVersion: STORAGE_VERSION,
         });
       }
     });
@@ -37,7 +41,6 @@ export function announceCurrentTab(): void {
 function announceToServiceWorker() {
   navigator.serviceWorker?.controller?.postMessage({
     type: TAB_MESSAGE.runningThisRelease,
-    storageVersion: STORAGE_VERSION,
   });
 }
 
@@ -57,7 +60,6 @@ function countOldTabs(): Promise<number | null> {
     navigator.serviceWorker.addEventListener('message', onMessage);
     controller.postMessage({
       type: TAB_MESSAGE.countOldTabs,
-      storageVersion: STORAGE_VERSION,
     });
     // The RxDB 13 service worker does not handle this message and never replies.
     setTimeout(() => resolve(null), COUNT_TIMEOUT_MS);

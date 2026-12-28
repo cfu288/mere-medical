@@ -2,22 +2,27 @@ import { useCallback, useRef, useState } from 'react';
 import { useRunWithSyncPaused } from '../../sync/SyncJobProvider';
 import { useRxDb } from '../../../app/providers/RxDbProvider';
 import type { DatabaseCredentials } from '../../../storage/storageState';
-import { changeEncryption } from './changeEncryption';
 import {
-  canStart,
-  encryptionMigrationReducer,
-  type MigrationAction,
-  type MigrationState,
-} from './encryptionMigrationReducer';
+  changeEncryption,
+  type EncryptionChangeResult,
+} from './changeEncryption';
+
+type MigrationState =
+  | { status: 'idle' }
+  | { status: 'processing' }
+  | EncryptionChangeResult;
+
+const canStart = (state: MigrationState) =>
+  state.status === 'idle' || (state.status === 'failed' && !state.needsReload);
 
 export function useEncryptionMigration(onSuccess: () => void) {
   const db = useRxDb();
   const runWithSyncPaused = useRunWithSyncPaused();
   const stateRef = useRef<MigrationState>({ status: 'idle' });
   const [state, setState] = useState(stateRef.current);
-  const dispatch = useCallback((action: MigrationAction) => {
-    stateRef.current = encryptionMigrationReducer(stateRef.current, action);
-    setState(stateRef.current);
+  const updateState = useCallback((next: MigrationState) => {
+    stateRef.current = next;
+    setState(next);
   }, []);
 
   const migrate = useCallback(
@@ -25,25 +30,16 @@ export function useEncryptionMigration(onSuccess: () => void) {
       if (!canStart(stateRef.current)) {
         return;
       }
-      const encrypting = credentials.mode === 'encrypted';
-      dispatch({ type: 'START', encrypting });
+      updateState({ status: 'processing' });
 
-      const result = await changeEncryption(
-        db,
-        credentials,
-        runWithSyncPaused,
-        dispatch,
-      );
-      if (!result.succeeded) {
-        const { error, cleanupFailed } = result;
-        dispatch({ type: 'FAILED', error, cleanupFailed });
-        return;
+      const result = await changeEncryption(db, credentials, runWithSyncPaused);
+      if (result.status === 'done') {
+        onSuccess();
+        setTimeout(() => window.location.reload(), 0);
       }
-      onSuccess();
-      dispatch({ type: 'SUCCEEDED' });
-      setTimeout(() => window.location.reload(), 0);
+      updateState(result);
     },
-    [db, dispatch, onSuccess, runWithSyncPaused],
+    [db, onSuccess, runWithSyncPaused, updateState],
   );
 
   return {

@@ -30,7 +30,7 @@ const UNSAFE_CHANGE_MESSAGES = {
     'Records from an older version of Mere are still on this device and are not part of the records you see now. Decide what to do with them under "Records from before the update" first. Your records were not changed.',
 };
 
-export class UnsafeChange extends Error {
+class UnsafeChange extends Error {
   constructor(reason: keyof typeof UNSAFE_CHANGE_MESSAGES) {
     super(UNSAFE_CHANGE_MESSAGES[reason]);
   }
@@ -123,31 +123,70 @@ async function tryToDelete(copy: AppDatabase): Promise<boolean> {
   }
 }
 
-export type EncryptionChangeStep =
-  | { type: 'SOURCE_CLOSED' }
-  | { type: 'SWITCHED' }
-  | { type: 'SWITCH_UNDONE' };
+type EncryptionChangeStep = 'copying' | 'source-closed' | 'switched';
 
-type EncryptionChangeResult =
-  | { succeeded: true }
-  | { succeeded: false; error: unknown; cleanupFailed: boolean };
+export type EncryptionChangeResult =
+  | { status: 'done' }
+  | { status: 'failed'; error: string; needsReload: boolean };
+
+function failedChange(
+  encrypting: boolean,
+  error: unknown,
+  step: EncryptionChangeStep,
+  cleanupFailed: boolean,
+): EncryptionChangeResult {
+  if (step === 'switched') {
+    return {
+      status: 'failed',
+      error: encrypting
+        ? 'Password protection is on, but an unprotected copy of your records may still be on this device. Reload Mere to finish.'
+        : 'Password protection is off, but a protected copy of your records may still be on this device. Reload Mere to finish.',
+      needsReload: true,
+    };
+  }
+  const needsReload = step === 'source-closed' || cleanupFailed;
+  return {
+    status: 'failed',
+    error: failureMessage(encrypting, error, needsReload),
+    needsReload,
+  };
+}
+
+function failureMessage(
+  encrypting: boolean,
+  error: unknown,
+  needsReload: boolean,
+) {
+  if (error instanceof UnsafeChange) {
+    return error.message;
+  }
+  if ((error as Error)?.name === 'OtherTabsOpenError') {
+    return "Close other Mere tabs, then try again. Your records weren't changed.";
+  }
+  return (
+    `Couldn't ${encrypting ? 'turn on' : 'remove'} password protection. Your records weren't changed. ` +
+    (needsReload ? 'Reload Mere before you try again.' : 'Please try again.')
+  );
+}
 
 /**
- * On success, `db` is closed and storage has switched, so the page must reload
- * to open the new database.
+ * Switches the database between plain and encrypted storage.
  *
- * On failure, `db` stays open and you can retry only if `onStep` never saw
- * `SOURCE_CLOSED` and `cleanupFailed` is false. Otherwise reload the page:
- * `db` may be closed, or storage may already have switched (when `SWITCHED`
- * was not followed by `SWITCH_UNDONE`) with the old copy still on disk.
+ * - On `{ status: 'done' }`, `db` is closed and storage has switched; reload the
+ *   page to open the new database.
+ * - On `{ status: 'failed', needsReload: false }`, `db` stays open and
+ *   unchanged; show `error` and allow retrying.
+ * - On `{ status: 'failed', needsReload: true }`, `db` may be closed or storage
+ *   may already have switched with the old copy still on disk; show `error` and
+ *   reload the page before trying again.
  */
 export async function changeEncryption(
   db: AppDatabase,
   credentials: DatabaseCredentials,
   runWithSyncPaused: <T>(operation: () => Promise<T>) => Promise<T>,
-  onStep: (step: EncryptionChangeStep) => void,
 ): Promise<EncryptionChangeResult> {
   const encrypting = credentials.mode === 'encrypted';
+  let step: EncryptionChangeStep = 'copying';
   let copyToDeleteOnFailure: AppDatabase | undefined;
 
   try {
@@ -165,14 +204,14 @@ export async function changeEncryption(
       });
 
       // Mark closed before awaiting `closeDatabase` in case closing itself fails partway.
-      onStep({ type: 'SOURCE_CLOSED' });
+      step = 'source-closed';
       await closeDatabase(db);
       if (writesAfterCopy.count > 0) {
         throw new Error('records changed while encryption was being changed');
       }
 
       await switchToDatabase(copy);
-      onStep({ type: 'SWITCHED' });
+      step = 'switched';
       copyToDeleteOnFailure = undefined;
 
       // deletePreviousDatabase reopens copy; RxDB allows only one open
@@ -180,15 +219,15 @@ export async function changeEncryption(
       await closeDatabase(copy);
       await deletePreviousDatabase(credentials);
     });
-    return { succeeded: true };
+    return { status: 'done' };
   } catch (error) {
     console.error(error);
     if ((error as Error)?.name === 'SwitchUndoneError') {
-      onStep({ type: 'SWITCH_UNDONE' });
+      step = 'source-closed';
     }
     const cleanupFailed =
       copyToDeleteOnFailure !== undefined &&
       !(await tryToDelete(copyToDeleteOnFailure));
-    return { succeeded: false, error, cleanupFailed };
+    return failedChange(encrypting, error, step, cleanupFailed);
   }
 }

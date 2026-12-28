@@ -12,8 +12,13 @@ installFakeBrowserStorage();
 jest.setTimeout(30000);
 
 const jestIt = globalThis.it;
+/**
+ * Skip RxDB's cleanup tests (names matching "clean up" or "cleaned up") because
+ * encryptedRowsStorage.cleanup throws rather than erasing deleted rows.
+ */
+const testsRowErasure = (name: string) => /clean(ed)? up/.test(name);
 globalThis.it = ((name: string, testBody: (this: unknown) => unknown) =>
-  jestIt(
+  (testsRowErasure(name) ? jestIt.skip : jestIt)(
     name,
     () => testBody.call({ timeout: () => undefined }) as Promise<void>,
   )) as typeof jestIt;

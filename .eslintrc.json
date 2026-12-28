@@ -13,7 +13,8 @@
             "allow": [
               "../../playwright.config.base",
               "../../../web/src/assets/demo.json",
-              "../../../web/src/storage/schemaHashVersions.json"
+              "../../../web/src/storage/schemaHashVersions.json",
+              "../../../web/src/test-utils/encodeRxDb13File"
             ],
             "depConstraints": [
               {
