@@ -85,6 +85,13 @@ function createTombstone(sessionId: string, previous: any): any {
   };
 }
 
+/**
+ * Connects RxDB's in-memory storage in one tab to the encrypted `RowStore` on
+ * disk. RxDB cannot sort or filter encrypted values, so each open namespace
+ * keeps a decrypted copy in memory. `store` holds encrypted rows on disk and
+ * records for closed namespaces until they open. Stays in sync with other tabs
+ * until `stop()` cleans up.
+ */
 class EncryptedRowsSession {
   // RxDB memory storage shares a global Map keyed by databaseName even when
   // multiInstance is false, so each session needs a unique suffix.
@@ -128,6 +135,11 @@ class EncryptedRowsSession {
     }
   };
 
+  /**
+   * Runs `operation` under a cross-tab browser lock. Stops if an earlier
+   * write failed, and pulls newer disk changes from other tabs first. All
+   * writes, cleanups, opens, and syncs use this so memory stays current.
+   */
   private withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     return navigator.locks.request(this.writeLockName, async () => {
       if (this.writeFailure) {
@@ -138,6 +150,12 @@ class EncryptedRowsSession {
     }) as Promise<T>;
   }
 
+  /**
+   * Records `writeFailure` if `operation` throws, blocking later locked
+   * operations until reload. Used after disk already changed, since a failed
+   * memory update leaves memory and disk out of sync and later saves could
+   * corrupt disk.
+   */
   private async blockSavesOnFailure<T>(
     operation: () => Promise<T>,
   ): Promise<T> {
@@ -254,8 +272,9 @@ class EncryptedRowsSession {
   }
 
   /**
-   * Loads records `store` decrypted before open under the write lock, so
-   * remote changes are pulled in first.
+   * Loads `store` records for `namespace` into `memoryInstance`. Runs under
+   * the write lock so other tabs' changes arrive first. Overlapping calls wait
+   * for and share the first load.
    */
   private async openNamespace(
     namespace: string,
@@ -443,9 +462,6 @@ class EncryptedRowsSession {
     return this.wrapInstance(memoryInstance, params);
   }
 
-  /**
-   * `withWriteLock` pulls remote changes before running the callback.
-   */
   sync(): Promise<void> {
     return this.withWriteLock(async () => undefined);
   }
@@ -458,8 +474,7 @@ class EncryptedRowsSession {
 }
 
 /**
- * Queries a decrypted copy in memory while keeping encrypted rows on disk,
- * since RxDB cannot sort or filter encrypted values.
+ * Exposes an {@link EncryptedRowsSession} as an RxDB storage.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,
