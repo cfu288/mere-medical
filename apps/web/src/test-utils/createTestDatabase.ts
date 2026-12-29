@@ -38,19 +38,15 @@ export async function createTestDatabase(): Promise<
 }
 
 /**
- * Seeds the test database with demo data from the demo.json file.
- * Useful for tests that need realistic data.
+ * Seeds `db` with the bundled demo data, migrating records to the current
+ * schemas before inserting them. `db` must be empty.
  */
 export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
-  data?: any,
 ): Promise<void> {
-  const dump = data ?? (await import('../assets/demo.json'));
-  const records = await readBackup(
-    (dump as any).default ?? dump,
-    databaseCollections,
-  );
-  await copyBackupInto(db, records);
+  const { default: demoData } = await import('../assets/demo.json');
+  const backup = await readBackup(demoData, databaseCollections);
+  await copyBackupInto(db, backup);
 }
 
 /**

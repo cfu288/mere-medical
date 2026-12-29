@@ -67,6 +67,11 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
+/**
+ * Checks whether pre-update RxDB 13 records exist for `mode` so startup knows
+ * whether to copy them or fall back to encrypted mode, and Settings can warn
+ * about leftover copies.
+ */
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
@@ -119,8 +124,10 @@ const isSameFingerprint = (a: Fingerprint, b: Fingerprint) =>
   Object.entries(a).every(([name, summary]) => b[name] === summary);
 
 /**
- * Checks that any remaining RxDB 13 data still matches what was copied;
- * databases that are already gone are treated as unchanged.
+ * Checks that any remaining RxDB 13 data still matches what was copied,
+ * treating already-deleted databases as unchanged. Called before deleting old
+ * records and by Settings status checks so records modified by an older tab
+ * after the copy are not silently lost.
  */
 export async function rxDb13DatabaseUnchanged(
   copiedDatabase: RxDb13Database,
@@ -133,9 +140,10 @@ export async function rxDb13DatabaseUnchanged(
 }
 
 /**
- * Copies RxDB 13 records into slot 0, replacing any partial copy from an
- * earlier attempt. Throws `UpdateFailedError` on a non-password read error or
- * after `MAX_ATTEMPTS` failed copies.
+ * Migrates pre-update RxDB 13 records into slot 0 during database startup when
+ * no copy is finished yet, replacing any partial copy from an earlier attempt
+ * while keeping the old copy until verified. Throws `UpdateFailedError` on a
+ * non-password read error or after `MAX_ATTEMPTS` failed copies.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -211,6 +219,13 @@ async function hasRecords(db: AppDatabase) {
   return Object.values(counts).some((count) => count > 0);
 }
 
+/**
+ * Permanently deletes the user's pre-update RxDB 13 records once the new
+ * database is verified. Called on database startup after opening a ready or
+ * switched database, and aborts without deleting if records are damaged or
+ * missing, an older-version tab may still be open, or the old data changed
+ * since it was copied.
+ */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,
 ): Promise<void> {

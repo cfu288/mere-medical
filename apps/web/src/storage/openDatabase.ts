@@ -51,6 +51,12 @@ async function hasExpectedCounts(
   );
 }
 
+/**
+ * Returns the active encryption mode so startup knows whether to prompt for a
+ * password. Uses `wasEncryptedBeforeUpdate` only before the first open, and
+ * still returns `'encrypted'` when it is `false` if only encrypted RxDB 13
+ * records exist on disk.
+ */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
 ): Promise<EncryptionMode> {
@@ -68,6 +74,13 @@ export async function readEncryptionMode(
   return onlyEncryptedRecords ? 'encrypted' : 'plain';
 }
 
+/**
+ * Opens the app's active database, running any pending RxDB 13 copy or
+ * verifying a pending database switch. Hold the shared tab lock first and keep
+ * no other database open in this tab; reload the page on
+ * `EncryptionModeChangedError` or `SwitchUndoneError` because the active
+ * encryption mode may have changed.
+ */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
@@ -155,6 +168,12 @@ async function openAndVerifySwitch(
   throw new SwitchUndoneError();
 }
 
+/**
+ * Deletes any existing database in slot 0 of `credentials.mode` and opens an
+ * empty one there, for switching encryption modes. Throws if `credentials.mode`
+ * is already active, and leaves the current database active until
+ * `switchToDatabase` is called.
+ */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {

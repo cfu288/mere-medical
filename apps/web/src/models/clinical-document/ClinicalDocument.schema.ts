@@ -68,7 +68,8 @@ export const clinicalDocumentSchemaLiteral = {
       properties: {
         id: {
           type: 'string',
-          description: 'Unique uri identifier of the resource',
+          description:
+            'Identifier for the resource within its connection, used in the primary key and to look up linked results and note attachments. Usually the FHIR BundleEntry.fullUrl, an attachment URL or relative path, or `{note metadata.id}/attachment` for inline attachments.',
         },
         date: {
           type: 'string',
