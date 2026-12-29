@@ -4,9 +4,9 @@ import { OtherTabsOpenError, withExclusiveTabLock } from './tabLock';
 describe('withExclusiveTabLock', () => {
   beforeEach(() => {
     installFakeBrowserStorage();
-    AbortSignal.timeout = (ms) => {
+    AbortSignal.timeout = () => {
       const controller = new AbortController();
-      setTimeout(() => controller.abort(), ms);
+      setTimeout(() => controller.abort(), 20);
       return controller.signal;
     };
   });
@@ -20,7 +20,7 @@ describe('withExclusiveTabLock', () => {
       () => new Promise<void>((resolve) => (closeOtherTab = resolve)),
     );
 
-    await expect(withExclusiveTabLock(operation, 20)).rejects.toBeInstanceOf(
+    await expect(withExclusiveTabLock(operation)).rejects.toBeInstanceOf(
       OtherTabsOpenError,
     );
 
@@ -42,7 +42,7 @@ describe('withExclusiveTabLock', () => {
     await newTab.acquireSharedTabLock();
 
     await expect(
-      newTab.withExclusiveTabLock(async () => 'changed', 20),
+      newTab.withExclusiveTabLock(async () => 'changed'),
     ).resolves.toBe('changed');
   });
 });

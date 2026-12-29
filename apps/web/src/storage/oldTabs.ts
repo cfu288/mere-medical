@@ -18,12 +18,8 @@ export class OldTabChangedRecordsError extends Error {
   }
 }
 
-/**
- * Tells the service worker that this tab runs the current release so it is
- * not counted as a previous-release tab.
- */
 export function announceCurrentTab(): void {
-  if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+  if (navigator.serviceWorker) {
     navigator.serviceWorker.ready
       .then(announceToServiceWorker)
       .catch(() => undefined);
@@ -70,10 +66,6 @@ function countOldTabs(): Promise<number | null> {
   });
 }
 
-/**
- * Reports whether previous-release tabs may be open (`false` without a service
- * worker; `true` if it does not answer).
- */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) {
     return false;
@@ -84,10 +76,6 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
   return (await countOldTabs()) !== 0;
 }
 
-/**
- * Polls the service worker until no previous-release tabs remain, or gives up
- * without a service worker or after `MAX_UNANSWERED_COUNTS` unanswered polls.
- */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {
@@ -108,8 +96,7 @@ export async function waitForNoOldTabs(
     if (count === 0) {
       return;
     }
-    // Stop waiting if no service worker answers; copyRxDb13Records
-    // checks the old database's fingerprint for changes during the copy.
+    // Give up if no service worker answers; copyRxDb13Records checks the fingerprint.
     if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) {
       return;
     }

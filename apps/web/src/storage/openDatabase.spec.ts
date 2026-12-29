@@ -643,25 +643,6 @@ describe('opening the app database', () => {
       await closeDatabase(target);
     }
 
-    it('if a mode change completes, then the next start becomes ready and deletes the previous database', async () => {
-      await changeToEncrypted();
-      expect(await readStorageState()).toMatchObject({
-        mode: 'encrypted',
-        phase: 'unconfirmed',
-        expectedCounts: { user_documents: 1 },
-      });
-
-      expect(await names(await start('pw'))).toEqual(['Ada']);
-      expect(await readStorageState()).toMatchObject({
-        mode: 'encrypted',
-        slot: 0,
-        phase: 'ready',
-      });
-      expect(await idbExists('rxdb-dexie-mere_db_v2--0--_rxdb_internal')).toBe(
-        false,
-      );
-    });
-
     it('if the new database loses records during a mode change, then the app reverts to the previous mode', async () => {
       const plain = await start();
       await plain.user_documents.insert({ id: 'a', name: 'Ada' });

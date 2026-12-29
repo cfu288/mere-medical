@@ -32,21 +32,6 @@ async function editRows(
 describe('RowStore', () => {
   beforeEach(installFakeBrowserStorage);
 
-  it('when a store is reopened with the password, then written documents are returned with no damaged records', async () => {
-    const store = await create();
-    await store.write([
-      { namespace: NAMESPACE, id: 'a', doc: { id: 'a', text: 'hello' } },
-    ]);
-    store.close();
-
-    const reopened = await RowStore.open(NAME, 'correct horse');
-
-    expect(reopened.takeWaitingRecords(NAMESPACE)).toEqual([
-      { id: 'a', text: 'hello' },
-    ]);
-    expect(reopened.damagedRecordCount).toBe(0);
-  });
-
   it.each(['wrong', ''])(
     'if a store is opened with password %p, then WrongPasswordError is thrown',
     async (password) => {

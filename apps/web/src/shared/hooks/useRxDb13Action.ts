@@ -2,10 +2,6 @@ import { useState } from 'react';
 import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
 import { OtherTabsOpenError } from '../../storage/tabLock';
 
-/**
- * Runs an async RxDB 13 recovery or settings action, tracking `busy` and
- * mapping password or open-tab errors to `errorMessage`.
- */
 export function useRxDb13Action(failureMessage: string) {
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');

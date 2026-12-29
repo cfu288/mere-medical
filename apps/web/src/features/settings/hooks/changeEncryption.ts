@@ -50,15 +50,13 @@ async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
 async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
   await assertIsCurrentDatabase(db);
   const oldCopies = await getRxDb13Copies();
-  // Turning encryption on will not auto-delete uncopied plain RxDB 13
-  // records, leaving unencrypted data behind while the user expects a password.
+  // Enabling encryption won't auto-delete uncopied plain RxDB 13 records.
   const hasUncopiedPlainRecords = oldCopies.some(
     (copy) => copy.mode === 'plain' && !copy.isCopied,
   );
   if (encrypting && hasUncopiedPlainRecords) {
     throw new UnsafeChangeError('uncopied');
   }
-  // Pull in records another tab may have written before releasing its lock.
   await syncDatabase(db);
   assertNoDamagedRecords(db);
 }
@@ -132,18 +130,7 @@ function failureMessage(
   );
 }
 
-/**
- * Switches the database between plain and encrypted storage.
- *
- * - On `{ status: 'done' }`, `db` is closed and storage has switched; reload the
- *   page to open the new database.
- * - On `{ status: 'failed', needsReload: false }`, `db` stays open without
- *   switching (resumed sync can still write to it); show `error` and allow
- *   retrying.
- * - On `{ status: 'failed', needsReload: true }`, `db` may be closed or storage
- *   may already have switched with the old copy still on disk; show `error` and
- *   reload the page before trying again.
- */
+/** Switches between plain and encrypted storage; reload on `done` or `needsReload: true`. */
 export async function changeEncryption(
   db: AppDatabase,
   credentials: DatabaseCredentials,
@@ -157,15 +144,11 @@ export async function changeEncryption(
 
   try {
     assertNoDamagedRecords(db);
-    // Lock out other tabs so none write after the copy or open the
-    // wrong database mid-switch.
     await withExclusiveTabLock(async () => {
-      // Keep db open until runWithSyncPaused returns; on failure, resumed
-      // sync jobs still use db.
+      // Keep db open until runWithSyncPaused returns so resumed sync can use it on failure.
       const target = await runWithSyncPaused(async () => {
         await assertSafeToCopy(db, encrypting);
-        // Reset after syncing other tabs; any local write during the copy
-        // may be missed and aborts the switch.
+        // Reset after sync; local writes during copy abort the switch.
         writeCount = 0;
         const target = await createOtherModeDatabase(credentials);
         targetToDeleteOnFailure = target;
@@ -173,7 +156,7 @@ export async function changeEncryption(
         return target;
       });
 
-      // Any failure from here on needs a page reload because this tab's database is closed.
+      // Failures past here require a reload because db is closed.
       step = 'source-closed';
       await closeDatabase(db);
       if (writeCount > 0) {
@@ -184,7 +167,7 @@ export async function changeEncryption(
       step = 'switched';
       targetToDeleteOnFailure = undefined;
 
-      // Close target first because finishSwitch reopens it and RxDB allows one instance per tab.
+      // Close target before finishSwitch reopens it (one RxDB instance per tab).
       await closeDatabase(target);
       await finishSwitch(credentials);
       await assertNoUnprotectedRxDb13Copy();

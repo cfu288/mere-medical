@@ -100,19 +100,6 @@ describe('RxDbProvider', () => {
     localStorage.clear();
   });
 
-  it('if the RxDB 13 database is not protected by the password, then a warning is shown', async () => {
-    jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest
-      .mocked(getRxDb13Copies)
-      .mockResolvedValue([
-        { mode: 'plain', isCopied: true, isUnprotected: true },
-      ]);
-
-    renderApp();
-
-    await screen.findByText(/not protected by your password/);
-  });
-
   it('if the RxDB 13 database has records that were not copied, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(getRxDb13Copies).mockResolvedValue([

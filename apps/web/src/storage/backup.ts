@@ -26,11 +26,6 @@ export class NotABackupError extends Error {
 
 export type BackupRecords = Record<string, any[]>;
 
-/**
- * Parses a backup dump, skipping unknown collections and migrating records to
- * the current schemas. Throws `NotABackupError` if the dump is invalid or
- * empty, or `UnknownBackupError` if a collection has an unknown schema version.
- */
 export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
@@ -81,11 +76,6 @@ function* batchesOf(records: BackupRecords) {
   }
 }
 
-/**
- * Copies `records` into an empty `db`, checks every written record, and
- * returns the number of copied records. Partial writes stay if it throws, so
- * the caller must delete `db` on failure.
- */
 export function copyBackupInto(
   db: RxDatabase<any>,
   records: BackupRecords,
@@ -100,10 +90,6 @@ function rxDb13SchemaHash(collection: string, version: number) {
   return Object.keys(versions ?? {}).find((hash) => versions[hash] === version);
 }
 
-/**
- * Exports the database with RxDB 13 schema hashes where known so the old
- * release can import them on rollback.
- */
 export async function exportBackup(
   db: RxDatabase<any>,
 ): Promise<RxDumpDatabaseAny<any>> {
@@ -127,11 +113,6 @@ export async function exportBackup(
   };
 }
 
-/**
- * Exports pre-update RxDB 13 records, migrated to the current schemas, as an
- * unencrypted JSON blob for recovery if the update fails or from Settings
- * after an update.
- */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,

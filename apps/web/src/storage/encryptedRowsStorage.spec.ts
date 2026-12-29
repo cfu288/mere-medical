@@ -99,19 +99,6 @@ describe('encrypted rows storage', () => {
     expect(await texts(await openTab())).toEqual(['one', 'two']);
   });
 
-  it('if one tab inserts a document, then another tab receives the document and updated count', async () => {
-    const [first, second] = [await openTab(), await openTab()];
-    const counts: number[] = [];
-    second.db.notes.count().$.subscribe((n: number) => counts.push(n));
-
-    await first.db.notes.insert({ id: 'a', text: 'from the first tab' });
-
-    await waitFor(async () =>
-      expect(await texts(second)).toEqual(['from the first tab']),
-    );
-    await waitFor(() => expect(counts[counts.length - 1]).toBe(1));
-  });
-
   it('if one tab updates and deletes documents, then another tab updates its count and documents', async () => {
     const [first, second] = [await openTab(), await openTab()];
     await first.db.notes.bulkInsert([

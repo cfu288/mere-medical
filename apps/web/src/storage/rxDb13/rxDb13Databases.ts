@@ -21,8 +21,7 @@ const LOKI_SIGNATURE_LENGTH = 64;
 export const RXDB13_DOCS_STORE = 'docs';
 export const RXDB13_DELETED_DOCS_STORE = 'deleted-docs';
 
-// Includes retired RxDB 13 collections (`vector_storage`,
-// `uspstf_recommendation_documents`) so they are still detected and deleted.
+// Includes retired RxDB 13 collections so they are still detected and deleted.
 const RXDB13_COLLECTIONS = [
   'clinical_documents',
   'connection_documents',
@@ -33,7 +32,6 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
-// Highest schema version any RxDB 13 release of Mere had.
 const MAX_RXDB13_VERSION = 6;
 
 async function requestFromLokiStore<T>(
@@ -75,10 +73,6 @@ export async function rxDb13LokiFile(): Promise<string | undefined> {
 export const rxDb13LokiFileExists = async () =>
   (await rxDb13LokiKey()) !== undefined;
 
-/**
- * Fingerprints an encrypted Loki file by its length and prefix, which starts
- * with a fresh salt and IV on every save.
- */
 export async function rxDb13LokiSignature(): Promise<string | undefined> {
   const file = await rxDb13LokiFile();
   if (!file) {
@@ -154,10 +148,6 @@ async function deleteRxDb13Plain(): Promise<void> {
   }
 }
 
-/**
- * Permanently deletes the RxDB 13 database for `mode` without checking for
- * open old tabs or uncopied changes; any database in the other mode is kept.
- */
 export async function deleteRxDb13Database(
   mode: EncryptionMode,
 ): Promise<void> {

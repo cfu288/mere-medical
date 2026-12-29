@@ -1,6 +1,3 @@
-// Stores each record as its own encrypted IndexedDB row so a single save
-// doesn't rewrite the whole database.
-
 import { awaitTransaction, deleteIdb, awaitRequest } from './idb';
 
 const ROW_FORMAT = 1;
@@ -11,7 +8,7 @@ const DATA_KEY_BYTES = 32;
 const IV_BYTES = 12;
 // Changing this makes every saved row unreadable.
 const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
-// Changing `HMAC_KEY_INFO` or `NAMESPACE_SEPARATOR` changes row keys, so future saves duplicate existing rows.
+// Changing these changes row keys, so future saves duplicate existing rows.
 const HMAC_KEY_INFO = 'mere-rows/mac';
 const NAMESPACE_SEPARATOR = '\u0000';
 
@@ -35,10 +32,6 @@ export class WrongPasswordError extends Error {
     this.name = 'WrongPasswordError';
   }
 }
-/**
- * RxDB's internal rows hold schemas and database metadata, so losing them
- * makes the database unsafe to open (unlike losing a user record).
- */
 export class DamagedDatabaseError extends Error {
   constructor(public readonly count: number) {
     super(`${count} internal rows could not be decrypted`);
@@ -58,7 +51,6 @@ type Header = {
 };
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
-// `namespace` is `<collectionName>@<schemaVersion>`, e.g. `clinical_documents@0`.
 export type RowDoc = { namespace: string; id: string; doc: unknown };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
@@ -237,7 +229,6 @@ async function unwrapDataKey(header: Header, password: string) {
 
 export class RowStore {
   closed = false;
-  // Write counter for the last change this tab has seen; used to sync tabs.
   seq = 0;
   damagedRecordCount = 0;
   private waitingRecords = new Map<string, Map<string, unknown>>();
@@ -249,12 +240,7 @@ export class RowStore {
     private hmacKey: CryptoKey,
   ) {}
 
-  /**
-   * Opens or creates the store and loads readable records into memory because
-   * RxDB cannot query encrypted rows on disk; damaged user records are
-   * skipped and counted in `damagedRecordCount`, while damaged internal rows
-   * throw `DamagedDatabaseError`.
-   */
+  /** Opens or creates the store; skips damaged user rows, throws `DamagedDatabaseError` on damaged internal rows. */
   static async open(name: string, password: string): Promise<RowStore> {
     const idb = await openIdb(rowStoreIdbName(name));
     try {
@@ -271,10 +257,6 @@ export class RowStore {
     }
   }
 
-  /**
-   * Creates a new store sharing `source`'s key; use only for a replacement
-   * database (such as a backup import) to avoid re-prompting for the password.
-   */
   static async createWithSameKey(
     source: RowStore,
     name: string,
@@ -308,8 +290,7 @@ export class RowStore {
   }
 
   private async load() {
-    // Read seq before scanning rows so the first readUnreadRows() catches
-    // concurrent writes from other tabs.
+    // Read seq before scanning rows so readUnreadRows() catches concurrent writes.
     this.seq = await this.seqOnDisk();
     const internal = (await awaitRequest(
       this.idb.transaction(INTERNAL_STORE).objectStore(INTERNAL_STORE).getAll(),
@@ -372,9 +353,6 @@ export class RowStore {
     return toHex(new Uint8Array(digest));
   }
 
-  /**
-   * Buffers decrypted records in memory until RxDB opens their collections.
-   */
   private addWaitingRecords(documents: RowDoc[]) {
     for (const { namespace, id, doc } of documents) {
       this.addWaitingRecord(namespace, id, doc);
@@ -403,11 +381,7 @@ export class RowStore {
     );
   }
 
-  /**
-   * Returns rows written after `this.seq` along with the latest `seq`. The
-   * caller must update `this.seq` to the returned value only after applying
-   * the rows.
-   */
+  /** Caller must set `this.seq` to the returned `seq` only after applying the rows. */
   async readUnreadRows(): Promise<{ documents: RowDoc[]; seq: number }> {
     if (this.closed) {
       throw new Error('row store closed');
@@ -433,11 +407,7 @@ export class RowStore {
     return { documents, seq: seq ?? 0 };
   }
 
-  /**
-   * Callers must hold a per-store cross-tab lock (`navigator.locks`) and sync
-   * unread rows (including updating `this.seq`) first; otherwise `this.seq`
-   * skips other tabs' writes.
-   */
+  /** Callers must hold the cross-tab write lock and sync unread rows first. */
   async write(records: RowDoc[]) {
     if (this.closed) {
       throw new Error('row store closed');
@@ -482,10 +452,7 @@ export class RowStore {
     this.seq = nextSeq;
   }
 
-  /**
-   * Deletes `ids` on disk without updating `seq` or notifying other tabs; only
-   * called when removing an entire collection.
-   */
+  /** Deletes `ids` on disk without updating `seq` or notifying other tabs. */
   async erase(namespace: string, ids: string[]) {
     if (this.closed) {
       throw new Error('row store closed');
@@ -511,10 +478,6 @@ export class RowStore {
   }
 }
 
-/**
- * Permanently deletes the row store's IndexedDB database. Close other tabs
- * first: deleting closes their connections and makes their saves throw.
- */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));
 }

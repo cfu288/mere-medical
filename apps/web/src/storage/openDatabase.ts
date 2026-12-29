@@ -32,12 +32,6 @@ import {
 /** Held during startup to keep tabs from copying or deleting databases at the same time. */
 export const START_LOCK = 'mere-start';
 
-/**
- * Thrown after a password change or backup import when the new database could
- * not be opened or its record counts differ, and the previous database was
- * restored. Show a reload prompt instead of opening the password screen,
- * because the restored database may use the other encryption mode.
- */
 export class SwitchUndoneError extends Error {
   constructor() {
     super(
@@ -57,12 +51,7 @@ async function hasExpectedCounts(
   );
 }
 
-/**
- * Returns the active encryption mode so startup knows whether to prompt for a
- * password. Before the first open, if RxDB 13 records exist in only one mode,
- * that mode wins; `wasEncryptedBeforeUpdate` decides only when old records
- * exist in both modes or in neither.
- */
+/** Returns the active encryption mode; `wasEncryptedBeforeUpdate` only breaks ties before first open. */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
 ): Promise<EncryptionMode> {
@@ -79,13 +68,7 @@ export async function readEncryptionMode(
   return wasEncryptedBeforeUpdate ? 'encrypted' : 'plain';
 }
 
-/**
- * Opens the app's active database, running any pending RxDB 13 copy or
- * verifying a pending database switch. Hold `acquireSharedTabLock` or
- * `withExclusiveTabLock` first and keep no other database open in this tab;
- * reload the page on `EncryptionModeChangedError` or `SwitchUndoneError`
- * because the active encryption mode may have changed.
- */
+/** Opens the active database. Hold `acquireSharedTabLock` or `withExclusiveTabLock` first; reload on `EncryptionModeChangedError` or `SwitchUndoneError`. */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
@@ -177,12 +160,7 @@ async function openAndVerifySwitch(
   throw new SwitchUndoneError();
 }
 
-/**
- * Deletes any existing database in slot 0 of `credentials.mode` and opens an
- * empty one there, for switching encryption modes. Callers must hold
- * `withExclusiveTabLock`. Throws if `credentials.mode` is already active, and
- * leaves the current database active until `switchToDatabase` is called.
- */
+/** Opens an empty slot 0 database in `credentials.mode`; callers must hold `withExclusiveTabLock`. */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
@@ -193,10 +171,6 @@ export async function createOtherModeDatabase(
   return openDatabaseInSlot(0, credentials);
 }
 
-/**
- * Throws if saved storage state points to a different database than `db`;
- * passes when no state is saved yet.
- */
 export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   const state = await readStorageState();
   if (state && databaseNameOf(state) !== db.name) {
@@ -204,11 +178,7 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   }
 }
 
-/**
- * Deletes any database in the unused slot (0 or 1) and opens a fresh one there
- * so `current` stays untouched if building the replacement fails. Callers must
- * hold `withExclusiveTabLock`.
- */
+/** Opens a fresh database in the unused slot; callers must hold `withExclusiveTabLock`. */
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
@@ -225,23 +195,14 @@ export async function createReplacementDatabase(
   return createEncryptedWithSameKey(current, id);
 }
 
-/**
- * Verifies the new database and deletes the old one now instead of waiting for
- * the next startup. Callers must hold `withExclusiveTabLock` and close open
- * databases in this and other tabs first (deleting breaks other tabs' open
- * connections; see `deleteDatabase`).
- */
+/** Verifies the new database and deletes the old one; hold `withExclusiveTabLock` and close open databases first. */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
 ): Promise<void> {
   await closeDatabase(await openAppDatabase(credentials));
 }
 
-/**
- * Points startup at `target`. Callers must hold `withExclusiveTabLock`. The
- * next open deletes the old database only if `target` opens with the same
- * record counts; otherwise it reverts, unless the password was wrong.
- */
+/** Points startup at `target`; callers must hold `withExclusiveTabLock`. */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) {

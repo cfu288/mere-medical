@@ -1,7 +1,3 @@
-/**
- * Writes any value as the saved storage state, including invalid ones
- * that the app would refuse to save.
- */
 export function saveStorageState(state: unknown): Promise<void> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('mere_app_state', 1);

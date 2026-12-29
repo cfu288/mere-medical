@@ -42,7 +42,7 @@ addRxPlugin(RxDBRerunFailedQueryPlugin);
 /**
  * Separate from `mere_db`; opening the RxDB 13 database here would break rollbacks.
  */
-export const PLAIN_DATABASE_NAME = 'mere_db_v2';
+const PLAIN_DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
 
 const SECOND_SLOT_SUFFIX = '_b';
@@ -135,10 +135,6 @@ async function openEncryptedDatabase(store: RowStore) {
   }
 }
 
-/**
- * Opens the database in `slot` for `credentials.mode`, creating it (with
- * `credentials.password` if encrypted) when missing.
- */
 export async function openDatabaseInSlot(
   slot: Slot,
   credentials: DatabaseCredentials,
@@ -163,13 +159,7 @@ export async function collectionCounts(
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
-/**
- * Prompts IndexedDB to flush plain RxDB writes to disk before switching
- * databases, so an operating system crash or power loss before data reaches
- * disk is less likely to lose records (a browser crash alone normally does
- * not). Skipped when encrypted or when a store is missing; browsers do not
- * guarantee a flush.
- */
+/** Prompts IndexedDB to flush plain RxDB writes to disk before switching databases. */
 export async function flushDatabase(db: AppDatabase) {
   // RowStore already writes with strict durability.
   if (isEncrypted(db)) {
@@ -185,9 +175,7 @@ export async function flushDatabase(db: AppDatabase) {
       if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) {
         continue;
       }
-      // Plain RxDB writes use relaxed durability; a strict no-op on
-      // `attachments` prompts IndexedDB to flush the database to disk without
-      // touching record stores.
+      // Strict no-op on attachments prompts IndexedDB to flush relaxed-durability writes.
       const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
         durability: 'strict',
       });
@@ -200,10 +188,7 @@ export async function flushDatabase(db: AppDatabase) {
   }
 }
 
-/**
- * Closes `db`. Always use this instead of `db.close()` on encrypted databases
- * so the row store's IndexedDB connection and sync are also closed.
- */
+/** Always use this instead of `db.close()`, or the encrypted store stays open. */
 export async function closeDatabase(db: AppDatabase) {
   await db.close().catch(() => undefined);
   const encryptedDatabase = openEncryptedDatabases.get(db.name);
@@ -214,12 +199,7 @@ export async function closeDatabase(db: AppDatabase) {
   }
 }
 
-/**
- * Permanently deletes `id` without checking whether it is the active
- * database. Close other tabs first: deleting closes their connections, which
- * makes encrypted saves throw `'row store closed'` and lets Dexie reopen a
- * deleted plain database as empty.
- */
+/** Permanently deletes `id`. Close other tabs first because deleting closes their connections. */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
   if (id.mode === 'encrypted') {
@@ -235,15 +215,10 @@ export async function deleteDatabase(id: DatabaseId) {
       await deleteIdb(idbName);
     }
   }
-  // Delete the internal database last so `databaseExists` stays true if
-  // deletion stops partway through.
+  // Delete the internal database last so databaseExists stays true on partial failure.
   await deleteIdb(internalIdbName);
 }
 
-/**
- * Closes `db` in this tab and permanently deletes it without checking whether
- * it is the active database. Close other tabs first.
- */
 export async function deleteOpenDatabase(db: AppDatabase) {
   const id = databaseIdOf(db.name);
   await closeDatabase(db);
@@ -259,11 +234,6 @@ export function databaseExists(id: DatabaseId) {
   return idbExists(idbName);
 }
 
-/**
- * Creates a new encrypted database in `id` sharing `current`'s data key so
- * callers can import a backup without re-prompting for the password. `current`
- * must be an open encrypted database, and `id` must not already exist on disk.
- */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,
   id: DatabaseId,
@@ -280,9 +250,6 @@ export async function createEncryptedWithSameKey(
   );
 }
 
-/**
- * Pulls in saves from other tabs; call before copying an encrypted database.
- */
 export async function syncDatabase(db: AppDatabase) {
   await openEncryptedDatabases.get(db.name)?.storage.sync();
 }

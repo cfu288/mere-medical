@@ -1,11 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB only runs migrations when it opens a database; backups and RxDB 13
-// databases are read directly without RxDB.
 
 import type { CollectionSpec } from './collections';
 
-// Strategies run here without the second collection argument that RxDB passes,
-// so a strategy must not use it.
+/** Strategies run here without RxDB's second collection argument. */
 type MigrateWithoutCollection = (doc: any) => any;
 
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];
@@ -40,12 +37,7 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
   return migrated;
 }
 
-/**
- * Migrates `docs` from schema `from` to `spec.schema.version`, dropping deleted
- * records, RxDB metadata fields, and duplicate primary keys. Pass the newest
- * schema version first when sharing `seenKeys` across versions, because only
- * the first document for each key is kept.
- */
+/** Migrates `docs` from `from` to current schema; pass newest version first when sharing `seenKeys`. */
 export async function migrateDocuments(
   spec: CollectionSpec,
   from: number,

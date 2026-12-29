@@ -2,39 +2,25 @@ import { awaitTransaction, awaitRequest } from './idb';
 
 export type EncryptionMode = 'plain' | 'encrypted';
 export type Slot = 0 | 1;
-/**
- * Two slots per mode let Mere build a replacement database while the current one stays in use.
- */
 export type DatabaseId = { mode: EncryptionMode; slot: Slot };
 export type DatabaseCredentials =
   | { mode: 'plain' }
   | { mode: 'encrypted'; password: string };
 
-/**
- * Maps each RxDB 13 database name (or `'file'` when encrypted) to a summary
- * of its contents used to detect changes.
- */
 export type Fingerprint = Record<string, string>;
 
-/**
- * Metadata for the old RxDB 13 database kept on disk after copying.
- */
 export type RxDb13Database = {
   mode: EncryptionMode;
   fingerprint: Fingerprint;
 };
 
 export type StorageState = DatabaseId &
-  // Copying RxDB 13 records into this slot; it may be incomplete.
-  (| {
+  (
+    | {
         phase: 'copying';
-        // Incremented when a copy starts; once it reaches the limit, startup
-        // shows the recovery screen instead.
         attempts: number;
       }
-    // Next open verifies the database opens with `expectedCounts` and reverts
-    // to `previous` if it cannot open or counts differ, except on a wrong
-    // password so the user can retry.
+    // Verified on next open; reverts to previous unless password was wrong.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
@@ -47,12 +33,9 @@ export type StorageState = DatabaseId &
 export type StorageAction =
   | { type: 'STARTED_EMPTY'; mode: EncryptionMode }
   | { type: 'COPY_STARTED'; mode: EncryptionMode }
-  // Interrupted by an old tab; does not count as a failed attempt.
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  // Hit when RxDB 13 records exist only in the other mode (e.g. a user toggled
-  // the password in a previous-release tab during the update); resets to that
-  // mode so the page does not reload forever.
+  // Resets mode when an old tab switched encryption mid-update.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -73,10 +56,7 @@ export class EncryptionModeChangedError extends Error {
   }
 }
 
-/**
- * Thrown when saved state is unrecognized (e.g. from a newer version); do not
- * catch and fall back, or startup may delete records.
- */
+/** Do not catch and fall back to empty, or startup may delete records. */
 export class UnknownStorageStateError extends Error {
   constructor() {
     super('the saved storage state is not one this version of Mere knows');
@@ -243,11 +223,6 @@ export async function readStorageState(): Promise<StorageState | undefined> {
   }
 }
 
-/**
- * Reads, updates, and flushes storage state to disk in one transaction.
- * Throws an `Error` if `action` is not allowed from the current state, or
- * `UnknownStorageStateError` if the saved state is unrecognized.
- */
 export async function updateStorageState(action: StorageAction): Promise<void> {
   const db = await openStateIdb();
   try {

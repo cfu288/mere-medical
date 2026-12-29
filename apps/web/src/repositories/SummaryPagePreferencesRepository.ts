@@ -5,18 +5,6 @@ import { DatabaseCollections } from '../app/providers/DatabaseCollections';
 import { SummaryPagePreferences } from '../models/summary-page-preferences/SummaryPagePreferences.type';
 import { insertOrFindById } from './insertOrFindById';
 
-/**
- * Reads the summary page settings of a user, which hold the pinned labs and
- * the card layout. The summary page calls it when it loads.
- *
- * @param db `RxDatabase<DatabaseCollections>`.
- * @param userId `string`.
- * @returns `Promise<SummaryPagePreferences | null>`. Null when the user has
- * never saved any.
- *
- * @example
- * const preferences = await findSummaryPagePreferences(db, user.id);
- */
 export async function findSummaryPagePreferences(
   db: RxDatabase<DatabaseCollections>,
   userId: string,
@@ -27,18 +15,6 @@ export async function findSummaryPagePreferences(
   return doc ? (doc.toMutableJSON() as SummaryPagePreferences) : null;
 }
 
-/**
- * Emits the summary page settings of a user now and after every change. The
- * pin button on a lab result uses it to show whether the user pinned the
- * result.
- *
- * @param db `RxDatabase<DatabaseCollections>`.
- * @param userId `string`.
- * @returns `Observable<SummaryPagePreferences | null>`.
- *
- * @example
- * const subscription = watchSummaryPagePreferences(db, user.id).subscribe(setPreferences);
- */
 export function watchSummaryPagePreferences(
   db: RxDatabase<DatabaseCollections>,
   userId: string,
@@ -52,20 +28,6 @@ export function watchSummaryPagePreferences(
     );
 }
 
-/**
- * Pins a record to the user's summary page, or unpins it when it is already
- * pinned. It changes only that record in the saved list. It creates the
- * user's settings when there are none. The pin button on a lab result calls
- * it.
- *
- * @param db `RxDatabase<DatabaseCollections>`.
- * @param userId `string`.
- * @param recordId `string`. The stored id of the record.
- * @returns `Promise<void>`.
- *
- * @example
- * await togglePinnedLab(db, user.id, result.id);
- */
 export async function togglePinnedLab(
   db: RxDatabase<DatabaseCollections>,
   userId: string,

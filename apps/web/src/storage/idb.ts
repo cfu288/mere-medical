@@ -14,9 +14,6 @@ export function awaitTransaction(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/**
- * `indexedDB.open` creates missing databases; this returns `undefined` instead.
- */
 export function openExistingIdb(
   name: string,
 ): Promise<IDBDatabase | undefined> {
@@ -46,10 +43,6 @@ export async function idbExists(name: string): Promise<boolean> {
   return idb !== undefined;
 }
 
-/**
- * Deletes `name` without checking its contents; waits while another connection
- * stays open unless that connection closes itself on `versionchange`.
- */
 export function deleteIdb(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.deleteDatabase(name);
@@ -58,10 +51,7 @@ export function deleteIdb(name: string): Promise<void> {
   });
 }
 
-/**
- * Returns `undefined` in browsers without `indexedDB.databases()`
- * (Firefox < 126) or when calling it fails.
- */
+/** Returns `undefined` when `indexedDB.databases()` is unavailable or fails. */
 export async function listIdbNames(): Promise<string[] | undefined> {
   if (typeof indexedDB.databases !== 'function') {
     return undefined;

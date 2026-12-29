@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// RxDB 13 is no longer installed, so tests cannot use it to create fixtures.
 
 import { awaitRequest } from '../storage/idb';
 import { encodeRxDb13File } from './encodeRxDb13File';
@@ -31,10 +30,6 @@ async function writeStore(
   db.close();
 }
 
-/**
- * Pass `listed = false` to omit the collection from `_rxdb_internal`, letting
- * tests check that unlisted stores are ignored.
- */
 export async function rxDb13PlainCollection(
   collection: string,
   version: number,

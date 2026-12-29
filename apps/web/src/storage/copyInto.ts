@@ -37,12 +37,7 @@ function containsEveryField(stored: unknown, source: unknown): boolean {
   return stored === source;
 }
 
-/**
- * Inserts `batches` into `target`, reading back and checking every record and
- * collection count; `target` must already be empty, and a batch for a
- * collection absent from `target` throws. Delete `target` if this throws, as
- * partial writes are not rolled back.
- */
+/** Inserts `batches` into an empty `target`; delete `target` on failure since partial writes stay. */
 export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,
@@ -80,8 +75,7 @@ export async function copyInto(
     writtenTotal += docs.length;
     onProgress(writtenTotal);
   }
-  // Looking up by ID still finds records with missing indexed fields, even
-  // though queries using the affected index miss them.
+  // Index queries miss records with missing indexed fields even if findByIds finds them.
   for (const [name, writtenCount] of writtenCounts) {
     const foundCount = await target.collections[name].count().exec();
     if (foundCount !== writtenCount) {

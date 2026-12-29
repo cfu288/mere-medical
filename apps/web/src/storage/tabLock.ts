@@ -13,11 +13,7 @@ export class OtherTabsOpenError extends Error {
   }
 }
 
-/**
- * Must be held before opening the database, or records saved here can be lost
- * during a replacement. Held until this tab closes or reloads, or until
- * `withExclusiveTabLock` temporarily releases it.
- */
+/** Hold before opening the database so replacements do not drop saves here. */
 export function acquireSharedTabLock(): Promise<void> {
   if (releaseSharedLock) {
     return Promise.resolve();
@@ -32,10 +28,7 @@ export function acquireSharedTabLock(): Promise<void> {
   });
 }
 
-/**
- * Reloads this tab when another tab requests an exclusive lock, discarding
- * any unsaved input here so this tab releases its shared lock.
- */
+/** Reloads this tab when another tab takes the exclusive lock, discarding unsaved input here. */
 export function reloadWhenAnotherTabAsks(): void {
   if (typeof BroadcastChannel === 'undefined') {
     return;
@@ -47,14 +40,8 @@ export function reloadWhenAnotherTabAsks(): void {
   };
 }
 
-/**
- * Asks other open tabs to reload so they drop their shared locks, then runs
- * `operation` under an exclusive lock. Throws `OtherTabsOpenError` if any tab
- * fails to close or reload within `timeoutMs`.
- */
 export async function withExclusiveTabLock<T>(
   operation: () => Promise<T>,
-  timeoutMs = OTHER_TABS_TIMEOUT_MS,
 ): Promise<T> {
   const channel = new BroadcastChannel(RELOAD_CHANNEL);
   channel.postMessage({ from: TAB_ID });
@@ -62,7 +49,7 @@ export async function withExclusiveTabLock<T>(
   let isLockAcquired = false;
   const lockRequest = navigator.locks.request(
     TAB_LOCK,
-    { mode: 'exclusive', signal: AbortSignal.timeout(timeoutMs) },
+    { mode: 'exclusive', signal: AbortSignal.timeout(OTHER_TABS_TIMEOUT_MS) },
     () => {
       isLockAcquired = true;
       return operation();

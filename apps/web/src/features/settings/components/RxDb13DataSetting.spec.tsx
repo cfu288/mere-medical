@@ -47,6 +47,7 @@ describe('RxDb13DataSetting', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete old copy' }),
     );
+    screen.getByText(/tries to remove them on its own/);
     expect(deleteRxDb13Records).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
 
@@ -54,17 +55,6 @@ describe('RxDb13DataSetting', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Records from before/)).toBeNull(),
     );
-  });
-
-  it('if every record was copied, then the automatic deletion notice is shown', async () => {
-    jest
-      .mocked(getRxDb13Copies)
-      .mockResolvedValue([
-        { mode: 'plain', isCopied: true, isUnprotected: false },
-      ]);
-    render(<RxDb13DataSetting />);
-
-    await screen.findByText(/tries to remove them on its own/);
   });
 
   it('if some records were not copied, then the automatic deletion notice is not shown', async () => {
@@ -205,6 +195,7 @@ describe('RxDb13DataSetting', () => {
       await screen.findAllByRole('listitem');
     expect(protectedCopy.textContent).not.toMatch(/does not protect/);
     expect(unprotectedCopy.textContent).toMatch(/does not protect/);
+    expect(unprotectedCopy.textContent).toMatch(/found\s+nowhere else/);
 
     fireEvent.click(
       within(protectedCopy).getByRole('button', {
@@ -219,17 +210,5 @@ describe('RxDb13DataSetting', () => {
     expect(deleteRxDb13Records).toHaveBeenCalledTimes(1);
     expect(deleteRxDb13Records).toHaveBeenCalledWith('encrypted');
     screen.getByText(/does not protect/);
-  });
-
-  it('if an unprotected RxDB 13 copy remains from before a password was set, then both the password warning and the uncompared-copy notice are shown', async () => {
-    jest
-      .mocked(getRxDb13Copies)
-      .mockResolvedValue([
-        { mode: 'plain', isCopied: false, isUnprotected: true },
-      ]);
-    render(<RxDb13DataSetting />);
-
-    await screen.findByText(/does not protect/);
-    screen.getByText(/may hold records found nowhere else/);
   });
 });

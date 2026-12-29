@@ -53,10 +53,7 @@ async function refreshVendorToken<C extends AnyConnectionDocument>(
   }
 }
 
-/**
- * Refreshes the connection's tokens when needed and returns the context to
- * sync with; the context passed in predates the refresh and must not be used.
- */
+/** Returns a fresh context after token refresh; do not reuse the input context. */
 async function refreshIfNeeded(ctx: SyncContext): Promise<SyncContext> {
   const document = ctx.document;
   switch (document.source) {
@@ -159,10 +156,6 @@ function syncJobReducer(state: JobState, action: StateAction): JobState {
   }
 }
 
-/**
- * Owns sync admission and the full lifetime of each job, including token and
- * connection timestamp writes. Removing a UI entry does not cancel a request.
- */
 export function SyncJobProvider(props: SyncJobProviderProps) {
   const [state, updateState] = React.useReducer(syncJobReducer, {});
   const queue = useRef(newSyncJobQueue<SyncContext, JobResults>());
@@ -217,13 +210,7 @@ export function SyncJobProvider(props: SyncJobProviderProps) {
   );
 }
 
-/**
- * Returns a function that runs an operation, such as copying the database,
- * while no sync job is writing records. If the operation fails, sync resumes;
- * if it succeeds, sync stays paused until the page reloads because jobs still
- * use the old database. Pass only work that leaves the old database open if it
- * fails.
- */
+/** Runs `operation` with sync paused; resumes on failure, stays paused on success until reload. */
 export function useRunWithSyncPaused() {
   const runWithSyncPaused = useContext(SyncJobPauseContext);
   if (!runWithSyncPaused) {

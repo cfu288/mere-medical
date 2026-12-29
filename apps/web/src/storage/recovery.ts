@@ -22,7 +22,6 @@ import { withExclusiveTabLock } from './tabLock';
 
 const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
-/** Resets the copy-attempt count; reload the page to run the copy again. */
 export async function resetCopyAttempts(): Promise<void> {
   await navigator.locks.request(START_LOCK, async () => {
     if ((await readStorageState())?.phase === 'copying') {
@@ -31,7 +30,6 @@ export async function resetCopyAttempts(): Promise<void> {
   });
 }
 
-/** Downloads pre-update RxDB 13 records as a JSON file with no password. */
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
 ): Promise<void> {
@@ -43,11 +41,6 @@ export async function downloadRxDb13Records(
   setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-/**
- * Deletes slot 0 in `mode` and marks startup ready while leaving RxDB 13
- * records intact; does nothing if a non-copying state is already saved.
- * Reload to open an empty database.
- */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
     const state = await readStorageState();
@@ -59,10 +52,7 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
   });
 }
 
-/**
- * Permanently deletes the RxDB 13 copy for `mode` without checking for open
- * old tabs or later changes; any copy in the other mode is kept.
- */
+/** Permanently deletes the RxDB 13 records for `mode` without checking for open old tabs or uncopied records. */
 export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
   await deleteRxDb13Database(mode);
   const state = await readStorageState();
@@ -75,11 +65,6 @@ export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
   }
 }
 
-/**
- * Used at startup to warn when an unprotected copy of the records remains on
- * disk while `db` is encrypted. Does not cover RxDB 13 databases
- * (`getRxDb13Copies` does).
- */
 export async function hasPlainDatabaseLeft(db: AppDatabase): Promise<boolean> {
   return (
     isEncrypted(db) &&
@@ -88,23 +73,12 @@ export async function hasPlainDatabaseLeft(db: AppDatabase): Promise<boolean> {
   );
 }
 
-/**
- * Remaining RxDB 13 copy on disk. Both `plain` and `encrypted` can exist when
- * an older version of Mere left the plain copy behind after enabling a password.
- * `isCopied` is true when this copy was copied into Mere and has not changed
- * since; `isUnprotected` is true when `mode` is `'plain'` while Mere uses
- * encryption.
- */
 export type RxDb13Copy = {
   mode: EncryptionMode;
   isCopied: boolean;
   isUnprotected: boolean;
 };
 
-/**
- * Returns remaining RxDB 13 copies (plain, encrypted, or both), or `[]` before
- * initial startup saves storage state.
- */
 export async function getRxDb13Copies(): Promise<RxDb13Copy[]> {
   const state = await readStorageState();
   if (!state) {

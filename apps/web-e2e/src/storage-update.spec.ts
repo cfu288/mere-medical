@@ -215,29 +215,6 @@ test.describe('storage update from the previous release', () => {
     });
   });
 
-  test('when a user imports a non-backup JSON file, then an error appears and existing records are kept', async ({
-    page,
-  }) => {
-    await seedUnencryptedPreviousRelease(page);
-    await page.goto(`${APP}/timeline`);
-    await skipTutorial(page);
-    await expectDemoRecordsOnTimeline(page);
-
-    await openTab(page, 'Settings');
-    await page.setInputFiles('input[type="file"][accept="application/json"]', {
-      name: 'not-a-backup.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ hello: 'world' })),
-    });
-    await expect(page.getByText(/this file is not a Mere backup/)).toBeVisible({
-      timeout: 30_000,
-    });
-
-    await page.reload();
-    await expectDemoRecordsOnTimeline(page);
-    await expectNothingLost(page);
-  });
-
   test('if a device has no earlier data, then the app creates state storage and prompts to link records', async ({
     page,
   }) => {

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Read IndexedDB directly instead of through RxDB 17's newer Dexie, which could alter stores and break going back to the previous release.
+// Read IndexedDB directly so RxDB 17's Dexie does not alter RxDB 13 stores.
 
 import type { CollectionSpec } from '../collections';
 import { COPY_BATCH_SIZE, splitIntoBatches, type CopyBatch } from '../copyInto';
@@ -136,18 +136,13 @@ function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
   const docs = (collection?.data ?? [])
     .filter((doc: any) => !doc._deleted)
     .map(({ $loki, meta, ...doc }: any) => doc)
-    // Match Dexie's id order so if two records migrate to the same key,
-    // migrateDocuments keeps the same one.
+    // Match Dexie's id order so duplicate migrations keep the same record.
     .sort((left: any, right: any) =>
       left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
     );
   yield* splitIntoBatches(docs, size);
 }
 
-/**
- * Returns active `<collection>-<version>` keys from `_rxdb_internal` so
- * callers skip retired stores, or `undefined` if none are listed.
- */
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
   if (loki) {
@@ -169,12 +164,6 @@ async function listedVersions(loki: any | undefined) {
   return listed.length ? new Set(listed) : undefined;
 }
 
-/**
- * Streams pre-update RxDB 13 records as batches already migrated to the
- * current schemas; batches are read lazily as the caller iterates. Throws
- * `RxDb13PasswordError` if the password is empty or wrong, or if decryption
- * fails.
- */
 export async function streamRxDb13Records(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,

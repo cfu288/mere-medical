@@ -37,10 +37,6 @@ export async function createTestDatabase(): Promise<
   return db;
 }
 
-/**
- * Seeds `db` with the bundled demo data, migrating records to the current
- * schemas before inserting them. `db` must be empty.
- */
 export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
 ): Promise<void> {
@@ -59,15 +55,6 @@ export async function cleanupTestDatabase(
   await db.close();
 }
 
-/**
- * Reads every document stored in a collection as plain records.
- *
- * @param collection `RxCollection<T>`.
- * @returns `Promise<T[]>`.
- *
- * @example
- * expect(await storedDocuments(db.user_preferences)).toEqual([{ id: 'user-a', user_id: 'user-a', use_proxy: false }]);
- */
 export async function storedDocuments<T>(
   collection: RxCollection<T>,
 ): Promise<T[]> {

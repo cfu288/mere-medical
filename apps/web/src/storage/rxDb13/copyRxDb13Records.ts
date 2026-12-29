@@ -39,9 +39,6 @@ import { RxDb13PasswordError, streamRxDb13Records } from './reader';
 
 const MAX_ATTEMPTS = 2;
 
-/**
- * Tells startup to show the recovery screen instead of retrying the copy.
- */
 export class UpdateFailedError extends Error {
   constructor(public readonly reason?: unknown) {
     super(
@@ -58,11 +55,6 @@ export type OpeningStep =
 
 export type OnProgress = (step: OpeningStep) => void;
 
-/**
- * Checks whether pre-update RxDB 13 records exist for `mode` so startup and
- * Settings can detect leftover copies. For `'encrypted'`, only checks that the
- * Loki file exists.
- */
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
 
@@ -115,12 +107,6 @@ const isSameFingerprint = (a: Fingerprint, b: Fingerprint) =>
   Object.keys(a).length === Object.keys(b).length &&
   Object.entries(a).every(([name, summary]) => b[name] === summary);
 
-/**
- * Checks that any remaining RxDB 13 data still matches what was copied,
- * treating already-deleted databases as unchanged. Called before deleting old
- * records and by Settings status checks so records modified by an older tab
- * after the copy are not silently lost.
- */
 export async function rxDb13DatabaseUnchanged(
   copiedDatabase: RxDb13Database,
 ): Promise<boolean> {
@@ -131,11 +117,6 @@ export async function rxDb13DatabaseUnchanged(
   );
 }
 
-/**
- * If RxDB 13 records exist only in the other mode, deletes the incomplete
- * slot 0 database, saves the other mode in storage state, and throws
- * `EncryptionModeChangedError`.
- */
 async function throwIfRecordsAreInOtherMode(mode: EncryptionMode) {
   const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
   const isInOtherMode =
@@ -165,17 +146,7 @@ async function copyAndVerify(
   console.debug(`storage: copied and verified ${copiedCount} records`);
 }
 
-/**
- * Deletes any existing slot 0 database for `credentials.mode` before copying
- * pre-update RxDB 13 records into it, leaving the RxDB 13 records intact.
- *
- * May throw:
- * - `EncryptionModeChangedError` or `OldTabChangedRecordsError`: reload the
- *   page (after closing other tabs for `OldTabChangedRecordsError`).
- * - `RxDb13PasswordError`: ask for the password again.
- * - `UpdateFailedError`: show the recovery screen.
- * - Any other error: the copy can be tried again.
- */
+/** Deletes any existing slot 0 database of `credentials.mode`, then copies RxDB 13 records into it while leaving the RxDB 13 copy intact. */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
   state: Extract<StorageState, { phase: 'copying' }> | undefined,
@@ -198,8 +169,7 @@ export async function copyRxDb13Records(
   await throwIfRecordsAreInOtherMode(mode);
 
   const fingerprint = await rxDb13Fingerprint(mode);
-  // Start the read before touching storage state or slot 0 so a wrong
-  // password fails cleanly.
+  // Read before touching state or slot 0 so a wrong password fails cleanly.
   const rxDb13Records = await streamRxDb13Records(
     credentials,
     databaseCollections,
@@ -232,11 +202,6 @@ async function hasRecords(db: AppDatabase) {
   return Object.values(counts).some((count) => count > 0);
 }
 
-/**
- * Permanently deletes pre-update RxDB 13 records once the new database is
- * ready. Aborts if the new database has no records or any damaged records, an
- * older-version tab may be open, or the old data changed since it was copied.
- */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,
 ): Promise<void> {

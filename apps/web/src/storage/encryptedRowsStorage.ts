@@ -27,11 +27,7 @@ const namespaceOf = (params: {
   schema: { version: number };
 }) => `${params.collectionName}@${params.schema.version}`;
 
-/**
- * `_rev` is the RxDB revision and `_meta.lwt` is the last-write timestamp.
- * Checking both catches a record that was erased and re-added with the same
- * revision, while `_rev` still distinguishes writes from different tabs.
- */
+/** Checking both `_rev` and `_meta.lwt` catches erased and re-added records. */
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
@@ -71,23 +67,13 @@ function groupByNamespace(rows: RowDoc[]): Map<string, RowDoc[]> {
   return byNamespace;
 }
 
-/**
- * Connects RxDB's in-memory storage in one tab to the encrypted `RowStore` on
- * disk. RxDB cannot sort or filter encrypted values, so each open namespace
- * keeps a decrypted copy in memory. `store` holds encrypted rows on disk and
- * records for closed namespaces until they open. Stays in sync with other tabs
- * until `stop()` cleans up.
- */
 class EncryptedRowsSession {
-  // RxDB memory storage shares a global Map keyed by databaseName even when
-  // multiInstance is false, so each session needs a unique suffix.
+  // RxDB memory storage shares a global Map by databaseName, so each session needs a unique suffix.
   private readonly sessionId = crypto.randomUUID();
-  // Instances for a namespace share one in-memory store, so [0] covers all
-  // of them.
+  // Instances for a namespace share one store, so [0] covers all.
   private readonly openInstances = new Map<string, MemoryInstance[]>();
   private readonly loadedNamespaces = new Map<string, Promise<void>>();
-  // Blocks locked operations until reload after a failure that may leave disk
-  // and memory out of sync.
+  // Blocks locked operations until reload after a disk/memory mismatch.
   private writeFailure: unknown;
   private readonly writeLockName: string;
   private readonly channel: BroadcastChannel;
@@ -98,9 +84,7 @@ class EncryptedRowsSession {
     this.channel = new BroadcastChannel(`mere-rows:${store.name}`);
     this.channel.onmessage = this.triggerBackgroundSync;
     document.addEventListener('visibilitychange', this.onVisibilityChange);
-    // Fallback when two tabs are visible side by side and a BroadcastChannel
-    // message is missed (for example, when another tab's memory write fails
-    // after writing to disk and skips postMessage).
+    // Fallback poll if a BroadcastChannel message is missed.
     this.pollTimer = setInterval(async () => {
       if (this.store.closed || document.visibilityState !== 'visible') {
         return;
@@ -124,12 +108,7 @@ class EncryptedRowsSession {
     }
   };
 
-  /**
-   * Runs `operation` under a cross-tab browser lock. Stops if an earlier
-   * write failed, and pulls newer disk changes from other tabs first. All
-   * writes, collection removals, opens, and syncs use this so memory stays
-   * current.
-   */
+  /** Serializes writes across tabs and pulls newer disk changes first. */
   private withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     return navigator.locks.request(this.writeLockName, async () => {
       if (this.writeFailure) {
@@ -140,12 +119,7 @@ class EncryptedRowsSession {
     }) as Promise<T>;
   }
 
-  /**
-   * Records `writeFailure` if `operation` throws, blocking later locked
-   * operations until reload. Used after disk already changed, since a failed
-   * memory update leaves memory and disk out of sync and later saves could
-   * corrupt disk.
-   */
+  /** Blocks later locked operations until reload if `operation` fails after disk changed. */
   private async blockSavesOnFailure<T>(
     operation: () => Promise<T>,
   ): Promise<T> {
@@ -214,11 +188,6 @@ class EncryptedRowsSession {
     }
   }
 
-  /**
-   * Loads `store` records for `namespace` into `memoryInstance`. Runs under
-   * the write lock so other tabs' changes arrive first. Overlapping calls wait
-   * for and share the first load.
-   */
   private async openNamespace(
     namespace: string,
     memoryInstance: MemoryInstance,
@@ -258,8 +227,7 @@ class EncryptedRowsSession {
     if (this.openInstances.has(namespace)) {
       return memoryInstance.close();
     }
-    // Move records back into `store` before yielding to `remove()`, so a
-    // concurrent sync or reopen sees them in waiting records.
+    // Return records to store before remove() yields.
     this.loadedNamespaces.delete(namespace);
     const documents = currentDocuments(memoryInstance);
     if (!this.store.closed) {
@@ -267,8 +235,7 @@ class EncryptedRowsSession {
         this.store.addWaitingRecord(namespace, id, doc);
       }
     }
-    // `close()` keeps the collection in RxDB's global state map; `remove()`
-    // drops it, and clearing the maps frees this instance's references.
+    // remove() drops the collection from RxDB's global map (close() does not).
     await memoryInstance.remove();
     documents.clear();
     for (const index of Object.values<any>(memoryInstance.internals.byIndex)) {
@@ -297,9 +264,7 @@ class EncryptedRowsSession {
         if (hasAttachments) {
           throw new Error('the encrypted storage does not store attachments');
         }
-        // Pre-check against memory so rejected writes never reach disk;
-        // `memoryInstance.bulkWrite` runs `categorizeBulkWriteRows` on the same
-        // documents map under this lock.
+        // Pre-check against memory under lock so rejected writes never reach disk.
         const categorized = categorizeBulkWriteRows(
           memoryInstance as any,
           primaryPath as any,
@@ -334,9 +299,7 @@ class EncryptedRowsSession {
         await this.withWriteLock(() =>
           this.blockSavesOnFailure(async () => {
             const ids = [...currentDocuments(memoryInstance).keys()];
-            if (!this.store.closed) {
-              await this.store.erase(namespace, ids);
-            }
+            await this.store.erase(namespace, ids);
             this.removeOpenInstance(namespace, memoryInstance);
             this.loadedNamespaces.delete(namespace);
             await memoryInstance.remove();
@@ -359,11 +322,8 @@ class EncryptedRowsSession {
       getAttachmentData: (docId, attachmentId, digest) =>
         memoryInstance.getAttachmentData(docId, attachmentId, digest),
       changeStream: () => memoryInstance.changeStream(),
-      /**
-       * RxDB only calls cleanup from plugins Mere does not install; fail loudly
-       * if something calls it because this storage never erases deleted rows.
-       */
       cleanup: async () => {
+        // RxDB only calls cleanup from plugins Mere does not install.
         throw new Error('the encrypted storage does not erase deleted records');
       },
       remove,
@@ -403,10 +363,6 @@ class EncryptedRowsSession {
   }
 }
 
-/**
- * Wraps `store` as an RxDB storage that syncs across tabs. Call `stop()` on
- * the returned storage when finished to close its channel, listener, and timer.
- */
 export function getRxStorageEncryptedRows(
   store: RowStore,
 ): EncryptedRowsStorage {

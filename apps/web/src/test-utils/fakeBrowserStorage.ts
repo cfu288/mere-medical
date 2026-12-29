@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Tests in jsdom lack IndexedDB, Web Locks, and BroadcastChannel APIs.
-// This module installs stand-ins so storage code can run in Jest.
 
 import { Dexie } from 'dexie';
 import { IDBFactory } from 'fake-indexeddb';
@@ -11,8 +9,7 @@ import {
 } from 'worker_threads';
 
 export function installFakeBrowserStorage() {
-  // Isolate lock names per setup: Node's locks are shared by all test files in
-  // one worker, and an unclosed tab's shared lock blocks later exclusive locks.
+  // Isolate lock names per setup since Node's locks are shared across test files.
   const lockPrefix = `${Math.random()}:`;
   globalThis.indexedDB = new IDBFactory();
   // Dexie keeps the factory it saw when it was loaded.
