@@ -138,6 +138,9 @@ export async function exportRxDb13Backup(
     exportedDocs.push(...docs);
     collections.set(collection, exportedDocs);
   }
+  if (!collections.size) {
+    throw new Error('there are no records from before the update to export');
+  }
   const dump = {
     collections: [...collections].map(([name, docs]) => ({
       name,

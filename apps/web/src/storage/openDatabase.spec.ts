@@ -73,7 +73,7 @@ jest.mock('./collections', () => {
       },
     },
   };
-  return { databaseCollections, collectionSpecs: databaseCollections };
+  return { databaseCollections };
 });
 jest.mock('./copyInto', () => {
   const actual = jest.requireActual('./copyInto');
@@ -626,7 +626,7 @@ describe('opening the app database', () => {
   });
 
   describe('changing the mode', () => {
-    async function changeToEncrypted({ loseRecords = false } = {}) {
+    async function changeToEncrypted() {
       const plain = await start();
       await plain.user_documents.insert({ id: 'a', name: 'Ada' });
       const target: any = await createOtherModeDatabase({
@@ -635,9 +635,6 @@ describe('opening the app database', () => {
       });
       await target.user_documents.insert({ id: 'a', name: 'Ada' });
       await switchToDatabase(target);
-      if (loseRecords) {
-        await target.user_documents.find().remove();
-      }
       await close(plain);
       await target.close();
     }
@@ -662,7 +659,17 @@ describe('opening the app database', () => {
     });
 
     it('if the new database loses records during a mode change, then the app reverts to the previous mode', async () => {
-      await changeToEncrypted({ loseRecords: true });
+      const plain = await start();
+      await plain.user_documents.insert({ id: 'a', name: 'Ada' });
+      const encrypted: any = await createOtherModeDatabase({
+        mode: 'encrypted',
+        password: 'pw',
+      });
+      await encrypted.user_documents.insert({ id: 'a', name: 'Ada' });
+      await switchToDatabase(encrypted);
+      await encrypted.user_documents.find().remove();
+      await close(plain);
+      await encrypted.close();
 
       await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
 
@@ -710,15 +717,12 @@ describe('opening the app database', () => {
       expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
     });
 
-    it('if another tab reverted the mode, then opening with the stale mode throws EncryptionModeChangedError', async () => {
-      await changeToEncrypted({ loseRecords: true });
-      await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
+    it('if the saved mode is plain when opening with a password, then EncryptionModeChangedError is thrown', async () => {
+      await saveStorageState({ mode: 'plain', slot: 0, phase: 'ready' });
 
       await expect(start('pw')).rejects.toBeInstanceOf(
         EncryptionModeChangedError,
       );
-
-      expect(await names(await start())).toEqual(['Ada']);
     });
 
     describe('with unencrypted RxDB 13 records still on the device', () => {

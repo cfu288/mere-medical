@@ -25,7 +25,7 @@ import {
   UnknownBackupError,
   type BackupRecords,
 } from '../../storage/backup';
-import { collectionSpecs } from '../../storage/collections';
+import { databaseCollections } from '../../storage/collections';
 import { announceCurrentTab } from '../../storage/oldTabs';
 import {
   closeDatabase,
@@ -75,7 +75,10 @@ export async function handleJSONDataImport(
   db: RxDatabase<DatabaseCollections>,
 ): Promise<string> {
   try {
-    const backup = await readBackup(JSON.parse(jsonString), collectionSpecs);
+    const backup = await readBackup(
+      JSON.parse(jsonString),
+      databaseCollections,
+    );
     const importedCount = await replaceRecordsWithNewDatabase(db, backup);
     return `${importedCount} documents were successfully imported`;
   } catch (e) {
@@ -123,7 +126,7 @@ function replaceRecordsWithNewDatabase(
 async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
   const data = await fetch('/assets/demo.json');
   const json = await data.json();
-  await copyBackupInto(db, await readBackup(json, collectionSpecs));
+  await copyBackupInto(db, await readBackup(json, databaseCollections));
 }
 
 function getRecordWarnings(
@@ -134,7 +137,7 @@ function getRecordWarnings(
   const warnings = [];
   if (damagedCount > 0) {
     warnings.push(
-      `${damagedCount} ${damagedCount === 1 ? 'record' : 'records'} could not be read. Syncing your connections can bring back records from a provider, though not your profile or settings. Reload Mere to see the updated count.`,
+      `${damagedCount} ${damagedCount === 1 ? 'record' : 'records'} could not be read. Syncing your connections can bring back records from a provider, though not your profile or settings. After syncing, reload Mere to check how many records still cannot be read.`,
     );
   }
   if (unprotectedCopy) {

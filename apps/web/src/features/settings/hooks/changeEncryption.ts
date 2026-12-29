@@ -50,9 +50,12 @@ async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
 async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
   await assertIsCurrentDatabase(db);
   const oldCopies = await getRxDb13Copies();
-  // Turning encryption on will not auto-delete uncopied RxDB 13 records,
-  // leaving plain records behind while the user expects a password.
-  if (encrypting && oldCopies.some((copy) => !copy.isCopied)) {
+  // Turning encryption on will not auto-delete uncopied plain RxDB 13
+  // records, leaving unencrypted data behind while the user expects a password.
+  const hasUncopiedPlainRecords = oldCopies.some(
+    (copy) => copy.mode === 'plain' && !copy.isCopied,
+  );
+  if (encrypting && hasUncopiedPlainRecords) {
     throw new UnsafeChangeError('uncopied');
   }
   // Pull in records another tab may have written before releasing its lock.

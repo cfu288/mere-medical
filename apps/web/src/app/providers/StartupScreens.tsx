@@ -157,6 +157,7 @@ export function UpdateProgress({ step }: { step: OpeningStep }) {
         <ProgressOverlay>
           <p className="text-lg font-semibold">Updating your records</p>
           <p className="mt-2">
+            Keep this page open until it finishes.{' '}
             {step.copied.toLocaleString()} records copied so far.
           </p>
         </ProgressOverlay>

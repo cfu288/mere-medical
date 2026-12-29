@@ -55,6 +55,3 @@ export const databaseCollections: Record<
     },
   },
 };
-
-export const collectionSpecs: Record<string, CollectionSpec> =
-  databaseCollections;

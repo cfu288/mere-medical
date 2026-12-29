@@ -63,7 +63,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
       <div role="alert" className={panelClass}>
         <h2 className="text-xl font-semibold">Open Mere with no records?</h2>
         <p>
-          When Mere opens, you will see no records. Mere will not move your
+          When Mere opens, you will see no records. Mere will not copy your
           older records on its own.
         </p>
         <p>
@@ -107,12 +107,12 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   return (
     <div role="alert" className={panelClass}>
       <h2 className="text-xl font-semibold">
-        Your records could not move after the update
+        Your records did not finish copying
       </h2>
       <p>Mere did not change or delete your older records.</p>
       <p>
-        If this device is low on storage space, freeing some space may help.
-        Then try again.
+        Try again and keep this page open until it finishes. If it still stops,
+        freeing storage space on this device may help.
       </p>
       <button
         type="button"

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { collectionSpecs } from '../collections';
+import { databaseCollections } from '../collections';
 import { copyInto } from '../copyInto';
 import {
   closeDatabase,
@@ -136,15 +136,15 @@ export async function rxDb13DatabaseUnchanged(
 
 /**
  * Copies pre-update RxDB 13 records into slot 0 during startup, replacing any
- * incomplete slot 0 database from an earlier attempt without deleting the
- * RxDB 13 records.
+ * incomplete slot 0 database without deleting the RxDB 13 records.
  *
+ * Starting the copy (including an interrupted one) counts as an attempt.
  * Throws `EncryptionModeChangedError` if RxDB 13 records exist only in the
- * other mode, `RxDb13PasswordError` on a wrong password before copying starts,
+ * other mode, `RxDb13PasswordError` on a wrong password,
  * `OldTabChangedRecordsError` if an old tab modifies the source during the
- * copy, or `UpdateFailedError` on a pre-copy non-password read error or after
- * `MAX_ATTEMPTS` failed attempts. Any other error during the copy counts as an
- * attempt and is rethrown before the last attempt.
+ * copy, or `UpdateFailedError` on a pre-copy read error or once
+ * `MAX_ATTEMPTS` is reached. Errors from opening the new database, or from an
+ * earlier copy attempt, are rethrown as they are.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -176,7 +176,7 @@ export async function copyRxDb13Records(
   // password fails cleanly.
   const rxDb13Records = await streamRxDb13Records(
     credentials,
-    collectionSpecs,
+    databaseCollections,
   ).catch((e) => {
     throw e instanceof RxDb13PasswordError ? e : new UpdateFailedError(e);
   });
@@ -217,11 +217,9 @@ async function hasRecords(db: AppDatabase) {
 }
 
 /**
- * Permanently deletes the user's pre-update RxDB 13 records once the new
- * database is verified. Called on database startup after opening a ready or
- * switched database, and aborts without deleting if records are damaged or
- * missing, an older-version tab may still be open, or the old data changed
- * since it was copied.
+ * Permanently deletes pre-update RxDB 13 records once the new database is
+ * ready. Aborts if the new database has no records or any damaged records, an
+ * older-version tab may be open, or the old data changed since it was copied.
  */
 export async function deleteRxDb13DatabaseIfSafe(
   db: AppDatabase,

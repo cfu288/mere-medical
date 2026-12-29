@@ -1,5 +1,5 @@
 import { exportRxDb13Backup } from './backup';
-import { collectionSpecs } from './collections';
+import { databaseCollections } from './collections';
 import { deleteRxDb13LokiFile, deleteRxDb13Plain } from './rxDb13/names';
 import {
   databaseExists,
@@ -35,7 +35,7 @@ export async function resetCopyAttempts(): Promise<void> {
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
 ): Promise<void> {
-  const blob = await exportRxDb13Backup(credentials, collectionSpecs);
+  const blob = await exportRxDb13Backup(credentials, databaseCollections);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = `mere_records_before_update_${new Date().toISOString()}.json`;
@@ -44,8 +44,9 @@ export async function downloadRxDb13Records(
 }
 
 /**
- * Deletes any unfinished slot 0 copy and marks startup ready; does nothing
- * unless a copy is pending. Reload to open an empty database.
+ * Deletes slot 0 in `mode` and marks startup ready while leaving RxDB 13
+ * records intact; does nothing if a non-copying state is already saved.
+ * Reload to open an empty database.
  */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {

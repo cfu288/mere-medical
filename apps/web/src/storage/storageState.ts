@@ -63,9 +63,6 @@ const STATE_IDB_VERSION = 1;
 const STATE_STORE = 'state';
 const STATE_KEY = 'app';
 
-/**
- * Thrown when saved state is unrecognized (e.g. from a newer version); do not catch and fall back, or startup may delete records.
- */
 export class EncryptionModeChangedError extends Error {
   constructor() {
     super('the encryption setting changed in another tab');
@@ -73,6 +70,10 @@ export class EncryptionModeChangedError extends Error {
   }
 }
 
+/**
+ * Thrown when saved state is unrecognized (e.g. from a newer version); do not
+ * catch and fall back, or startup may delete records.
+ */
 export class UnknownStorageStateError extends Error {
   constructor() {
     super('the saved storage state is not one this version of Mere knows');

@@ -18,6 +18,10 @@ export class OldTabChangedRecordsError extends Error {
   }
 }
 
+/**
+ * Tells the service worker that this tab runs the current release so it is
+ * not counted as a previous-release tab.
+ */
 export function announceCurrentTab(): void {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
     navigator.serviceWorker.ready

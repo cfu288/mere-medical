@@ -5,6 +5,7 @@ import {
   createOtherModeDatabase,
   switchToDatabase,
 } from '../../../storage/openDatabase';
+import { getRxDb13Copies } from '../../../storage/recovery';
 import {
   cleanupTestDatabase,
   createTestDatabase,
@@ -35,12 +36,14 @@ it('if a record changes after it was copied, then the database is not switched a
   });
   jest.mocked(useRxDb).mockReturnValue(source);
   jest.mocked(createOtherModeDatabase).mockResolvedValue(target);
+  jest.mocked(getRxDb13Copies).mockResolvedValue([]);
+  let copiedCount = 0;
   const realCopyInto = jest.mocked(copyInto).getMockImplementation();
   jest.mocked(copyInto).mockImplementationOnce(async (...args) => {
-    const copied = await realCopyInto!(...args);
+    copiedCount = await realCopyInto!(...args);
     const record = await source.user_preferences.findOne('user-a').exec();
     await record?.incrementalPatch({ use_proxy: true });
-    return copied;
+    return copiedCount;
   });
   const { result } = renderHook(() => useEncryptionMigration(jest.fn()));
 
@@ -48,6 +51,7 @@ it('if a record changes after it was copied, then the database is not switched a
     result.current.migrate({ mode: 'encrypted', password: 'password' }),
   );
 
+  expect(copiedCount).toBe(1);
   expect(switchToDatabase).not.toHaveBeenCalled();
   expect(result.current.error).toMatch(/Your records weren't changed/);
   await cleanupTestDatabase(source);

@@ -23,7 +23,7 @@ describe('RxDb13DataSetting', () => {
 
   afterEach(() => jest.resetAllMocks());
 
-  it('if no RxDB 13 database exists, then RxDb13DataSetting renders nothing', async () => {
+  it('if no RxDB 13 database exists, then nothing is shown', async () => {
     jest.mocked(getRxDb13Copies).mockResolvedValue([]);
     const { container } = render(<RxDb13DataSetting />);
     await waitFor(() => expect(getRxDb13Copies).toHaveBeenCalled());
@@ -82,7 +82,7 @@ describe('RxDb13DataSetting', () => {
     screen.getByRole('button', { name: 'Delete older records' });
   });
 
-  it('if the RxDB 13 database is isUnprotected, then RxDb13DataSetting shows a password warning', async () => {
+  it('if the RxDB 13 database has no password while encryption is on, then a password warning is shown', async () => {
     jest.mocked(getRxDb13Copies).mockResolvedValue([
       {
         mode: 'plain',
@@ -101,7 +101,7 @@ describe('RxDb13DataSetting', () => {
     { mode: 'plain' },
     { mode: 'encrypted', password: 'old password' },
   ] as const)(
-    'when a user downloads $mode records from the previous release, then downloadRxDb13Records is called',
+    'when a user downloads $mode records from the previous release, then those records are downloaded',
     async (credentials) => {
       jest.mocked(getRxDb13Copies).mockResolvedValue([
         {
@@ -128,7 +128,7 @@ describe('RxDb13DataSetting', () => {
     },
   );
 
-  it('if deleting the RxDB 13 database fails, then RxDb13DataSetting shows an error alert', async () => {
+  it('if deleting the RxDB 13 database fails, then an error alert is shown', async () => {
     jest.mocked(getRxDb13Copies).mockResolvedValue([
       {
         mode: 'plain',
@@ -171,7 +171,7 @@ describe('RxDb13DataSetting', () => {
     await screen.findByText('That password is not correct.');
   });
 
-  it('when a user clicks the delete button twice without confirming in the dialog, then deleteRxDb13Records is not called', async () => {
+  it('when a user clicks the delete button twice without confirming in the dialog, then the older records are not deleted', async () => {
     jest.mocked(getRxDb13Copies).mockResolvedValue([
       {
         mode: 'plain',

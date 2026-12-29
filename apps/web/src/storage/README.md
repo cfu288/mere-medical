@@ -5,10 +5,12 @@ and changes it safely (RxDB 13 to 17 update, encryption toggle, backup import).
 
 ## Where records live
 
-- **Unencrypted**: an RxDB Dexie database named `mere_db_v2`.
-- **Encrypted**: `mere_db_v2_encrypted`, where RxDB queries an in-memory copy
-  and each document is an AES-GCM encrypted row in IndexedDB (`rowStore.ts`
-  holds the row format and keys; `encryptedRowsStorage.ts` wraps it for RxDB).
+- **Unencrypted**: an RxDB Dexie database named `mere_db_v2` (or `mere_db_v2_b`
+  for slot 1).
+- **Encrypted**: `mere_db_v2_encrypted` (or `mere_db_v2_encrypted_b` for
+  slot 1), where RxDB queries an in-memory copy and each document is an
+  AES-GCM encrypted row in IndexedDB (`rowStore.ts` holds the row format and
+  keys; `encryptedRowsStorage.ts` wraps it for RxDB).
 
 ## Encryption design
 
@@ -107,9 +109,9 @@ Every tab holds a shared Web Lock (`tabLock.ts`); changing the active DB takes
 it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
 a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
 RxDB 13 tabs (`waitForNoOldTabs`) so the user can close them before copying.
-Without a service worker it returns at once; otherwise it stops waiting after 8
-unanswered counts and relies on the post-copy fingerprint comparison to catch
-changes made by an old tab. `oldTabsMayBeOpen` returns `false` without a service
+Without a service worker it returns at once; otherwise it stops waiting after
+`MAX_UNANSWERED_COUNTS` unanswered counts and relies on the post-copy
+fingerprint comparison to catch changes made by an old tab. `oldTabsMayBeOpen` returns `false` without a service
 worker and `true` when the service worker does not answer.
 
 ## Upgrading RxDB

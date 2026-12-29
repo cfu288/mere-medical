@@ -18,7 +18,7 @@ export const summaryPageSchemaLiteral = {
       type: 'array',
       items: {
         type: 'string',
-        maxLength: 2048,
+        maxLength: 512,
         ref: 'clinical_documents',
       },
     },

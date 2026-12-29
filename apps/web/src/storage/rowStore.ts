@@ -11,7 +11,7 @@ const DATA_KEY_BYTES = 32;
 const IV_BYTES = 12;
 // Changing this makes every saved row unreadable.
 const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
-// Changing either changes row keys, so future saves duplicate existing rows.
+// Changing `HMAC_KEY_INFO` or `NAMESPACE_SEPARATOR` changes row keys, so future saves duplicate existing rows.
 const HMAC_KEY_INFO = 'mere-rows/mac';
 const NAMESPACE_SEPARATOR = '\u0000';
 

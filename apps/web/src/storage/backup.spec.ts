@@ -9,7 +9,7 @@ import {
 } from './backup';
 import { closeDatabase, openDatabaseInSlot } from './database';
 import hashVersions from './schemaHashVersions.json';
-import { collectionSpecs, type CollectionSpec } from './collections';
+import { databaseCollections, type CollectionSpec } from './collections';
 import {
   cleanupTestDatabase,
   createTestDatabase,
@@ -101,7 +101,7 @@ describe('backups', () => {
     ).rejects.toBeInstanceOf(UnknownBackupError);
   });
 
-  it('if exportRxDb13Backup exports the RxDB 13 database, then readBackup imports and migrates the docs', async () => {
+  it('if an RxDB 13 database is exported as a backup, then the exported records are migrated and can be read back', async () => {
     installFakeBrowserStorage();
     await rxDb13PlainCollection('user_documents', 1, [{ id: 'a' }]);
 
@@ -128,7 +128,7 @@ describe('backups', () => {
     await cleanupTestDatabase(db);
 
     expect(
-      (await readBackup(file, collectionSpecs))['user_preferences'],
+      (await readBackup(file, databaseCollections))['user_preferences'],
     ).toEqual([{ id: 'user-a', user_id: 'user-a', use_proxy: true }]);
   });
 

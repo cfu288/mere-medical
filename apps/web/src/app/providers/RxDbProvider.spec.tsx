@@ -69,7 +69,7 @@ function renderApp(children: React.ReactNode = <p>the app</p>) {
   );
 }
 
-function useEncryptedMode() {
+function setEncryptedMode() {
   localStorage.setItem(
     'config',
     JSON.stringify({ use_encrypted_database: true }),
@@ -131,7 +131,7 @@ describe('RxDbProvider', () => {
     renderApp();
 
     await screen.findByText(/not protected by your password/);
-    expect(screen.queryByText(/that are not shown here/)).toBeNull();
+    expect(screen.queryByText(/are not shown here/)).toBeNull();
   });
 
   it('if an unprotected copy of the records remains, then a warning is shown', async () => {
@@ -146,7 +146,7 @@ describe('RxDbProvider', () => {
   });
 
   it('if records are damaged and an unprotected RxDB 13 database exists, then both warnings are shown', async () => {
-    useEncryptedMode();
+    setEncryptedMode();
     jest.mocked(damagedRecordCount).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(getRxDb13Copies).mockResolvedValue([
@@ -189,7 +189,7 @@ describe('RxDbProvider', () => {
   });
 
   it('ignores a second unlock while the database is opening', async () => {
-    useEncryptedMode();
+    setEncryptedMode();
     jest.mocked(openAppDatabase).mockReturnValue(new Promise(() => undefined));
     renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {
@@ -204,7 +204,7 @@ describe('RxDbProvider', () => {
   });
 
   it('if encrypted mode is on, then the password screen appears only after this tab has the shared tab lock', async () => {
-    useEncryptedMode();
+    setEncryptedMode();
     let grant: () => void = () => undefined;
     jest
       .mocked(acquireSharedTabLock)
@@ -218,7 +218,7 @@ describe('RxDbProvider', () => {
   });
 
   it('when a user enters the wrong password, then an incorrect password message is shown', async () => {
-    useEncryptedMode();
+    setEncryptedMode();
     jest.mocked(openAppDatabase).mockRejectedValue(new WrongPasswordError());
     renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {
@@ -267,13 +267,13 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
 
-    await screen.findByText('Your records could not move after the update');
+    await screen.findByText('Your records did not finish copying');
     screen.getByRole('button', { name: 'Try again' });
     screen.getByRole('button', { name: 'Download older records' });
   });
 
   it('when a user corrects the password after an update failure, then the download uses the new password', async () => {
-    useEncryptedMode();
+    setEncryptedMode();
     jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {

@@ -196,6 +196,10 @@ export async function flushDatabase(db: AppDatabase) {
   }
 }
 
+/**
+ * Closes `db`. Always use this instead of `db.close()` on encrypted databases
+ * so the row store's IndexedDB connection and sync are also closed.
+ */
 export async function closeDatabase(db: AppDatabase) {
   await db.close().catch(() => undefined);
   const encryptedDatabase = openEncryptedDatabases.get(db.name);

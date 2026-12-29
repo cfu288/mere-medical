@@ -48,6 +48,12 @@ function RxDb13CopySetting({ copy, onDeleted }: RxDb13CopySettingProps) {
     setIsConfirmingDelete(false);
   };
 
+  const closeDialog = () => {
+    if (!busy) {
+      setIsConfirmingDelete(false);
+    }
+  };
+
   const deleteLabel = copy.isCopied
     ? 'Delete old copy'
     : 'Delete older records';
@@ -100,20 +106,21 @@ function RxDb13CopySetting({ copy, onDeleted }: RxDb13CopySettingProps) {
       </button>
       <Modal
         open={isConfirmingDelete}
-        setOpen={setIsConfirmingDelete}
+        setOpen={closeDialog}
         overflowHidden
         overflowXHidden
       >
         <ModalHeader
           title={deleteLabel}
           subtitle={getDeleteWarning(copy)}
-          setClose={setIsConfirmingDelete}
+          setClose={closeDialog}
         />
         <div className="m-4 flex justify-end">
           <button
             type="button"
+            disabled={busy}
             className="inline-flex justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-            onClick={() => setIsConfirmingDelete(false)}
+            onClick={closeDialog}
           >
             Cancel
           </button>
@@ -136,9 +143,8 @@ function OldCopyDescription({ copy }: { copy: RxDb13Copy }) {
     return (
       <>
         <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-          An update to Mere left older records on this device. Mere tries to
-          remove them on its own when it opens, or you can delete them now. Only
-          an older version of Mere needs them.
+          Mere already copied these older records at the update. Mere tries to
+          remove them on its own when it opens, or you can delete them now.
         </p>
         {copy.isUnprotected && <UnprotectedWarning />}
       </>
@@ -151,11 +157,11 @@ function OldCopyDescription({ copy }: { copy: RxDb13Copy }) {
           role="status"
           className="pt-2 text-sm text-gray-800 dark:text-gray-200"
         >
-          This copy was left on your device when you turned on a password in an
-          older version of Mere. It usually holds older versions of the records
-          you already see, though Mere has not compared them. If you download
-          and import it as a backup, it will replace the newer records you see
-          now.
+          This copy has no password and may have been left on your device when a
+          password was turned on in an older version of Mere. It usually holds
+          older versions of the records you already see, though Mere has not
+          compared them. If you download and import it as a backup, it will
+          replace the records you see now.
         </p>
         <UnprotectedWarning />
       </>
@@ -184,7 +190,7 @@ function UnprotectedWarning() {
 
 function getDeleteWarning(copy: RxDb13Copy): string {
   if (copy.isCopied) {
-    return 'These older records were copied at the update, though this copy may still have any that could not be read. Deleting it removes it permanently.';
+    return 'These older records were already copied into Mere. Deleting this old copy removes it permanently.';
   }
   if (copy.isUnprotected) {
     return 'These records have no password and usually match older versions of what is in Mere, though Mere has not compared them. Deleting removes them permanently, or you can cancel and download them first.';

@@ -4,7 +4,7 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import demoData from '../assets/demo.json';
 import { readBackup } from './backup';
-import { collectionSpecs, databaseCollections } from './collections';
+import { databaseCollections } from './collections';
 
 addRxPlugin(RxDBMigrationSchemaPlugin);
 
@@ -17,7 +17,7 @@ describe('collection schemas', () => {
       storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }),
     });
     await db.addCollections(databaseCollections as never);
-    const records = await readBackup(demoData, collectionSpecs);
+    const records = await readBackup(demoData, databaseCollections);
 
     for (const [name, docs] of Object.entries(records)) {
       const result = await db.collections[name].bulkInsert(docs);

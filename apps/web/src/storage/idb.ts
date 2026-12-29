@@ -59,7 +59,8 @@ export function deleteIdb(name: string): Promise<void> {
 }
 
 /**
- * Returns `undefined` in browsers without `indexedDB.databases()` (Firefox < 126).
+ * Returns `undefined` in browsers without `indexedDB.databases()`
+ * (Firefox < 126) or when calling it fails.
  */
 export async function listIdbNames(): Promise<string[] | undefined> {
   if (typeof indexedDB.databases !== 'function') {
