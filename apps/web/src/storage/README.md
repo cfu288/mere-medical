@@ -69,7 +69,9 @@ changes do not because the two modes already have different names.
 ## Changing databases
 
 Every change builds the new copy beside the old one, verifies it, and flips the
-state record with one durable write. After an encryption change, the app reopens
+state record with one durable write. The first RxDB 13 copy goes straight to
+`ready`; only encryption changes and backup imports go through `unconfirmed`.
+After an encryption change, the app reopens
 and checks the new database and deletes every other `mere_db_v2*` database
 before reporting success (`finishSwitch`); only a backup import or an
 interrupted change leaves this cleanup to the next start. At each start, an
@@ -92,8 +94,9 @@ Any interruption leaves a complete database on disk (the active one,
   new database is always the one used. If an older version left a plain copy
   behind when a password was set, or changed an old copy during a rollback,
   any such copy is kept, the app warns the user at startup (and warns when
-  an old copy has no password), and Settings can download it as a backup file to
-  import.
+  an old copy has no password; a warning is skipped if its check fails), and
+  Settings can download it as a backup file to import as long as its records
+  are readable.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
   copies records to the other mode's database (`copyInto` checks each record),
   aborts if any write happened during the copy, commits, and finishes via
@@ -117,8 +120,10 @@ worker and `true` when the service worker does not answer.
 ## Upgrading RxDB
 
 `encryptedRowsStorage.ts` uses non-public RxDB memory storage internals
-(`internals.documents`, `internals.byIndex`, `ensurePersistence`), so upgrades
-can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
+(`internals.documents`, `internals.byIndex`, `ensurePersistence`), and
+`database.ts` relies on RxDB's Dexie database names and `attachments` store
+(checked by a test in `openDatabase.spec.ts`), so upgrades can break them
+without a type error. Run `npx nx run web:test-rxdb-storage` and
 the unit tests after bumping the version and before merging; it downloads
 RxDB's storage tests for the installed version and runs them on encrypted
 storage (CI runs it on non-draft PRs). Attachment tests and cleanup tests do not run,

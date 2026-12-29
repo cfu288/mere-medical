@@ -221,7 +221,7 @@ describe('RxDb13DataSetting', () => {
     screen.getByText(/does not protect/);
   });
 
-  it('if an unprotected RxDB 13 copy remains from before a password was set, then the copy is not described as the only copy', async () => {
+  it('if an unprotected RxDB 13 copy remains from before a password was set, then both the password warning and the uncompared-copy notice are shown', async () => {
     jest
       .mocked(getRxDb13Copies)
       .mockResolvedValue([
@@ -230,6 +230,6 @@ describe('RxDb13DataSetting', () => {
     render(<RxDb13DataSetting />);
 
     await screen.findByText(/does not protect/);
-    expect(screen.queryByText(/may be your only copy/)).toBeNull();
+    screen.getByText(/may hold records found nowhere else/);
   });
 });

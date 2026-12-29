@@ -31,7 +31,7 @@ jest.mock('../../../storage/recovery', () => ({
 jest.mock('../../../storage/tabLock', () => ({
   ...jest.requireActual('../../../storage/tabLock'),
   acquireSharedTabLock: jest.fn(),
-  listenForReload: jest.fn(),
+  reloadWhenAnotherTabAsks: jest.fn(),
   withExclusiveTabLock: (fn: () => unknown) => fn(),
 }));
 jest.mock('../../../app/providers/AppConfigProvider', () => ({

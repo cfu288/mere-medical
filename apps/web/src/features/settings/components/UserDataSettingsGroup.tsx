@@ -206,7 +206,7 @@ export function UserDataSettingsGroup() {
                 onSubmit={handleSubmit(importData)}
                 className="border-0"
               >
-                <label className="bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold  text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2">
+                <label className="bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold  text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                   {importButtonText}
                   <input
                     type="file"

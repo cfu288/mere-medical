@@ -16,7 +16,7 @@ export function* splitIntoBatches(
 }
 
 /** Allows extra fields on `stored` since RxDB adds schema defaults on insert. */
-export function containsEveryField(stored: unknown, source: unknown): boolean {
+function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {
     return (
       Array.isArray(stored) &&

@@ -48,7 +48,7 @@ export async function idbExists(name: string): Promise<boolean> {
 
 /**
  * Deletes `name` without checking its contents; waits while another connection
- * stays open.
+ * stays open unless that connection closes itself on `versionchange`.
  */
 export function deleteIdb(name: string): Promise<void> {
   return new Promise((resolve, reject) => {

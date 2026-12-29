@@ -17,11 +17,13 @@ const jestIt = globalThis.it;
  * encryptedRowsStorage.cleanup throws rather than erasing deleted rows.
  */
 const testsRowErasure = (name: string) => /clean(ed)? up/.test(name);
-globalThis.it = ((name: string, testBody: (this: unknown) => unknown) =>
-  (testsRowErasure(name) ? jestIt.skip : jestIt)(
+globalThis.it = ((name: string, testBody: (this: unknown) => unknown) => {
+  const runOrSkip = testsRowErasure(name) ? jestIt.skip : jestIt;
+  runOrSkip(
     name,
     () => testBody.call({ timeout: () => undefined }) as Promise<void>,
-  )) as typeof jestIt;
+  );
+}) as typeof jestIt;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getStorage(): RxStorage<any, any> {

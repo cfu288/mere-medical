@@ -87,7 +87,7 @@ test.describe('storage update from the previous release', () => {
     'demo mode uses in-memory storage, which has nothing to update',
   );
 
-  test('if an unencrypted RxDB 13 database is updated, then all records are copied and the RxDB 13 database is kept', async ({
+  test('if an unencrypted RxDB 13 database is updated, then all records are copied and the RxDB 13 database is still there before reloading', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -128,7 +128,7 @@ test.describe('storage update from the previous release', () => {
     await expectDemoRecordsOnTimeline(page);
   });
 
-  test('if the update fails repeatedly, then recovery is offered and retrying copies the records', async ({
+  test('if two copy attempts are already saved, then recovery is offered and retrying copies the records', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);

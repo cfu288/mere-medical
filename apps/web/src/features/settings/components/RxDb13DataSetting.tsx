@@ -158,10 +158,10 @@ function OldCopyDescription({ copy }: { copy: RxDb13Copy }) {
           className="pt-2 text-sm text-gray-800 dark:text-gray-200"
         >
           This copy has no password and may have been left on your device when a
-          password was turned on in an older version of Mere. It usually holds
-          older versions of the records you already see, though Mere has not
-          compared them. If you download and import it as a backup, it will
-          replace the records you see now.
+          password was turned on in an older version of Mere. Mere has not
+          compared it with the records you see now, so it may hold records found
+          nowhere else. Downloading it first keeps a separate file. Importing
+          that file as a backup replaces the records you see now.
         </p>
         <UnprotectedWarning />
       </>
@@ -193,7 +193,7 @@ function getDeleteWarning(copy: RxDb13Copy): string {
     return 'These older records were already copied into Mere. Deleting this old copy removes it permanently.';
   }
   if (copy.isUnprotected) {
-    return 'These records have no password and usually match older versions of what is in Mere, though Mere has not compared them. Deleting removes them permanently, or you can cancel and download them first.';
+    return 'Mere has not compared these records with what you see now, and this copy may hold records found nowhere else. Deleting removes them permanently, or you can cancel and download them first.';
   }
   return 'Mere has not compared these records with what you see now, and they may be your only copy. Deleting removes them permanently, or you can cancel and download them first.';
 }

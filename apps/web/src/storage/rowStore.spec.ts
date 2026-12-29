@@ -138,7 +138,7 @@ describe('RowStore', () => {
     );
   });
 
-  it('when one tab writes updates, then readUnreadRows on a second tab returns unread changes and syncs seq', async () => {
+  it('when one tab writes updates, then reading unread rows on a second tab returns the unread changes and the latest write counter', async () => {
     const first = await create();
     const second = await RowStore.open(NAME, 'correct horse');
 
@@ -149,14 +149,14 @@ describe('RowStore', () => {
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', n: 2 } },
     ]);
 
-    expect(await second.readUnreadRows()).toEqual([
+    const unread = await second.readUnreadRows();
+    expect(unread.documents).toEqual([
       { namespace: NAMESPACE, id: 'a', doc: { id: 'a', n: 2 } },
     ]);
-    expect(await second.readUnreadRows()).toEqual([]);
-    expect(second.seq).toBe(first.seq);
+    expect(unread.seq).toBe(first.seq);
   });
 
-  it('if a row from another tab is damaged, then readUnreadRows returns valid rows and counts the damaged record', async () => {
+  it('if a row from another tab is damaged, then reading unread rows returns the valid rows and counts the damaged record', async () => {
     const first = await create();
     const second = await RowStore.open(NAME, 'correct horse');
     await first.write([
@@ -168,7 +168,7 @@ describe('RowStore', () => {
       os.put(rows[0]);
     });
 
-    expect(await second.readUnreadRows()).toHaveLength(1);
+    expect((await second.readUnreadRows()).documents).toHaveLength(1);
     expect(second.damagedRecordCount).toBe(1);
   });
 

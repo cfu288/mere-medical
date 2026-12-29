@@ -314,10 +314,11 @@ export class RowStore {
     const internal = (await awaitRequest(
       this.idb.transaction(INTERNAL_STORE).objectStore(INTERNAL_STORE).getAll(),
     )) as Row[];
-    const damagedInternal = await this.decryptRows(internal);
-    if (damagedInternal) {
-      throw new DamagedDatabaseError(damagedInternal);
+    const { documents, damagedCount } = await this.decryptRows(internal);
+    if (damagedCount) {
+      throw new DamagedDatabaseError(damagedCount);
     }
+    this.addWaitingRecords(documents);
     let lastKey: string | undefined;
     for (;;) {
       const range =
@@ -334,15 +335,15 @@ export class RowStore {
         break;
       }
       lastKey = page[page.length - 1].key;
-      this.damagedRecordCount += await this.decryptRows(page);
+      const { documents, damagedCount } = await this.decryptRows(page);
+      this.damagedRecordCount += damagedCount;
+      this.addWaitingRecords(documents);
     }
   }
 
-  private async decryptRows(
-    rows: Row[],
-    documents?: RowDoc[],
-  ): Promise<number> {
-    let damaged = 0;
+  private async decryptRows(rows: Row[]) {
+    const documents: RowDoc[] = [];
+    let damagedCount = 0;
     for (let i = 0; i < rows.length; i += DECRYPT_BATCH_SIZE) {
       await Promise.all(
         rows.slice(i, i + DECRYPT_BATCH_SIZE).map(async (row) => {
@@ -352,20 +353,14 @@ export class RowStore {
               row.sealed,
               textEncoder.encode(row.key),
             );
-            const content: RowDoc = JSON.parse(textDecoder.decode(plain));
-            const { namespace, id, doc } = content;
-            if (documents) {
-              documents.push(content);
-            } else {
-              this.addWaitingRecord(namespace, id, doc);
-            }
+            documents.push(JSON.parse(textDecoder.decode(plain)));
           } catch {
-            damaged++;
+            damagedCount++;
           }
         }),
       );
     }
-    return damaged;
+    return { documents, damagedCount };
   }
 
   private async rowKey(namespace: string, id: string) {
@@ -380,6 +375,12 @@ export class RowStore {
   /**
    * Buffers a decrypted record in memory until RxDB opens its collection.
    */
+  private addWaitingRecords(documents: RowDoc[]) {
+    for (const { namespace, id, doc } of documents) {
+      this.addWaitingRecord(namespace, id, doc);
+    }
+  }
+
   addWaitingRecord(namespace: string, id: string, doc: unknown) {
     let docs = this.waitingRecords.get(namespace);
     if (!docs) {
@@ -402,11 +403,7 @@ export class RowStore {
     );
   }
 
-  /**
-   * Advances `seq` as it reads; save `seq` beforehand and restore it if the
-   * caller fails to apply the returned rows.
-   */
-  async readUnreadRows(): Promise<RowDoc[]> {
+  async readUnreadRows(): Promise<{ documents: RowDoc[]; seq: number }> {
     if (this.closed) {
       throw new Error('row store closed');
     }
@@ -423,18 +420,18 @@ export class RowStore {
         number | undefined
       >,
     ]);
-    const documents: RowDoc[] = [];
-    this.damagedRecordCount += await this.decryptRows(
-      [...internal, ...rows],
-      documents,
-    );
-    this.seq = Math.max(this.seq, seq ?? 0);
-    return documents;
+    const { documents, damagedCount } = await this.decryptRows([
+      ...internal,
+      ...rows,
+    ]);
+    this.damagedRecordCount += damagedCount;
+    return { documents, seq: seq ?? 0 };
   }
 
   /**
-   * Callers must hold a per-store cross-tab lock (`navigator.locks`) and call
-   * `readUnreadRows()` first; otherwise `this.seq` skips other tabs' writes.
+   * Callers must hold a per-store cross-tab lock (`navigator.locks`) and sync
+   * unread rows (including updating `this.seq`) first; otherwise `this.seq`
+   * skips other tabs' writes.
    */
   async write(records: RowDoc[]) {
     if (this.closed) {
@@ -510,8 +507,9 @@ export class RowStore {
 }
 
 /**
- * Permanently deletes the row store's IndexedDB database. Close every tab's
- * connection first so deleting does not hang.
+ * Permanently deletes the row store's IndexedDB database. Close other tabs
+ * first; otherwise deleting closes their connection and their next save throws
+ * `'row store closed'`.
  */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));

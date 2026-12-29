@@ -52,12 +52,12 @@ import {
 } from '../../storage/storageState';
 import {
   acquireSharedTabLock,
-  listenForReload,
+  reloadWhenAnotherTabAsks,
   OtherTabsOpenError,
   withExclusiveTabLock,
 } from '../../storage/tabLock';
 
-listenForReload();
+reloadWhenAnotherTabAsks();
 announceCurrentTab();
 
 export const RxDbContext = React.createContext<
@@ -161,7 +161,7 @@ function getRecordWarnings(
   return warnings;
 }
 
-const isEncryptionChangeError = (error: unknown) =>
+const isActiveDatabaseChanged = (error: unknown) =>
   error instanceof SwitchUndoneError ||
   error instanceof EncryptionModeChangedError;
 
@@ -185,7 +185,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } catch (error) {
       console.error(error);
-      if (isEncryptionChangeError(error)) {
+      if (isActiveDatabaseChanged(error)) {
         window.location.reload();
       } else {
         setState(openFailedState(error, credentials.mode));
@@ -279,12 +279,6 @@ export function RxDbProvider(props: RxDbProviderProps) {
   useEffect(() => {
     if (IS_DEMO === 'enabled') {
       openDemo();
-    } else if (window.isSecureContext === false) {
-      setState({
-        status: 'failed',
-        message:
-          'Mere needs a secure address (https://, or localhost) to store your records. Open it over HTTPS.',
-      });
     } else {
       openOrAskForPassword();
     }

@@ -32,7 +32,11 @@ export function acquireSharedTabLock(): Promise<void> {
   });
 }
 
-export function listenForReload(): void {
+/**
+ * Reloads this tab when another tab requests an exclusive lock, discarding
+ * any unsaved input here so this tab releases its shared lock.
+ */
+export function reloadWhenAnotherTabAsks(): void {
   if (typeof BroadcastChannel === 'undefined') {
     return;
   }

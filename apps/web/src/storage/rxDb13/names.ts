@@ -7,7 +7,7 @@ import {
   listIdbNames,
 } from '../idb';
 
-export const RXDB13_DATABASE_NAME = 'mere_db';
+const RXDB13_DATABASE_NAME = 'mere_db';
 export const rxDb13DexieIdb = (collection: string, version: number) =>
   `rxdb-dexie-${RXDB13_DATABASE_NAME}--${version}--${collection}`;
 export const RXDB13_DEXIE_INTERNAL_IDB = rxDb13DexieIdb('_rxdb_internal', 0);

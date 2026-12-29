@@ -135,6 +135,40 @@ export async function rxDb13DatabaseUnchanged(
 }
 
 /**
+ * If RxDB 13 records exist only in the other mode, deletes the incomplete
+ * slot 0 database, saves the other mode in storage state, and throws
+ * `EncryptionModeChangedError`.
+ */
+async function throwIfRecordsAreInOtherMode(mode: EncryptionMode) {
+  const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
+  const isInOtherMode =
+    !(await rxDb13HasRecords(mode)) && (await rxDb13HasRecords(otherMode));
+  if (isInOtherMode) {
+    await deleteDatabase({ mode, slot: 0 });
+    await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
+    throw new EncryptionModeChangedError();
+  }
+}
+
+async function copyAndVerify(
+  db: AppDatabase,
+  records: Awaited<ReturnType<typeof streamRxDb13Records>>,
+  rxDb13Database: RxDb13Database,
+  onProgress: OnProgress,
+) {
+  const copiedCount = await copyInto(db, records, (copied) =>
+    onProgress({ name: 'copying', copied }),
+  );
+  await flushDatabase(db);
+  const fingerprint = await rxDb13Fingerprint(rxDb13Database.mode);
+  if (!isSameFingerprint(fingerprint, rxDb13Database.fingerprint)) {
+    throw new OldTabChangedRecordsError();
+  }
+  await updateStorageState({ type: 'COPY_FINISHED', rxDb13Database });
+  console.debug(`storage: copied and verified ${copiedCount} records`);
+}
+
+/**
  * Copies pre-update RxDB 13 records into slot 0 during startup, replacing any
  * incomplete slot 0 database without deleting the RxDB 13 records.
  *
@@ -142,9 +176,10 @@ export async function rxDb13DatabaseUnchanged(
  * Throws `EncryptionModeChangedError` if RxDB 13 records exist only in the
  * other mode, `RxDb13PasswordError` on a wrong password,
  * `OldTabChangedRecordsError` if an old tab modifies the source during the
- * copy, or `UpdateFailedError` on a pre-copy read error or once
- * `MAX_ATTEMPTS` is reached. Errors from opening the new database, or from an
- * earlier copy attempt, are rethrown as they are.
+ * copy, or `UpdateFailedError` on a pre-copy read error, when `MAX_ATTEMPTS`
+ * was already reached, or on the last allowed attempt. Errors from opening the
+ * new database, or from any copy attempt before the last allowed one, are
+ * rethrown as they are.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -157,20 +192,16 @@ export async function copyRxDb13Records(
   if (attempts >= MAX_ATTEMPTS) {
     throw new UpdateFailedError();
   }
+  const isLastAttempt = attempts + 1 === MAX_ATTEMPTS;
+
   await waitForNoOldTabs((tabs) => {
     const step: OpeningStep =
       tabs > 0 ? { name: 'waiting-for-tabs', tabs } : { name: 'starting' };
     onProgress(step);
   });
   onProgress({ name: 'starting' });
-  const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
-  const isInOtherMode =
-    !(await rxDb13HasRecords(mode)) && (await rxDb13HasRecords(otherMode));
-  if (isInOtherMode) {
-    await deleteDatabase(targetId);
-    await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
-    throw new EncryptionModeChangedError();
-  }
+  await throwIfRecordsAreInOtherMode(mode);
+
   const fingerprint = await rxDb13Fingerprint(mode);
   // Start the read before touching storage state or slot 0 so a wrong
   // password fails cleanly.
@@ -180,23 +211,13 @@ export async function copyRxDb13Records(
   ).catch((e) => {
     throw e instanceof RxDb13PasswordError ? e : new UpdateFailedError(e);
   });
+
   console.debug('storage: copying the records from before the update');
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteDatabase(targetId);
   const db = await openDatabaseInSlot(targetId.slot, credentials);
   try {
-    const copiedCount = await copyInto(db, rxDb13Records, (copied) =>
-      onProgress({ name: 'copying', copied }),
-    );
-    await flushDatabase(db);
-    if (!isSameFingerprint(await rxDb13Fingerprint(mode), fingerprint)) {
-      throw new OldTabChangedRecordsError();
-    }
-    await updateStorageState({
-      type: 'COPY_FINISHED',
-      rxDb13Database: { mode, fingerprint },
-    });
-    console.debug(`storage: copied and verified ${copiedCount} records`);
+    await copyAndVerify(db, rxDb13Records, { mode, fingerprint }, onProgress);
     return db;
   } catch (e) {
     await closeDatabase(db);
@@ -204,7 +225,7 @@ export async function copyRxDb13Records(
       await updateStorageState({ type: 'COPY_POSTPONED' });
       throw e;
     }
-    if (attempts + 1 >= MAX_ATTEMPTS) {
+    if (isLastAttempt) {
       throw new UpdateFailedError(e);
     }
     throw e;

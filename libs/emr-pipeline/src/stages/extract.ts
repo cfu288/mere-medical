@@ -260,10 +260,10 @@ export async function startCapabilityStatementExtractionForVendor(
     );
   }
   const fetchable = documents.filter((row) => isHttpsUrl(row.url));
-  const capabilityHeaders = {
-    Accept: FHIR_ACCEPT,
-    ...(adapter.capabilityHeaders ? adapter.capabilityHeaders() : {}),
-  };
+  const vendorHeaders = adapter.capabilityHeaders
+    ? adapter.capabilityHeaders()
+    : {};
+  const capabilityHeaders = { Accept: FHIR_ACCEPT, ...vendorHeaders };
   console.log(
     `${vendor} ${fhirVersion}: ${fetchable.length} capability documents to fetch`,
   );

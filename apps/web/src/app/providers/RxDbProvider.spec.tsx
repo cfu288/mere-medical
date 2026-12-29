@@ -42,7 +42,7 @@ jest.mock('../../storage/database', () => ({
 jest.mock('../../storage/tabLock', () => ({
   ...jest.requireActual('../../storage/tabLock'),
   acquireSharedTabLock: jest.fn().mockResolvedValue(undefined),
-  listenForReload: jest.fn(),
+  reloadWhenAnotherTabAsks: jest.fn(),
   withExclusiveTabLock: jest.fn((fn: () => unknown) => fn()),
 }));
 jest.mock('../../storage/recovery', () => ({
@@ -310,7 +310,7 @@ describe('RxDbProvider', () => {
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
   });
 
-  it('when a user chooses to open Mere empty after a failed update, then confirmation is asked first, going back changes nothing, and confirming opens Mere empty', async () => {
+  it('when a user chooses to open Mere empty after a failed update, then confirmation is asked first, going back changes nothing, and confirming requests starting empty', async () => {
     jest.mocked(openAppDatabase).mockRejectedValue(new UpdateFailedError());
     renderApp();
 
@@ -347,19 +347,5 @@ describe('RxDbProvider', () => {
       'does not recognize how your records are stored',
     );
     expect(openAppDatabase).not.toHaveBeenCalled();
-  });
-
-  it('if the page is in an insecure context, then a secure-address alert is shown without opening the database', async () => {
-    Object.defineProperty(window, 'isSecureContext', {
-      configurable: true,
-      value: false,
-    });
-    renderApp();
-
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Mere needs a secure address',
-    );
-    expect(openAppDatabase).not.toHaveBeenCalled();
-    Reflect.deleteProperty(window, 'isSecureContext');
   });
 });

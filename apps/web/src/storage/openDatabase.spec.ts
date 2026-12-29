@@ -429,7 +429,7 @@ describe('opening the app database', () => {
     expect(await names(await start())).toEqual(['Ada (migrated)']);
   });
 
-  it('if the previous release saves records after Mere started empty, then getRxDb13Copies offers plain mode', async () => {
+  it('if the previous release saves records after Mere started empty, then those plain records are listed as uncopied', async () => {
     await close(await start());
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'r', name: 'Rollback' },
@@ -560,12 +560,15 @@ describe('opening the app database', () => {
       await replacement.user_documents.bulkInsert(docs);
       await switchToDatabase(replacement);
       await close(current);
-      await replacement.close();
+      await closeDatabase(replacement);
     }
 
-    it.each([undefined, 'pw'])(
-      'when a user imports a backup with password %s, then the next start uses the backup and deletes old records',
-      async (password) => {
+    it.each([
+      { label: 'without a password', password: undefined },
+      { label: 'with a password', password: 'pw' },
+    ])(
+      'when a user imports a backup $label, then the next start uses the backup and deletes old records',
+      async ({ password }) => {
         const db = await start(password);
         await db.user_documents.insert({
           id: 'old',
@@ -592,7 +595,7 @@ describe('opening the app database', () => {
       await switchToDatabase(replacement);
       await replacement.user_documents.find().remove();
       await close(db);
-      await replacement.close();
+      await closeDatabase(replacement);
 
       await expect(start()).rejects.toBeInstanceOf(SwitchUndoneError);
 
@@ -604,7 +607,7 @@ describe('opening the app database', () => {
       const replacement: any = await createReplacementDatabase(db);
       await replacement.user_documents.insert({ id: 'new', name: 'import' });
       await switchToDatabase(replacement);
-      await replacement.close();
+      await closeDatabase(replacement);
 
       await expect(createReplacementDatabase(db)).rejects.toThrow(
         /just replaced/,
@@ -636,7 +639,7 @@ describe('opening the app database', () => {
       await target.user_documents.insert({ id: 'a', name: 'Ada' });
       await switchToDatabase(target);
       await close(plain);
-      await target.close();
+      await closeDatabase(target);
     }
 
     it('if a mode change completes, then the next start becomes ready and deletes the previous database', async () => {
@@ -669,7 +672,7 @@ describe('opening the app database', () => {
       await switchToDatabase(encrypted);
       await encrypted.user_documents.find().remove();
       await close(plain);
-      await encrypted.close();
+      await closeDatabase(encrypted);
 
       await expect(start('pw')).rejects.toBeInstanceOf(SwitchUndoneError);
 
@@ -704,7 +707,7 @@ describe('opening the app database', () => {
       await target.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
       await close(plain);
       await switchToDatabase(target);
-      await target.close();
+      await closeDatabase(target);
 
       await finishSwitch({ mode: 'encrypted', password: 'pw' });
 
@@ -715,6 +718,16 @@ describe('opening the app database', () => {
         [],
       );
       expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
+    });
+
+    it('if the browser cannot list its databases when encryption is turned on, then the previous plain database is deleted and no unprotected-copy warning is shown', async () => {
+      Object.assign(indexedDB, { databases: undefined });
+      await changeToEncrypted();
+
+      const encrypted = await start('pw');
+
+      expect(await hasUnprotectedCopy(encrypted)).toBe(false);
+      expect(await names(encrypted)).toEqual(['Ada']);
     });
 
     it('if the saved mode is plain when opening with a password, then EncryptionModeChangedError is thrown', async () => {
@@ -735,7 +748,7 @@ describe('opening the app database', () => {
         await target.user_documents.insert({ id: 'a', name: 'Ada (migrated)' });
         await switchToDatabase(target);
         await close(plain);
-        await target.close();
+        await closeDatabase(target);
       }
 
       it('if a previous-release tab may be open after encryption, then the RxDB 13 records are kept until that tab closes', async () => {
@@ -843,7 +856,7 @@ describe('opening the app database', () => {
         });
         await switchToDatabase(target);
         await close(plain);
-        await target.close();
+        await closeDatabase(target);
 
         await start('pw');
 
@@ -878,6 +891,27 @@ describe('opening the app database', () => {
       expect(await hasUnprotectedCopy(await start('pw'))).toBe(false);
     });
 
+    it('when a new plain database is flushed, then the flush reaches the internal database and every collection', async () => {
+      const db = await start();
+      const flushed: string[] = [];
+      const realPut = IDBObjectStore.prototype.put;
+      jest.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        value,
+        key,
+      ) {
+        if (value.id === '__mere_flush') {
+          flushed.push(this.transaction.db.name);
+        }
+        return realPut.call(this, value, key);
+      });
+
+      await flushDatabase(db);
+
+      expect(flushed).toHaveLength(1 + Object.keys(db.collections).length);
+      expect(flushed).toContain('rxdb-dexie-mere_db_v2--0--_rxdb_internal');
+    });
+
     it('if createOtherModeDatabase is given the mode in use, then it throws and the records stay', async () => {
       const db = await start();
       await db.user_documents.insert({ id: 'a', name: 'Ada' });
@@ -906,7 +940,7 @@ describe('opening the app database', () => {
       await encrypted.user_documents.insert({ id: 'a', name: 'Ada' });
       const leftover: any = await createOtherModeDatabase({ mode: 'plain' });
       await leftover.user_documents.insert({ id: 'a', name: 'Ada' });
-      await leftover.close();
+      await closeDatabase(leftover);
       await close(encrypted);
 
       expect(await names(await start('pw'))).toEqual(['Ada']);
@@ -922,7 +956,7 @@ describe('opening the app database', () => {
         password: 'old password',
       });
       await leftover.user_documents.insert({ id: 'stale', name: 'partial' });
-      await leftover.close();
+      await closeDatabase(leftover);
 
       const target: any = await createOtherModeDatabase({
         mode: 'encrypted',

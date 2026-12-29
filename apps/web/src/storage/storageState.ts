@@ -33,7 +33,8 @@ export type StorageState = DatabaseId &
         attempts: number;
       }
     // Next open verifies the database opens with `expectedCounts` and reverts
-    // to `previous` if it cannot open or counts differ.
+    // to `previous` if it cannot open or counts differ, except on a wrong
+    // password so the user can retry.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;

@@ -85,7 +85,8 @@ export async function documentExistsByMetadataId(
   return docs.length > 0;
 }
 
-// RxDB rejects `undefined` in queries (error QU19).
+// Matches non-empty date strings, leaving out missing, null, and empty dates
+// (RxDB rejects `undefined` in queries, error QU19).
 const HAS_DATE = { $gt: '' } as const;
 
 const TIMELINE_EXCLUDED_TYPES: ClinicalDocumentResourceType[] = [

@@ -4,6 +4,8 @@
 
 import type { CollectionSpec } from './collections';
 
+// Strategies run here without the second collection argument that RxDB passes,
+// so a strategy must not use it.
 type MigrateWithoutCollection = (doc: any) => any;
 
 const META_FIELDS = ['_rev', '_meta', '_attachments', '_deleted'];

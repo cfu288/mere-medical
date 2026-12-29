@@ -169,8 +169,9 @@ describe('encrypted rows storage', () => {
     const [one, two] = [await openTab(), await openTab()];
     const read = two.store.readUnreadRows.bind(two.store);
     jest.spyOn(two.store, 'readUnreadRows').mockImplementationOnce(async () => {
-      await read();
-      throw new Error('out of memory');
+      const { seq } = await read();
+      const unusableRows: any = null;
+      return { documents: unusableRows, seq };
     });
     await one.db.notes.insert({ id: 'a', text: 'one' });
 

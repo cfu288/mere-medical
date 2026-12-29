@@ -18,7 +18,11 @@ const memory = getRxStorageMemory();
 
 const POLL_INTERVAL_MS = 5000;
 
-export const namespaceOf = (params: {
+const CATCH_UP_WRITE = 'encrypted-rows-catch-up';
+const HYDRATE_WRITE = 'encrypted-rows-hydrate';
+const ROWS_CHANGED = 'rows-changed';
+
+const namespaceOf = (params: {
   collectionName: string;
   schema: { version: number };
 }) => `${params.collectionName}@${params.schema.version}`;
@@ -67,13 +71,6 @@ function groupByNamespace(rows: RowDoc[]): Map<string, RowDoc[]> {
   return byNamespace;
 }
 
-function toWriteError(error: unknown): Error {
-  if (error instanceof Error) {
-    return error;
-  }
-  return new Error(`encrypted write failed: ${String(error)}`);
-}
-
 /**
  * Connects RxDB's in-memory storage in one tab to the encrypted `RowStore` on
  * disk. RxDB cannot sort or filter encrypted values, so each open namespace
@@ -91,7 +88,7 @@ class EncryptedRowsSession {
   private readonly loadedNamespaces = new Map<string, Promise<void>>();
   // Blocks locked operations until reload after a failure that may leave disk
   // and memory out of sync.
-  private writeFailure: Error | undefined;
+  private writeFailure: unknown;
   private readonly writeLockName: string;
   private readonly channel: BroadcastChannel;
   private readonly pollTimer: ReturnType<typeof setInterval>;
@@ -154,27 +151,19 @@ class EncryptedRowsSession {
     try {
       return await operation();
     } catch (error) {
-      this.writeFailure ??= toWriteError(error);
+      this.writeFailure ??= error;
       throw this.writeFailure;
     }
   }
 
-  /**
-   * Syncs disk changes since `store.seq` (this tab's last-seen write counter).
-   * Rewinding it on error is safe because re-applying changes is a no-op.
-   */
   private async pullRemoteChanges(): Promise<void> {
-    const seqBefore = this.store.seq;
-    try {
-      await this.applyRemoteSaves();
-    } catch (error) {
-      this.store.seq = seqBefore;
-      throw error;
-    }
+    const { documents, seq } = await this.store.readUnreadRows();
+    await this.applyRemoteSaves(documents);
+    this.store.seq = seq;
   }
 
-  private async applyRemoteSaves(): Promise<void> {
-    const byNamespace = groupByNamespace(await this.store.readUnreadRows());
+  private async applyRemoteSaves(remoteRows: RowDoc[]): Promise<void> {
+    const byNamespace = groupByNamespace(remoteRows);
     for (const [namespace, rows] of byNamespace) {
       const memoryInstance = this.openInstances.get(namespace)?.[0];
       if (!memoryInstance) {
@@ -193,10 +182,7 @@ class EncryptedRowsSession {
       if (!writes.length) {
         continue;
       }
-      const result = await memoryInstance.bulkWrite(
-        writes,
-        'encrypted-rows-catch-up',
-      );
+      const result = await memoryInstance.bulkWrite(writes, CATCH_UP_WRITE);
       if (result.error.length) {
         throw new Error(
           `could not apply ${result.error.length} ${namespace} changes from another tab`,
@@ -248,7 +234,7 @@ class EncryptedRowsSession {
       if (docs.length) {
         const result = await memoryInstance.bulkWrite(
           docs.map((document) => ({ document }) as any),
-          'encrypted-rows-hydrate',
+          HYDRATE_WRITE,
         );
         if (result.error.length) {
           throw new Error(
@@ -336,7 +322,7 @@ class EncryptedRowsSession {
             throw new Error('memory and disk disagree on conflicts');
           }
           if (acceptedWrites.length) {
-            this.channel.postMessage('rows-changed');
+            this.channel.postMessage(ROWS_CHANGED);
           }
           return result;
         });

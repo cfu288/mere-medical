@@ -71,11 +71,11 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
           device.
         </p>
         <p>
-          To get them back into Mere, go to Settings and look under
-          &quot;Records from before the update&quot;. Download your older
-          records there, then import that file as a backup in Settings.
-          Importing that file will replace any records you add after starting
-          empty.
+          If the older records can still be read, you can try downloading them
+          under &quot;Records from before the update&quot; in Settings and
+          importing that file as a backup. That download reads the same older
+          records that failed to copy, so it may not work either. Importing a
+          backup replaces any records you add after starting empty.
         </p>
         {mode === 'encrypted' && (
           <p>

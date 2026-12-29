@@ -67,6 +67,11 @@ export const isEncrypted = (db: AppDatabase) =>
 const plainIdbPrefix = (name: string) => `rxdb-dexie-${name}--`;
 const plainInternalIdb = (name: string) =>
   `${plainIdbPrefix(name)}0--_rxdb_internal`;
+const plainCollectionIdbs = (name: string) =>
+  Object.entries(databaseCollections).map(
+    ([collection, { schema }]) =>
+      `${plainIdbPrefix(name)}${schema.version}--${collection}`,
+  );
 const DEXIE_ATTACHMENTS_STORE = 'attachments';
 const FLUSH_MARKER_ID = '__mere_flush';
 
@@ -164,14 +169,7 @@ export async function flushDatabase(db: AppDatabase) {
   if (isEncrypted(db)) {
     return;
   }
-  const prefix = plainIdbPrefix(db.name);
-  const names = [
-    plainInternalIdb(db.name),
-    ...Object.values(db.collections).map(
-      (collection: any) =>
-        `${prefix}${collection.schema.version}--${collection.name}`,
-    ),
-  ];
+  const names = [plainInternalIdb(db.name), ...plainCollectionIdbs(db.name)];
   for (const name of names) {
     const idb = await openExistingIdb(name);
     if (!idb) {
@@ -212,38 +210,35 @@ export async function closeDatabase(db: AppDatabase) {
 
 /**
  * Permanently deletes `id` without checking whether it is the active
- * database. Close the database in every tab first; deleting hangs while
- * another connection stays open.
+ * database. Close other tabs first: deleting closes their connections, which
+ * makes encrypted saves throw `'row store closed'` and lets Dexie reopen a
+ * deleted plain database as empty.
  */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
   if (id.mode === 'encrypted') {
     return deleteRowStore(name);
   }
-  const idbNames = await listIdbNames();
-  if (idbNames) {
-    const internalIdbName = plainInternalIdb(name);
-    for (const idbName of idbNames) {
-      if (
-        idbName.startsWith(plainIdbPrefix(name)) &&
-        idbName !== internalIdbName
-      ) {
-        await deleteIdb(idbName);
-      }
+  const idbNames = (await listIdbNames()) ?? plainCollectionIdbs(name);
+  const internalIdbName = plainInternalIdb(name);
+  for (const idbName of idbNames) {
+    if (
+      idbName.startsWith(plainIdbPrefix(name)) &&
+      idbName !== internalIdbName
+    ) {
+      await deleteIdb(idbName);
     }
-    // Delete the internal database last so `databaseExists` stays true if
-    // deletion stops partway through.
-    await deleteIdb(internalIdbName);
-    return;
   }
-  const db = await openRxDatabase(name, getRxStorageDexie(), true);
-  await db.remove();
+  // Delete the internal database last so `databaseExists` stays true if
+  // deletion stops partway through.
+  await deleteIdb(internalIdbName);
 }
 
 /**
  * Closes `db` in this tab and permanently deletes it without checking whether
- * it is the active database. Close it in other tabs first so deleting does not
- * hang.
+ * it is the active database. Close other tabs first: deleting closes their
+ * connections, which breaks encrypted saves and lets Dexie reopen a deleted
+ * plain database as empty.
  */
 export async function deleteOpenDatabase(db: AppDatabase) {
   const id = databaseIdOf(db.name);

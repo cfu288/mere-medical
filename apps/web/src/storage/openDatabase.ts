@@ -33,10 +33,17 @@ import {
 /** Held during startup to keep tabs from copying or deleting databases at the same time. */
 export const START_LOCK = 'mere-start';
 
-/** Reload when caught; the restored database may use a different encryption mode. */
+/**
+ * Thrown after a password change or backup import when the new database could
+ * not be opened or its record counts differ, and the previous database was
+ * restored. Reload when caught because the active encryption mode may have
+ * changed.
+ */
 export class SwitchUndoneError extends Error {
   constructor() {
-    super('the last change did not survive a crash; it was undone');
+    super(
+      'could not open or verify the new database; restored the previous one',
+    );
     this.name = 'SwitchUndoneError';
   }
 }
@@ -64,8 +71,7 @@ export async function readEncryptionMode(
   if (state) {
     return state.mode;
   }
-  // `wasEncryptedBeforeUpdate` comes from localStorage and can be out of date,
-  // so it only decides when the old records are in both modes or in neither.
+  // `wasEncryptedBeforeUpdate` comes from localStorage and can be out of date.
   const hasPlainRecords = await rxDb13HasRecords('plain');
   const hasEncryptedRecords = await rxDb13HasRecords('encrypted');
   if (hasPlainRecords !== hasEncryptedRecords) {
@@ -76,10 +82,10 @@ export async function readEncryptionMode(
 
 /**
  * Opens the app's active database, running any pending RxDB 13 copy or
- * verifying a pending database switch. Hold the shared tab lock first and keep
- * no other database open in this tab; reload the page on
- * `EncryptionModeChangedError` or `SwitchUndoneError` because the active
- * encryption mode may have changed.
+ * verifying a pending database switch. Hold `acquireSharedTabLock` first (or
+ * `withExclusiveTabLock`, as `finishSwitch` does) and keep no other database
+ * open in this tab; reload the page on `EncryptionModeChangedError` or
+ * `SwitchUndoneError` because the active encryption mode may have changed.
  */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
@@ -173,9 +179,9 @@ async function openAndVerifySwitch(
 
 /**
  * Deletes any existing database in slot 0 of `credentials.mode` and opens an
- * empty one there, for switching encryption modes. Throws if `credentials.mode`
- * is already active, and leaves the current database active until
- * `switchToDatabase` is called.
+ * empty one there, for switching encryption modes. Callers must hold
+ * `withExclusiveTabLock`. Throws if `credentials.mode` is already active, and
+ * leaves the current database active until `switchToDatabase` is called.
  */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
@@ -200,7 +206,8 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
 
 /**
  * Deletes any database in the unused slot (0 or 1) and opens a fresh one there
- * so `current` stays untouched if building the replacement fails.
+ * so `current` stays untouched if building the replacement fails. Callers must
+ * hold `withExclusiveTabLock`.
  */
 export async function createReplacementDatabase(
   current: AppDatabase,
@@ -220,7 +227,9 @@ export async function createReplacementDatabase(
 
 /**
  * Verifies the new database and deletes the old one now instead of waiting for
- * the next startup. Close open databases first so deleting does not hang.
+ * the next startup. Close open databases in this and other tabs first, or
+ * deleting closes them and breaks encrypted saves or lets Dexie recreate an
+ * empty plain database.
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
@@ -229,9 +238,9 @@ export async function finishSwitch(
 }
 
 /**
- * Points startup at `target`. The next open deletes the old database only if
- * `target` opens with the same record counts; otherwise it reverts, unless the
- * password was wrong.
+ * Points startup at `target`. Callers must hold `withExclusiveTabLock`. The
+ * next open deletes the old database only if `target` opens with the same
+ * record counts; otherwise it reverts, unless the password was wrong.
  */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
