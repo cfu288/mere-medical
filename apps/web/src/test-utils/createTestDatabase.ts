@@ -50,7 +50,7 @@ export async function seedTestDatabase(
 }
 
 /**
- * Cleans up and destroys the test database.
+ * Closes the test database.
  * Should be called in afterEach() to prevent memory leaks.
  */
 export async function cleanupTestDatabase(

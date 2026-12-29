@@ -1,4 +1,5 @@
 import type { AppDatabase } from '../../storage/database';
+import { SwitchUndoneError } from '../../storage/openDatabase';
 import { OldTabChangedRecordsError } from '../../storage/oldTabs';
 import {
   DamagedDatabaseError,
@@ -32,6 +33,9 @@ export const isOutOfStorage = (error: unknown) =>
   error instanceof Error && /quota/i.test(`${error.name} ${error.message}`);
 
 export function getOpenErrorMessage(error: unknown): string {
+  if (error instanceof SwitchUndoneError) {
+    return 'Your password change or backup import could not be finished. Even if a message said it succeeded, the new copy would not open or was missing records, so Mere went back to your records from before that change. Reload Mere, then try the change again.';
+  }
   if (
     error instanceof WrongPasswordError ||
     error instanceof RxDb13PasswordError
@@ -61,6 +65,10 @@ export function openFailedState(
     return { status: 'needs-recovery', mode };
   }
   const message = getOpenErrorMessage(error);
+  // Show the failure screen instead of the password screen: the restored database may use the other mode, so the page must reload to choose again.
+  if (error instanceof SwitchUndoneError) {
+    return { status: 'failed', message };
+  }
   return mode === 'encrypted'
     ? { status: 'locked', error: message }
     : { status: 'failed', message };

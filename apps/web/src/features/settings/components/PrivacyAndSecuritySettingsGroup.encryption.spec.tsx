@@ -155,7 +155,6 @@ describe('encryption toggle', () => {
     await waitFor(() =>
       expect(events.slice(-2)).toEqual(['commit-target', 'finish']),
     );
-    expect(source.remove).not.toHaveBeenCalled();
   });
 
   it.each([

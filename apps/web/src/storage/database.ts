@@ -98,7 +98,7 @@ async function withDevValidation<A, B>(
 async function openRxDatabase(
   name: string,
   storage: RxStorage<any, any>,
-  multiInstance: boolean,
+  { multiInstance }: { multiInstance: boolean },
 ) {
   const db = await createRxDatabase<DatabaseCollections>({
     name,
@@ -115,13 +115,17 @@ async function openRxDatabase(
 }
 
 export const openDemoDatabase = () =>
-  openRxDatabase(PLAIN_DATABASE_NAME, getRxStorageMemory(), false);
+  openRxDatabase(PLAIN_DATABASE_NAME, getRxStorageMemory(), {
+    multiInstance: false,
+  });
 
 async function openEncryptedDatabase(store: RowStore) {
   const storage = getRxStorageEncryptedRows(store);
   try {
     // Encrypted tabs sync through RowStore instead of RxDB multi-instance.
-    const db = await openRxDatabase(store.name, storage, false);
+    const db = await openRxDatabase(store.name, storage, {
+      multiInstance: false,
+    });
     openEncryptedDatabases.set(store.name, { store, storage });
     return db;
   } catch (e) {
@@ -141,7 +145,7 @@ export async function openDatabaseInSlot(
 ): Promise<AppDatabase> {
   const name = databaseNameOf({ mode: credentials.mode, slot });
   if (credentials.mode === 'plain') {
-    return openRxDatabase(name, getRxStorageDexie(), true);
+    return openRxDatabase(name, getRxStorageDexie(), { multiInstance: true });
   }
   return openEncryptedDatabase(await RowStore.open(name, credentials.password));
 }

@@ -373,7 +373,7 @@ export class RowStore {
   }
 
   /**
-   * Buffers a decrypted record in memory until RxDB opens its collection.
+   * Buffers decrypted records in memory until RxDB opens their collections.
    */
   private addWaitingRecords(documents: RowDoc[]) {
     for (const { namespace, id, doc } of documents) {
@@ -403,6 +403,11 @@ export class RowStore {
     );
   }
 
+  /**
+   * Returns rows written after `this.seq` along with the latest `seq`. The
+   * caller must update `this.seq` to the returned value only after applying
+   * the rows.
+   */
   async readUnreadRows(): Promise<{ documents: RowDoc[]; seq: number }> {
     if (this.closed) {
       throw new Error('row store closed');

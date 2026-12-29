@@ -37,7 +37,6 @@ import {
   switchToDatabase,
   createReplacementDatabase,
   openAppDatabase,
-  SwitchUndoneError,
   readEncryptionMode,
 } from '../../storage/openDatabase';
 import {
@@ -155,15 +154,11 @@ function getRecordWarnings(
   );
   if (hasRecordsNotShown) {
     warnings.push(
-      'Older records on this device are not shown here. See "Records from before the update" in Settings.',
+      'Older records on this device may have changes not shown here. See "Records from before the update" in Settings.',
     );
   }
   return warnings;
 }
-
-const isActiveDatabaseChanged = (error: unknown) =>
-  error instanceof SwitchUndoneError ||
-  error instanceof EncryptionModeChangedError;
 
 export function RxDbProvider(props: RxDbProviderProps) {
   const initialState: StartupState =
@@ -185,7 +180,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       );
     } catch (error) {
       console.error(error);
-      if (isActiveDatabaseChanged(error)) {
+      if (error instanceof EncryptionModeChangedError) {
         window.location.reload();
       } else {
         setState(openFailedState(error, credentials.mode));

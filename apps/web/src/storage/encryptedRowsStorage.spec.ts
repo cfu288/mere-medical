@@ -41,11 +41,8 @@ const notesWithAuthor = {
   migrationStrategies: { 1: (doc: any) => ({ ...doc, author: 'unknown' }) },
 };
 
-async function openTab(
-  collection: any = notes,
-  openedStore?: RowStore,
-): Promise<Tab> {
-  const store = openedStore ?? (await RowStore.open('spec', 'pw'));
+async function openTab(collection: any = notes): Promise<Tab> {
+  const store = await RowStore.open('spec', 'pw');
   const storage = getRxStorageEncryptedRows(store);
   const db = await createRxDatabase<any>({
     name: `tab${Math.random().toString(36).slice(2)}`,

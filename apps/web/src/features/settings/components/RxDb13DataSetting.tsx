@@ -169,12 +169,11 @@ function OldCopyDescription({ copy }: { copy: RxDb13Copy }) {
   }
   return (
     <p role="status" className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-      These older records were never copied into Mere, or they changed in an
-      older version of Mere after the update. Any records or changes here are
-      not shown in Mere, and this may be your only copy. To bring them back,
-      download them below and import the file as a backup. Importing replaces
-      the records you see now. This notice stays until you delete them, which
-      removes them permanently.
+      Mere has not compared these older records with what you see now, so they
+      may hold records or changes you do not see here. You can download them
+      below and import the file as a backup (which replaces the records you see
+      now), or delete them if you do not need them. This notice stays until you
+      delete them, which removes them permanently.
     </p>
   );
 }

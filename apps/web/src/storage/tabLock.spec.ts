@@ -36,7 +36,7 @@ describe('withExclusiveTabLock', () => {
     ).rejects.toBe(aborted);
   });
 
-  it('if a tab already holds the shared lock, then it can still take the exclusive lock', async () => {
+  it('if a tab already holds the shared lock, then that tab can still take the exclusive lock', async () => {
     jest.resetModules();
     const newTab = await import('./tabLock');
     await newTab.acquireSharedTabLock();

@@ -1,6 +1,6 @@
 import { exportRxDb13Backup } from './backup';
 import { databaseCollections } from './collections';
-import { deleteRxDb13LokiFile, deleteRxDb13Plain } from './rxDb13/names';
+import { deleteRxDb13Database } from './rxDb13/names';
 import {
   databaseExists,
   deleteDatabase,
@@ -64,11 +64,7 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
  * old tabs or later changes; any copy in the other mode is kept.
  */
 export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
-  if (mode === 'plain') {
-    await deleteRxDb13Plain();
-  } else {
-    await deleteRxDb13LokiFile();
-  }
+  await deleteRxDb13Database(mode);
   const state = await readStorageState();
   if (
     state &&

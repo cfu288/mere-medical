@@ -39,9 +39,9 @@ function containsEveryField(stored: unknown, source: unknown): boolean {
 
 /**
  * Inserts `batches` into `target`, reading back and checking every record and
- * collection count; `target` must already be empty, and collections absent
- * from `target` are skipped. Delete `target` if this throws, as partial writes
- * are not rolled back.
+ * collection count; `target` must already be empty, and a batch for a
+ * collection absent from `target` throws. Delete `target` if this throws, as
+ * partial writes are not rolled back.
  */
 export async function copyInto(
   target: RxDatabase<any>,
@@ -52,7 +52,10 @@ export async function copyInto(
   let writtenTotal = 0;
   for await (const { collection: name, docs } of batches) {
     const collection: any = target.collections[name];
-    if (!collection || !docs.length) {
+    if (!collection) {
+      throw new Error(`${name} is not a collection in the new database`);
+    }
+    if (!docs.length) {
       continue;
     }
     const writeResult = await collection.bulkInsert(docs);

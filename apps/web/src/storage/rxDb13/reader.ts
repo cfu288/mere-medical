@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Reads RxDB 13 data directly; newer Dexie can break stores for the old release.
+// Read IndexedDB directly instead of through RxDB 17's newer Dexie, which could alter stores and break going back to the previous release.
 
 import type { CollectionSpec } from '../collections';
 import { COPY_BATCH_SIZE, splitIntoBatches, type CopyBatch } from '../copyInto';

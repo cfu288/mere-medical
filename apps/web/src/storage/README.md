@@ -76,7 +76,8 @@ and checks the new database and deletes every other `mere_db_v2*` database
 before reporting success (`finishSwitch`); only a backup import or an
 interrupted change leaves this cleanup to the next start. At each start, an
 `unconfirmed` database must open and hold `expectedCounts` per collection; any
-failure except a wrong password reverts to `previous`. Every `mere_db_v2*`
+failure except a wrong password reverts to `previous`. When a change is undone,
+startup shows a message with a reload button. Every `mere_db_v2*`
 database other than the active one is then deleted, while old RxDB 13 databases
 are kept if safety checks fail; a failed deletion is retried at the next start.
 Any interruption leaves a complete database on disk (the active one,
@@ -86,7 +87,7 @@ Any interruption leaves a complete database on disk (the active one,
   copies RxDB 13 data and leaves the original untouched so a rollback still
   finds it. `deleteRxDb13DatabaseIfSafe` (`rxDb13/copyRxDb13Records.ts`) deletes
   it on the first start after the copy (or as part of an encryption change) if
-  unchanged, no RxDB 13 tab may be open, and the reopened database has at least
+  unchanged, no RxDB 13 tab appears to be open, and the reopened database has at least
   one record and none damaged. The copy records a fingerprint mapping each old
   database to a summary. If a condition fails or an old database is unreadable,
   it is kept with no time limit until it passes or the user deletes it in
@@ -98,18 +99,19 @@ Any interruption leaves a complete database on disk (the active one,
   Settings can download it as a backup file to import as long as its records
   are readable.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
-  copies records to the other mode's database (`copyInto` checks each record),
-  aborts if any write happened during the copy, commits, and finishes via
-  `finishSwitch`. Removing a password creates a plain `mere_db_v2` database on
-  disk while the change runs; if interrupted, it stays on disk until the change
-  finishes or the next unlock deletes it.
+  copies records to the other mode's database (`copyInto` checks each record).
+  If any write happened during the copy, it aborts; otherwise it commits and
+  finishes via `finishSwitch`. Removing a password creates a plain `mere_db_v2`
+  database on disk while the change runs. If interrupted, that plain database
+  stays on disk until the change finishes or the next unlock deletes it.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
   writes the backup into the inactive slot, verifies, and commits.
 
 ## Multiple tabs
 
-Every tab holds a shared Web Lock (`tabLock.ts`); changing the active DB takes
-it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
+Every non-demo tab holds a shared Web Lock (`tabLock.ts`). Changing the active
+DB releases this tab's shared lock, takes the lock exclusively, and reloads
+other tabs. Encrypted tabs are equal peers that take
 a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
 RxDB 13 tabs (`waitForNoOldTabs`) so the user can close them before copying.
 Without a service worker it returns at once; otherwise it stops waiting after
@@ -143,15 +145,17 @@ because the storage refuses attachments and does not erase deleted records.
   the RxDB 13 copy.
 - `backup.ts`: backup validation, write, and export (backups include
   `schemaVersion`, plus RxDB 13 export).
-- `recovery.ts`: recovery-screen actions on failed copy and deleting RxDB 13
-  databases.
+- `recovery.ts`: recovery-screen actions on failed copy, deleting RxDB 13
+  databases, and checks for leftover copies used by startup warnings and
+  Settings.
 - `tabLock.ts`: shared/exclusive Web Lock and reload broadcast across tabs.
 - `oldTabs.ts`: detects previous-release tabs through the service worker and
   defines the message names they share.
 - `collections.ts`: RxDB collection schemas and migration strategies.
 - `idb.ts`: promise helpers for IndexedDB requests, commits, and deletion.
 - `schemaHashVersions.json`: maps RxDB 13 dump schema hashes to schema
-  versions when `schemaVersion` is absent.
+  versions when `schemaVersion` is absent, and supplies known hashes when
+  writing backups.
 - `rxDb13/`: one-time RxDB 13 copy and `deleteRxDb13DatabaseIfSafe`
   (`copyRxDb13Records.ts`), read-only reader (`reader.ts`), and locator
   (`names.ts`).

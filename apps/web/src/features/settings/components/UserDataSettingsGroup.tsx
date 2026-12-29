@@ -217,7 +217,7 @@ export function UserDataSettingsGroup() {
                       required: true,
                       validate: (value, formValues) => value !== undefined,
                     })}
-                    disabled={IS_DEMO === 'enabled'}
+                    disabled={IS_DEMO === 'enabled' || backupInProgress}
                     aria-invalid={errors.backup ? 'true' : 'false'}
                   />
                   {errors.backup && (

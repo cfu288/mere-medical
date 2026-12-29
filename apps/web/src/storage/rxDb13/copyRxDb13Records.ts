@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import { databaseCollections } from '../collections';
 import { copyInto } from '../copyInto';
 import {
@@ -31,8 +29,7 @@ import {
 import {
   RXDB13_DELETED_DOCS_STORE,
   RXDB13_DOCS_STORE,
-  deleteRxDb13LokiFile,
-  deleteRxDb13Plain,
+  deleteRxDb13Database,
   rxDb13LokiFileExists,
   rxDb13LokiSignature,
   rxDb13PlainDatabases,
@@ -176,10 +173,11 @@ async function copyAndVerify(
  * Throws `EncryptionModeChangedError` if RxDB 13 records exist only in the
  * other mode, `RxDb13PasswordError` on a wrong password,
  * `OldTabChangedRecordsError` if an old tab modifies the source during the
- * copy, or `UpdateFailedError` on a pre-copy read error, when `MAX_ATTEMPTS`
- * was already reached, or on the last allowed attempt. Errors from opening the
- * new database, or from any copy attempt before the last allowed one, are
- * rethrown as they are.
+ * copy, or `UpdateFailedError` when opening the old records for reading fails,
+ * `MAX_ATTEMPTS` was already reached, or the last allowed attempt fails. Errors
+ * from checking which mode has records, taking the fingerprint, opening the new
+ * database, or any copy attempt before the last allowed one are thrown as they
+ * are.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -261,10 +259,6 @@ export async function deleteRxDb13DatabaseIfSafe(
     return;
   }
 
-  if (rxDb13Database.mode === 'plain') {
-    await deleteRxDb13Plain();
-  } else {
-    await deleteRxDb13LokiFile();
-  }
+  await deleteRxDb13Database(rxDb13Database.mode);
   await updateStorageState({ type: 'RXDB13_DELETED' });
 }

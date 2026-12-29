@@ -125,7 +125,8 @@ export async function exportBackup(
 
 /**
  * Exports pre-update RxDB 13 records, migrated to the current schemas, as an
- * unencrypted JSON blob for recovery if the update fails.
+ * unencrypted JSON blob for recovery if the update fails or from Settings
+ * after an update.
  */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,

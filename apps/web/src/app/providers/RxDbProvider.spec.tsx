@@ -92,6 +92,14 @@ describe('RxDbProvider', () => {
     jest.mocked(getRxDb13Copies).mockResolvedValue([]);
   });
 
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'IS_DEMO');
+    Reflect.deleteProperty(globalThis, 'MERE_APP_VERSION');
+    jest.restoreAllMocks();
+    jest.mocked(openAppDatabase).mockReset();
+    localStorage.clear();
+  });
+
   it('if the RxDB 13 database is not protected by the password, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest
@@ -117,7 +125,7 @@ describe('RxDbProvider', () => {
 
     renderApp();
 
-    await screen.findByText(/records on this device are not shown/);
+    await screen.findByText(/may have changes not shown here/);
   });
 
   it('if an unprotected RxDB 13 copy remains from before a password was set, then only the unprotected warning is shown', async () => {
@@ -131,7 +139,7 @@ describe('RxDbProvider', () => {
     renderApp();
 
     await screen.findByText(/not protected by your password/);
-    expect(screen.queryByText(/are not shown here/)).toBeNull();
+    expect(screen.queryByText(/may have changes not shown here/)).toBeNull();
   });
 
   it('if an unprotected copy of the records remains, then a warning is shown', async () => {
@@ -165,14 +173,6 @@ describe('RxDbProvider', () => {
     await screen.findByText(
       /2 records could not be read.*not protected by your password/,
     );
-  });
-
-  afterEach(() => {
-    Reflect.deleteProperty(globalThis, 'IS_DEMO');
-    Reflect.deleteProperty(globalThis, 'MERE_APP_VERSION');
-    jest.restoreAllMocks();
-    jest.mocked(openAppDatabase).mockReset();
-    localStorage.clear();
   });
 
   it('shows an error with a reload button when the database cannot be opened', async () => {

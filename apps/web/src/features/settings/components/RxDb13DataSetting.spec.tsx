@@ -31,7 +31,7 @@ describe('RxDb13DataSetting', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('when a user confirms deletion with a second click, then the RxDB 13 database is deleted', async () => {
+  it('when a user confirms deletion in the dialog, then deletion of the RxDB 13 records is requested', async () => {
     jest
       .mocked(getRxDb13Copies)
       .mockResolvedValueOnce([
@@ -77,7 +77,7 @@ describe('RxDb13DataSetting', () => {
     ]);
     render(<RxDb13DataSetting />);
 
-    await screen.findByText(/are not shown in Mere/);
+    await screen.findByText(/may hold records or changes you do not see here/);
     expect(screen.queryByText(/tries to remove them on its own/)).toBeNull();
     screen.getByRole('button', { name: 'Delete older records' });
   });
@@ -101,7 +101,7 @@ describe('RxDb13DataSetting', () => {
     { mode: 'plain' },
     { mode: 'encrypted', password: 'old password' },
   ] as const)(
-    'when a user downloads $mode records from the previous release, then those records are downloaded',
+    'when a user downloads $mode records from the previous release, then a download is requested with that mode',
     async (credentials) => {
       jest.mocked(getRxDb13Copies).mockResolvedValue([
         {

@@ -99,7 +99,6 @@ describe('LocalConfigProvider', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  // A change that fails to save must throw and stay unapplied in memory.
   it('throws and keeps the old config when a change cannot be saved', async () => {
     renderProvider();
     const before = await renderedConfig();

@@ -2,6 +2,7 @@ import {
   DamagedDatabaseError,
   WrongPasswordError,
 } from '../../storage/rowStore';
+import { SwitchUndoneError } from '../../storage/openDatabase';
 import { OldTabChangedRecordsError } from '../../storage/oldTabs';
 import { UpdateFailedError } from '../../storage/rxDb13/copyRxDb13Records';
 import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
@@ -40,6 +41,17 @@ describe('startup state', () => {
       expect(openFailedState(error, 'encrypted')).toEqual({
         status: 'locked',
         error: message,
+      });
+    },
+  );
+
+  it.each(['plain', 'encrypted'] as const)(
+    'if a password change or import was undone while opening in %s mode, then the failure screen with the reason is shown instead of the password screen',
+    (mode) => {
+      expect(openFailedState(new SwitchUndoneError(), mode)).toEqual({
+        status: 'failed',
+        message:
+          'Your password change or backup import could not be finished. Even if a message said it succeeded, the new copy would not open or was missing records, so Mere went back to your records from before that change. Reload Mere, then try the change again.',
       });
     },
   );

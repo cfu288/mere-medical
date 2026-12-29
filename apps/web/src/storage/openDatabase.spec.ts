@@ -8,7 +8,7 @@ import { saveStorageState } from '../test-utils/storageState';
 import { copyInto } from './copyInto';
 import { deleteIdb, idbExists } from './idb';
 import {
-  deleteRxDb13Plain,
+  deleteRxDb13Database,
   RXDB13_DEXIE_INTERNAL_IDB,
   rxDb13DexieIdb,
   rxDb13LokiFileExists,
@@ -379,7 +379,7 @@ describe('opening the app database', () => {
       await rxDb13EncryptedFile('pw', {
         'user_documents-0': [{ id: 'a', name: 'Ada' }],
       });
-      await deleteRxDb13Plain();
+      await deleteRxDb13Database('plain');
     });
 
     await expect(start()).rejects.toBeInstanceOf(EncryptionModeChangedError);
@@ -727,6 +727,9 @@ describe('opening the app database', () => {
       const encrypted = await start('pw');
 
       expect(await hasUnprotectedCopy(encrypted)).toBe(false);
+      expect(await idbExists('rxdb-dexie-mere_db_v2--1--user_documents')).toBe(
+        false,
+      );
       expect(await names(encrypted)).toEqual(['Ada']);
     });
 
@@ -912,7 +915,7 @@ describe('opening the app database', () => {
       expect(flushed).toContain('rxdb-dexie-mere_db_v2--0--_rxdb_internal');
     });
 
-    it('if createOtherModeDatabase is given the mode in use, then it throws and the records stay', async () => {
+    it('if createOtherModeDatabase is given the mode in use, then an error is thrown and the records stay', async () => {
       const db = await start();
       await db.user_documents.insert({ id: 'a', name: 'Ada' });
 

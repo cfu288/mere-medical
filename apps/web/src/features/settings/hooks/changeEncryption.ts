@@ -26,9 +26,9 @@ import {
 
 const UNSAFE_CHANGE_MESSAGES = {
   damaged:
-    'Some records could not be read, and turning password protection on or off would delete them permanently. Sync your connections or import a backup, then reload Mere before trying again. Your records were not changed.',
+    'Some records could not be read, and removing password protection would delete them permanently. Sync your connections or import a backup, then reload Mere before trying again. Your records were not changed.',
   uncopied:
-    'Records from an older version of Mere are still on this device and are not part of the records you see now. Decide what to do with them under "Records from before the update" first. Your records were not changed.',
+    'Older records from before the update are still on this device and may have changes not shown here. Under "Records from before the update", download them first if you want to keep a copy, then delete them to unblock adding a password. Your records were not changed.',
 };
 
 class UnsafeChangeError extends Error {
@@ -69,7 +69,7 @@ function assertNoDamagedRecords(db: AppDatabase) {
   }
 }
 
-async function deletePreviousDatabase(credentials: DatabaseCredentials) {
+async function deleteOldDatabases(credentials: DatabaseCredentials) {
   await finishSwitch(credentials);
   const oldCopies = await getRxDb13Copies();
   if (oldCopies.some((copy) => copy.isUnprotected)) {
@@ -173,7 +173,7 @@ export async function changeEncryption(
         return copy;
       });
 
-      // Mark closed before awaiting `closeDatabase` in case closing itself fails partway.
+      // Any failure from here on needs a page reload because this tab's database is closed.
       step = 'source-closed';
       await closeDatabase(db);
       if (writeCount > 0) {
@@ -184,10 +184,9 @@ export async function changeEncryption(
       step = 'switched';
       copyToDeleteOnFailure = undefined;
 
-      // deletePreviousDatabase reopens copy; RxDB allows only one open
-      // instance per tab.
+      // finishSwitch inside deleteOldDatabases reopens copy, and RxDB allows one instance per tab.
       await closeDatabase(copy);
-      await deletePreviousDatabase(credentials);
+      await deleteOldDatabases(credentials);
     });
     return { status: 'done' };
   } catch (error) {

@@ -6,6 +6,7 @@ import {
   awaitTransaction,
   listIdbNames,
 } from '../idb';
+import type { EncryptionMode } from '../storageState';
 
 const RXDB13_DATABASE_NAME = 'mere_db';
 export const rxDb13DexieIdb = (collection: string, version: number) =>
@@ -89,11 +90,7 @@ export async function rxDb13LokiSignature(): Promise<string | undefined> {
   return `${file.length}:${start}`;
 }
 
-/**
- * Permanently deletes the encrypted RxDB 13 Loki file without checking for
- * open old tabs or uncopied changes.
- */
-export async function deleteRxDb13LokiFile(): Promise<void> {
+async function deleteRxDb13LokiFile(): Promise<void> {
   const key = await rxDb13LokiKey();
   if (key !== undefined) {
     await requestFromLokiStore('readwrite', (store) => store.delete(key));
@@ -151,12 +148,22 @@ export async function rxDb13PlainHasRecords(): Promise<boolean> {
   return false;
 }
 
-/**
- * Permanently deletes all plain RxDB 13 IndexedDB stores without checking for
- * open old tabs or uncopied changes.
- */
-export async function deleteRxDb13Plain(): Promise<void> {
+async function deleteRxDb13Plain(): Promise<void> {
   for (const name of await rxDb13PlainDatabases()) {
     await deleteIdb(name);
+  }
+}
+
+/**
+ * Permanently deletes the RxDB 13 database for `mode` without checking for
+ * open old tabs or uncopied changes; any database in the other mode is kept.
+ */
+export async function deleteRxDb13Database(
+  mode: EncryptionMode,
+): Promise<void> {
+  if (mode === 'plain') {
+    await deleteRxDb13Plain();
+  } else {
+    await deleteRxDb13LokiFile();
   }
 }

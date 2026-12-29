@@ -109,7 +109,10 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
       <h2 className="text-xl font-semibold">
         Your records did not finish copying
       </h2>
-      <p>Mere did not change or delete your older records.</p>
+      <p>
+        Mere was updated and tried to copy your records, but could not finish.
+        Mere did not change or delete your older records.
+      </p>
       <p>
         Try again and keep this page open until it finishes. If it still stops,
         freeing storage space on this device may help.
@@ -143,7 +146,8 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
         Download older records
       </button>
       <p className="text-sm">
-        This file has no password, so keep it somewhere private.
+        You can import this file as a backup in Settings later. It has no
+        password, so keep it somewhere private.
       </p>
       {saving.errorMessage && <p>{saving.errorMessage}</p>}
       <button

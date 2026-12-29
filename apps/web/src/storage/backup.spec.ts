@@ -132,7 +132,7 @@ describe('backups', () => {
     ).toEqual([{ id: 'user-a', user_id: 'user-a', use_proxy: true }]);
   });
 
-  it('if a clinical record has no date, then it still appears in queries and in an exported backup', async () => {
+  it('if a clinical record has no date, then the record still appears in queries and in an exported backup', async () => {
     installFakeBrowserStorage();
     const db: any = await openDatabaseInSlot(0, { mode: 'plain' });
     await db.clinical_documents.insert({

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   ALL_DATABASE_IDS,
   closeDatabase,
@@ -36,8 +35,8 @@ export const START_LOCK = 'mere-start';
 /**
  * Thrown after a password change or backup import when the new database could
  * not be opened or its record counts differ, and the previous database was
- * restored. Reload when caught because the active encryption mode may have
- * changed.
+ * restored. Show a reload prompt instead of opening the password screen,
+ * because the restored database may use the other encryption mode.
  */
 export class SwitchUndoneError extends Error {
   constructor() {
@@ -82,10 +81,10 @@ export async function readEncryptionMode(
 
 /**
  * Opens the app's active database, running any pending RxDB 13 copy or
- * verifying a pending database switch. Hold `acquireSharedTabLock` first (or
- * `withExclusiveTabLock`, as `finishSwitch` does) and keep no other database
- * open in this tab; reload the page on `EncryptionModeChangedError` or
- * `SwitchUndoneError` because the active encryption mode may have changed.
+ * verifying a pending database switch. Hold `acquireSharedTabLock` or
+ * `withExclusiveTabLock` first and keep no other database open in this tab;
+ * reload the page on `EncryptionModeChangedError` or `SwitchUndoneError`
+ * because the active encryption mode may have changed.
  */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
@@ -125,6 +124,7 @@ async function openFromStorageState(
     case 'unconfirmed': {
       const db = await openAndVerifySwitch(state, credentials);
       try {
+        // Throw on failed deletion so a password change can report that the old copy is still there.
         await deleteDatabasesExcept(state);
       } catch (e) {
         await closeDatabase(db);
@@ -227,9 +227,9 @@ export async function createReplacementDatabase(
 
 /**
  * Verifies the new database and deletes the old one now instead of waiting for
- * the next startup. Close open databases in this and other tabs first, or
- * deleting closes them and breaks encrypted saves or lets Dexie recreate an
- * empty plain database.
+ * the next startup. Callers must hold `withExclusiveTabLock` and close open
+ * databases in this and other tabs first, or deleting closes them and breaks
+ * encrypted saves or lets Dexie recreate an empty plain database.
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,

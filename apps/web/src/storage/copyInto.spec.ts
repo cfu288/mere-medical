@@ -36,7 +36,6 @@ describe('copyInto', () => {
       [
         { collection: 'notes', docs: [{ id: 'a', text: 'one' }] },
         { collection: 'notes', docs: [{ id: 'b', text: 'two' }] },
-        { collection: 'removed_collection', docs: [{ id: 'x' }] },
       ],
       (copied) => progress.push(copied),
     );
@@ -44,6 +43,12 @@ describe('copyInto', () => {
     expect(total).toBe(2);
     expect(progress).toEqual([1, 2]);
     expect(await db.notes.count().exec()).toBe(2);
+  });
+
+  it('if a batch names a collection the target does not have, then copyInto throws an error', async () => {
+    await expect(
+      copyInto(db, [{ collection: 'unknown', docs: [{ id: 'x' }] }]),
+    ).rejects.toThrow('unknown is not a collection');
   });
 
   it('if a document already exists in the collection, then copyInto throws a copy error', async () => {
