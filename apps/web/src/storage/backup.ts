@@ -81,7 +81,11 @@ function* batchesOf(records: BackupRecords) {
   }
 }
 
-/** Copies `records` into an empty `db` and checks every written record. */
+/**
+ * Copies `records` into an empty `db`, checks every written record, and
+ * returns the number of copied records. Partial writes stay if it throws, so
+ * the caller must delete `db` on failure.
+ */
 export function copyBackupInto(
   db: RxDatabase<any>,
   records: BackupRecords,

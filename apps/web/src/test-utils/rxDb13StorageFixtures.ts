@@ -3,7 +3,7 @@
 
 import { awaitRequest } from '../storage/idb';
 import { encodeRxDb13File } from './encodeRxDb13File';
-import { rxDb13DexieIdb } from '../storage/rxDb13/names';
+import { rxDb13DexieIdb } from '../storage/rxDb13/rxDb13Databases';
 
 async function writeStore(
   name: string,

@@ -84,20 +84,20 @@ Any interruption leaves a complete database on disk (the active one,
 `previous`, or the original RxDB 13 copy).
 
 - **First start after update** (`rxDb13/copyRxDb13Records.ts`, `rxDb13/`):
-  copies RxDB 13 data and leaves the original untouched so a rollback still
-  finds it. `deleteRxDb13DatabaseIfSafe` (`rxDb13/copyRxDb13Records.ts`) deletes
-  it on the first start after the copy (or as part of an encryption change) if
-  unchanged, no RxDB 13 tab appears to be open, and the reopened database has at least
-  one record and none damaged. The copy records a fingerprint mapping each old
-  database to a summary. If a condition fails or an old database is unreadable,
-  it is kept with no time limit until it passes or the user deletes it in
-  Settings. A rollback after that start finds no records. After the update, the
-  new database is always the one used. If an older version left a plain copy
-  behind when a password was set, or changed an old copy during a rollback,
-  any such copy is kept, the app warns the user at startup (and warns when
-  an old copy has no password; a warning is skipped if its check fails), and
-  Settings can download it as a backup file to import as long as its records
-  are readable.
+  - **Copy**: copies RxDB 13 data with a fingerprint mapping each old
+    database to a summary, leaving the original untouched so a rollback still
+    finds it. After the update, the new database is always the one used.
+  - **Delete**: `deleteRxDb13DatabaseIfSafe` deletes the old copy on the next
+    start (or as part of an encryption change) if it is unchanged, no RxDB 13
+    tab appears to be open, and the reopened database has at least one record
+    and none damaged. A rollback after that start finds no records. If a
+    condition fails or an old database is unreadable, the copy stays until
+    it passes or the user deletes it in Settings.
+  - **Leftovers**: if an older version left a plain copy behind when a
+    password was set, or changed an old copy during a rollback, that copy is
+    kept. Startup warns the user about uncopied or unprotected copies (skipping
+    a warning if its check fails), and Settings can download readable copies as
+    a backup file to import.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
   copies records to the other mode's database (`copyInto` checks each record).
   If any write happened during the copy, it aborts; otherwise it commits and
@@ -157,5 +157,5 @@ because the storage refuses attachments and does not erase deleted records.
   versions when `schemaVersion` is absent, and supplies known hashes when
   writing backups.
 - `rxDb13/`: one-time RxDB 13 copy and `deleteRxDb13DatabaseIfSafe`
-  (`copyRxDb13Records.ts`), read-only reader (`reader.ts`), and locator
-  (`names.ts`).
+  (`copyRxDb13Records.ts`), read-only reader (`reader.ts`), and database
+  helpers that find, read, and delete RxDB 13 databases (`rxDb13Databases.ts`).

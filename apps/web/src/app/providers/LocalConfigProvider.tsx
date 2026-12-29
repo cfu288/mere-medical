@@ -48,6 +48,7 @@ const defaultLocalConfig: LocalConfig = {
  * @example const { registration_token } = getLocalConfig();
  */
 export function getLocalConfig(): LocalConfig {
+  // Kept outside try so a storage read error fails instead of resetting to defaults.
   const raw = localStorage.getItem('config');
   if (!raw) {
     return defaultLocalConfig;

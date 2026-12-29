@@ -1,6 +1,6 @@
 import { exportRxDb13Backup } from './backup';
 import { databaseCollections } from './collections';
-import { deleteRxDb13Database } from './rxDb13/names';
+import { deleteRxDb13Database } from './rxDb13/rxDb13Databases';
 import {
   databaseExists,
   deleteDatabase,
@@ -76,10 +76,10 @@ export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Used to warn the user when unencrypted RxDB 17 databases remain after
- * enabling a password.
+ * Returns true when `db` is encrypted and an unencrypted slot 0 or slot 1
+ * database (`mere_db_v2` or `mere_db_v2_b`) still exists on disk.
  */
-export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
+export async function hasPlainDatabaseLeft(db: AppDatabase): Promise<boolean> {
   return (
     isEncrypted(db) &&
     ((await databaseExists({ mode: 'plain', slot: 0 })) ||

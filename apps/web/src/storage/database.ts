@@ -165,8 +165,9 @@ export const damagedRecordCount = (db: AppDatabase) =>
 
 /**
  * Prompts IndexedDB to flush plain RxDB writes to disk before switching
- * databases, so the next open sees every record. Skipped when encrypted or when
- * a store is missing; browsers do not guarantee a flush.
+ * databases, so a device or browser crash before data reaches disk is less
+ * likely to lose records. Skipped when encrypted or when a store is missing;
+ * browsers do not guarantee a flush.
  */
 export async function flushDatabase(db: AppDatabase) {
   // RowStore already writes with strict durability.
@@ -240,9 +241,7 @@ export async function deleteDatabase(id: DatabaseId) {
 
 /**
  * Closes `db` in this tab and permanently deletes it without checking whether
- * it is the active database. Close other tabs first: deleting closes their
- * connections, which breaks encrypted saves and lets Dexie reopen a deleted
- * plain database as empty.
+ * it is the active database. Close other tabs first.
  */
 export async function deleteOpenDatabase(db: AppDatabase) {
   const id = databaseIdOf(db.name);

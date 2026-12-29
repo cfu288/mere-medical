@@ -99,7 +99,8 @@ class EncryptedRowsSession {
     this.channel.onmessage = this.triggerBackgroundSync;
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     // Fallback when two tabs are visible side by side and a BroadcastChannel
-    // message is missed.
+    // message is missed (for example, when another tab's memory write fails
+    // after writing to disk and skips postMessage).
     this.pollTimer = setInterval(async () => {
       if (this.store.closed || document.visibilityState !== 'visible') {
         return;

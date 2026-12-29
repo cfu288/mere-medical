@@ -50,7 +50,8 @@ export type StorageAction =
   // Interrupted by an old tab; does not count as a failed attempt.
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  // RxDB 13 records exist only in the other encryption mode.
+  // Hit when a user toggles the password in a previous-release tab during the
+  // update; resets to the other mode so the page does not reload forever.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -241,6 +242,11 @@ export async function readStorageState(): Promise<StorageState | undefined> {
   }
 }
 
+/**
+ * Reads, updates, and flushes storage state to disk in one transaction.
+ * Throws an `Error` if `action` is not allowed from the current state, or
+ * `UnknownStorageStateError` if the saved state is unrecognized.
+ */
 export async function updateStorageState(action: StorageAction): Promise<void> {
   const db = await openStateIdb();
   try {

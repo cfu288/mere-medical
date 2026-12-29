@@ -215,7 +215,7 @@ export async function createReplacementDatabase(
   await assertIsCurrentDatabase(current);
   const from = databaseIdOf(current.name);
   if (!from) {
-    throw new Error(`${current.name} is not a stored copy`);
+    throw new Error(`${current.name} is not one of Mere's databases`);
   }
   const id: DatabaseId = { mode: from.mode, slot: from.slot === 0 ? 1 : 0 };
   await deleteDatabase(id);
@@ -228,8 +228,7 @@ export async function createReplacementDatabase(
 /**
  * Verifies the new database and deletes the old one now instead of waiting for
  * the next startup. Callers must hold `withExclusiveTabLock` and close open
- * databases in this and other tabs first, or deleting closes them and breaks
- * encrypted saves or lets Dexie recreate an empty plain database.
+ * databases in this and other tabs first.
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
@@ -245,7 +244,7 @@ export async function finishSwitch(
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) {
-    throw new Error(`${target.name} is not a stored copy`);
+    throw new Error(`${target.name} is not one of Mere's databases`);
   }
   await flushDatabase(target);
   await updateStorageState({

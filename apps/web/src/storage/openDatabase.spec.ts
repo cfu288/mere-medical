@@ -13,14 +13,14 @@ import {
   rxDb13DexieIdb,
   rxDb13LokiFileExists,
   rxDb13PlainDatabases,
-} from './rxDb13/names';
+} from './rxDb13/rxDb13Databases';
 import { RxDb13PasswordError } from './rxDb13/reader';
 import { oldTabsMayBeOpen, waitForNoOldTabs } from './oldTabs';
 import {
   deleteRxDb13Records,
   getRxDb13Copies,
   startEmpty,
-  hasUnprotectedCopy,
+  hasPlainDatabaseLeft,
 } from './recovery';
 import {
   closeDatabase,
@@ -621,6 +621,7 @@ describe('opening the app database', () => {
       let db = await start();
       await replaceWith(db, [{ id: 'a', name: 'first import' }]);
       db = await start();
+      expect(await readStorageState()).toMatchObject({ slot: 1 });
       await replaceWith(db, [{ id: 'b', name: 'second import' }]);
 
       expect(await names(await start())).toEqual(['second import']);
@@ -726,7 +727,7 @@ describe('opening the app database', () => {
 
       const encrypted = await start('pw');
 
-      expect(await hasUnprotectedCopy(encrypted)).toBe(false);
+      expect(await hasPlainDatabaseLeft(encrypted)).toBe(false);
       expect(await idbExists('rxdb-dexie-mere_db_v2--1--user_documents')).toBe(
         false,
       );
@@ -838,7 +839,7 @@ describe('opening the app database', () => {
         expect(await getRxDb13Copies()).toEqual([]);
       });
 
-      it('if RxDB 13 records were never copied, then encryption keeps the RxDB 13 records as unprotected', async () => {
+      it('if storage switches to encrypted while uncopied RxDB 13 records exist, then those records are kept as unprotected', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
@@ -887,11 +888,11 @@ describe('opening the app database', () => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       const db = await start('pw');
       expect(await names(db)).toEqual(['Ada']);
-      expect(await hasUnprotectedCopy(db)).toBe(true);
+      expect(await hasPlainDatabaseLeft(db)).toBe(true);
       await close(db);
 
       jest.mocked(indexedDB.deleteDatabase).mockImplementation(realDelete);
-      expect(await hasUnprotectedCopy(await start('pw'))).toBe(false);
+      expect(await hasPlainDatabaseLeft(await start('pw'))).toBe(false);
     });
 
     it('when a new plain database is flushed, then the flush reaches the internal database and every collection', async () => {

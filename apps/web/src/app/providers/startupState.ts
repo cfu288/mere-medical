@@ -43,7 +43,7 @@ export function getOpenErrorMessage(error: unknown): string {
     return 'That password is not correct.';
   }
   if (error instanceof DamagedDatabaseError) {
-    return 'Your password is correct, but your saved records are damaged and cannot be opened. If you have a backup, you can import it on another device.';
+    return 'Your password is correct, but your saved records are damaged and cannot be opened on this device. If you have a backup, you can import it on another device.';
   }
   if (error instanceof UnknownStorageStateError) {
     return 'This version of Mere does not recognize how your records are stored. Nothing was changed. Reload to get the latest version of Mere.';

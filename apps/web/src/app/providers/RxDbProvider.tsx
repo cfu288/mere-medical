@@ -41,7 +41,7 @@ import {
 } from '../../storage/openDatabase';
 import {
   getRxDb13Copies,
-  hasUnprotectedCopy,
+  hasPlainDatabaseLeft,
   type RxDb13Copy,
 } from '../../storage/recovery';
 import {
@@ -130,7 +130,7 @@ async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
 
 function getRecordWarnings(
   damagedCount: number,
-  unprotectedCopy: boolean,
+  isPlainDatabaseLeft: boolean,
   rxDb13Copies: RxDb13Copy[],
 ): string[] {
   const warnings = [];
@@ -139,7 +139,7 @@ function getRecordWarnings(
       `${damagedCount} ${damagedCount === 1 ? 'record' : 'records'} could not be read. Syncing your connections can bring back records from a provider, though not your profile or settings. After syncing, reload Mere to check how many records still cannot be read.`,
     );
   }
-  if (unprotectedCopy) {
+  if (isPlainDatabaseLeft) {
     warnings.push(
       'Password protection is on, but Mere could not delete the old copy of your records that has no password. Close every Mere tab, then open Mere again to delete it.',
     );
@@ -154,7 +154,7 @@ function getRecordWarnings(
   );
   if (hasRecordsNotShown) {
     warnings.push(
-      'Older records on this device may have changes not shown here. See "Records from before the update" in Settings.',
+      'Older records on this device may include records or changes not shown here. See "Records from before the update" in Settings.',
     );
   }
   return warnings;
@@ -197,13 +197,15 @@ export function RxDbProvider(props: RxDbProviderProps) {
       console.error(error);
       return [];
     });
-    const unprotectedCopy = await hasUnprotectedCopy(db).catch((error) => {
-      console.error(error);
-      return false;
-    });
+    const isPlainDatabaseLeft = await hasPlainDatabaseLeft(db).catch(
+      (error) => {
+        console.error(error);
+        return false;
+      },
+    );
     const warnings = getRecordWarnings(
       damagedRecordCount(db),
-      unprotectedCopy,
+      isPlainDatabaseLeft,
       rxDb13Copies,
     );
     if (!warnings.length) {

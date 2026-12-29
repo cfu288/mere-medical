@@ -513,8 +513,7 @@ export class RowStore {
 
 /**
  * Permanently deletes the row store's IndexedDB database. Close other tabs
- * first; otherwise deleting closes their connection and their next save throws
- * `'row store closed'`.
+ * first.
  */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));

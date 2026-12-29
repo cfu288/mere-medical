@@ -34,7 +34,7 @@ import {
   rxDb13LokiSignature,
   rxDb13PlainDatabases,
   rxDb13PlainHasRecords,
-} from './names';
+} from './rxDb13Databases';
 import { RxDb13PasswordError, streamRxDb13Records } from './reader';
 
 const MAX_ATTEMPTS = 2;
@@ -166,18 +166,13 @@ async function copyAndVerify(
 }
 
 /**
- * Copies pre-update RxDB 13 records into slot 0 during startup, replacing any
- * incomplete slot 0 database without deleting the RxDB 13 records.
+ * Copies pre-update RxDB 13 records into slot 0, leaving the RxDB 13 records
+ * intact.
  *
- * Starting the copy (including an interrupted one) counts as an attempt.
- * Throws `EncryptionModeChangedError` if RxDB 13 records exist only in the
- * other mode, `RxDb13PasswordError` on a wrong password,
- * `OldTabChangedRecordsError` if an old tab modifies the source during the
- * copy, or `UpdateFailedError` when opening the old records for reading fails,
- * `MAX_ATTEMPTS` was already reached, or the last allowed attempt fails. Errors
- * from checking which mode has records, taking the fingerprint, opening the new
- * database, or any copy attempt before the last allowed one are thrown as they
- * are.
+ * - `EncryptionModeChangedError` or `OldTabChangedRecordsError`: reload the
+ *   page (after closing other tabs for `OldTabChangedRecordsError`).
+ * - `RxDb13PasswordError`: ask for the password again.
+ * - `UpdateFailedError`: show the recovery screen.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,

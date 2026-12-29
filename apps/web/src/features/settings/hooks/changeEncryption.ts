@@ -28,7 +28,7 @@ const UNSAFE_CHANGE_MESSAGES = {
   damaged:
     'Some records could not be read, and removing password protection would delete them permanently. Sync your connections or import a backup, then reload Mere before trying again. Your records were not changed.',
   uncopied:
-    'Older records from before the update are still on this device and may have changes not shown here. Under "Records from before the update", download them first if you want to keep a copy, then delete them to unblock adding a password. Your records were not changed.',
+    'Older records from before the update are still on this device and may include records or changes not shown here. Under "Records from before the update", download them first if you want to keep a copy, then delete them before you can set a password. Your records were not changed.',
 };
 
 class UnsafeChangeError extends Error {
@@ -69,17 +69,16 @@ function assertNoDamagedRecords(db: AppDatabase) {
   }
 }
 
-async function deleteOldDatabases(credentials: DatabaseCredentials) {
-  await finishSwitch(credentials);
+async function assertNoUnprotectedRxDb13Copy() {
   const oldCopies = await getRxDb13Copies();
   if (oldCopies.some((copy) => copy.isUnprotected)) {
     throw new Error('the copy from before the update is still there');
   }
 }
 
-async function tryToDelete(copy: AppDatabase): Promise<boolean> {
+async function tryToDelete(target: AppDatabase): Promise<boolean> {
   try {
-    await deleteOpenDatabase(copy);
+    await deleteOpenDatabase(target);
     return true;
   } catch (e) {
     console.error(e);
@@ -138,8 +137,9 @@ function failureMessage(
  *
  * - On `{ status: 'done' }`, `db` is closed and storage has switched; reload the
  *   page to open the new database.
- * - On `{ status: 'failed', needsReload: false }`, `db` stays open and
- *   unchanged; show `error` and allow retrying.
+ * - On `{ status: 'failed', needsReload: false }`, `db` stays open without
+ *   switching (resumed sync can still write to it); show `error` and allow
+ *   retrying.
  * - On `{ status: 'failed', needsReload: true }`, `db` may be closed or storage
  *   may already have switched with the old copy still on disk; show `error` and
  *   reload the page before trying again.
@@ -151,7 +151,7 @@ export async function changeEncryption(
 ): Promise<EncryptionChangeResult> {
   const encrypting = credentials.mode === 'encrypted';
   let step: EncryptionChangeStep = 'copying';
-  let copyToDeleteOnFailure: AppDatabase | undefined;
+  let targetToDeleteOnFailure: AppDatabase | undefined;
   let writeCount = 0;
   const writes = db.$.subscribe(() => writeCount++);
 
@@ -162,15 +162,15 @@ export async function changeEncryption(
     await withExclusiveTabLock(async () => {
       // Keep db open until runWithSyncPaused returns; on failure, resumed
       // sync jobs still use db.
-      const copy = await runWithSyncPaused(async () => {
+      const target = await runWithSyncPaused(async () => {
         await assertSafeToCopy(db, encrypting);
         // Reset after syncing other tabs; any local write during the copy
         // may be missed and aborts the switch.
         writeCount = 0;
-        const copy = await createOtherModeDatabase(credentials);
-        copyToDeleteOnFailure = copy;
-        await copyInto(copy, allDocuments(db));
-        return copy;
+        const target = await createOtherModeDatabase(credentials);
+        targetToDeleteOnFailure = target;
+        await copyInto(target, allDocuments(db));
+        return target;
       });
 
       // Any failure from here on needs a page reload because this tab's database is closed.
@@ -180,13 +180,14 @@ export async function changeEncryption(
         throw new Error('records changed while encryption was being changed');
       }
 
-      await switchToDatabase(copy);
+      await switchToDatabase(target);
       step = 'switched';
-      copyToDeleteOnFailure = undefined;
+      targetToDeleteOnFailure = undefined;
 
-      // finishSwitch inside deleteOldDatabases reopens copy, and RxDB allows one instance per tab.
-      await closeDatabase(copy);
-      await deleteOldDatabases(credentials);
+      // Close target first because finishSwitch reopens it and RxDB allows one instance per tab.
+      await closeDatabase(target);
+      await finishSwitch(credentials);
+      await assertNoUnprotectedRxDb13Copy();
     });
     return { status: 'done' };
   } catch (error) {
@@ -195,8 +196,8 @@ export async function changeEncryption(
       step = 'source-closed';
     }
     const cleanupFailed =
-      copyToDeleteOnFailure !== undefined &&
-      !(await tryToDelete(copyToDeleteOnFailure));
+      targetToDeleteOnFailure !== undefined &&
+      !(await tryToDelete(targetToDeleteOnFailure));
     return failedChange(encrypting, error, step, cleanupFailed);
   } finally {
     writes.unsubscribe();

@@ -22,7 +22,7 @@ import {
 import {
   downloadRxDb13Records,
   getRxDb13Copies,
-  hasUnprotectedCopy,
+  hasPlainDatabaseLeft,
   startEmpty,
 } from '../../storage/recovery';
 import { WrongPasswordError } from '../../storage/rowStore';
@@ -49,7 +49,7 @@ jest.mock('../../storage/recovery', () => ({
   ...jest.requireActual('../../storage/recovery'),
   getRxDb13Copies: jest.fn(),
   downloadRxDb13Records: jest.fn(),
-  hasUnprotectedCopy: jest.fn(async () => false),
+  hasPlainDatabaseLeft: jest.fn(async () => false),
   startEmpty: jest.fn(),
 }));
 jest.mock('../../storage/oldTabs', () => ({
@@ -125,7 +125,7 @@ describe('RxDbProvider', () => {
 
     renderApp();
 
-    await screen.findByText(/may have changes not shown here/);
+    await screen.findByText(/may include records or changes not shown here/);
   });
 
   it('if an unprotected RxDB 13 copy remains from before a password was set, then only the unprotected warning is shown', async () => {
@@ -139,12 +139,14 @@ describe('RxDbProvider', () => {
     renderApp();
 
     await screen.findByText(/not protected by your password/);
-    expect(screen.queryByText(/may have changes not shown here/)).toBeNull();
+    expect(
+      screen.queryByText(/may include records or changes not shown here/),
+    ).toBeNull();
   });
 
   it('if an unprotected copy of the records remains, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(hasUnprotectedCopy).mockResolvedValueOnce(true);
+    jest.mocked(hasPlainDatabaseLeft).mockResolvedValueOnce(true);
 
     renderApp();
 

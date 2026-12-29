@@ -21,7 +21,7 @@ describe('startup state', () => {
     [new RxDb13PasswordError(), 'That password is not correct.'],
     [
       new DamagedDatabaseError(1),
-      'Your password is correct, but your saved records are damaged and cannot be opened. If you have a backup, you can import it on another device.',
+      'Your password is correct, but your saved records are damaged and cannot be opened on this device. If you have a backup, you can import it on another device.',
     ],
     [
       new OldTabChangedRecordsError(),

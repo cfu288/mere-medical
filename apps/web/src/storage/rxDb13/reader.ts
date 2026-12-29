@@ -11,7 +11,7 @@ import {
   RXDB13_DOCS_STORE,
   rxDb13DexieIdb,
   rxDb13LokiFile,
-} from './names';
+} from './rxDb13Databases';
 
 export class RxDb13PasswordError extends Error {
   constructor() {
