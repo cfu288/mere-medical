@@ -1,50 +1,56 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '../../../shared/components/Modal';
 import { ModalHeader } from '../../../shared/components/ModalHeader';
-import { useRunWithErrorMessage } from '../../../shared/hooks/useRunWithErrorMessage';
+import { useRxDb13Action } from '../../../shared/hooks/useRxDb13Action';
 import {
   deleteRxDb13Records,
   downloadRxDb13Records,
-  getRxDb13DatabaseStatus,
-  type RxDb13DatabaseStatus,
+  getRxDb13Copies,
+  type RxDb13Copy,
 } from '../../../storage/recovery';
 import type { DatabaseCredentials } from '../../../storage/storageState';
 
 export function RxDb13DataSetting() {
-  const [status, setStatus] = useState<RxDb13DatabaseStatus>();
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const [password, setPassword] = useState('');
-  const { run, busy, errorMessage } = useRunWithErrorMessage(
-    'That did not work. Please try again.',
-  );
+  const [copies, setCopies] = useState<RxDb13Copy[]>([]);
+
+  const loadCopies = async () => setCopies(await getRxDb13Copies());
 
   useEffect(() => {
-    getRxDb13DatabaseStatus().then(setStatus, console.error);
+    loadCopies().catch(console.error);
   }, []);
 
-  if (!status) {
-    return null;
-  }
+  return copies.map((copy) => (
+    <RxDb13CopySetting key={copy.mode} copy={copy} onDeleted={loadCopies} />
+  ));
+}
 
+type RxDb13CopySettingProps = {
+  copy: RxDb13Copy;
+  onDeleted: () => Promise<void>;
+};
+
+function RxDb13CopySetting({ copy, onDeleted }: RxDb13CopySettingProps) {
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [password, setPassword] = useState('');
+  const { run, busy, errorMessage } = useRxDb13Action(
+    'That did not work. Please try again.',
+  );
   const credentials: DatabaseCredentials =
-    status.mode === 'encrypted'
+    copy.mode === 'encrypted'
       ? { mode: 'encrypted', password }
       : { mode: 'plain' };
 
-  const deleteOldCopy = async () => {
+  const deleteCopy = async () => {
     await run(async () => {
-      await deleteRxDb13Records(status.mode);
-      setStatus(await getRxDb13DatabaseStatus());
+      await deleteRxDb13Records(copy.mode);
+      await onDeleted();
     });
     setIsConfirmingDelete(false);
   };
 
-  const deleteLabel = status.isCopied
+  const deleteLabel = copy.isCopied
     ? 'Delete old copy'
     : 'Delete older records';
-  const deleteWarning = status.isCopied
-    ? 'Every record in this old copy is already in Mere. Deleting it removes it from this device permanently.'
-    : 'These records are not in Mere and may be your only copy. Deleting them removes them permanently. You can cancel and download them first.';
 
   return (
     <li className="flex items-center py-4">
@@ -52,53 +58,29 @@ export function RxDb13DataSetting() {
         <h2 className="text-primary-800 dark:text-primary-200 text-lg leading-6">
           Records from before the update
         </h2>
-        {status.isCopied && (
-          <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-            An update to Mere left an older copy of your records on this device.
-            Mere tries to remove it on its own when it opens, or you can delete
-            it now. Only an older version of Mere needs it.
-          </p>
-        )}
-        {status.unprotected && (
-          <p
-            role="status"
-            className="pt-2 text-sm text-red-500 dark:text-red-400"
+        <OldCopyDescription copy={copy} />
+        <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
+          {copy.mode === 'encrypted' && (
+            <input
+              type="password"
+              autoComplete="off"
+              aria-label="Password from the older version"
+              placeholder="Password from the older version"
+              className="mt-2 block w-full rounded-md border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-900"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            className="mt-2 underline disabled:opacity-50"
+            onClick={() => run(() => downloadRxDb13Records(credentials))}
           >
-            Your password does not protect this older copy. Anyone who can read
-            the files on this device can read it until it is deleted.
-          </p>
-        )}
-        {!status.isCopied && (
-          <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
-            <p role="status">
-              These records are from before the update and were not copied into
-              Mere. They may be your only copy. To bring them back, download
-              them below and import the file as a backup. Importing replaces the
-              records you see now. Deleting the older records removes them
-              permanently.
-            </p>
-            {status.mode === 'encrypted' && (
-              <input
-                type="password"
-                autoComplete="off"
-                aria-label="Password from the older version"
-                placeholder="Password from the older version"
-                className="mt-2 block w-full rounded-md border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-900"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              className="mt-2 underline disabled:opacity-50"
-              onClick={() => run(() => downloadRxDb13Records(credentials))}
-            >
-              Download older records
-            </button>
-            <p>The downloaded file is not protected with a password.</p>
-          </div>
-        )}
+            Download older records
+          </button>
+          <p>The downloaded file is not protected with a password.</p>
+        </div>
         {errorMessage && (
           <p
             role="alert"
@@ -124,7 +106,7 @@ export function RxDb13DataSetting() {
       >
         <ModalHeader
           title={deleteLabel}
-          subtitle={deleteWarning}
+          subtitle={getDeleteWarning(copy)}
           setClose={setIsConfirmingDelete}
         />
         <div className="m-4 flex justify-end">
@@ -139,7 +121,7 @@ export function RxDb13DataSetting() {
             type="button"
             disabled={busy}
             className="ml-3 inline-flex justify-center rounded-md border border-red-300 bg-red-500 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-600 disabled:opacity-50 dark:border-red-700"
-            onClick={deleteOldCopy}
+            onClick={deleteCopy}
           >
             Delete permanently
           </button>
@@ -147,4 +129,65 @@ export function RxDb13DataSetting() {
       </Modal>
     </li>
   );
+}
+
+function OldCopyDescription({ copy }: { copy: RxDb13Copy }) {
+  if (copy.isCopied) {
+    return (
+      <>
+        <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
+          An update to Mere left older records on this device. Mere tries to
+          remove them on its own when it opens, or you can delete them now. Only
+          an older version of Mere needs them.
+        </p>
+        {copy.isUnprotected && <UnprotectedWarning />}
+      </>
+    );
+  }
+  if (copy.isUnprotected) {
+    return (
+      <>
+        <p
+          role="status"
+          className="pt-2 text-sm text-gray-800 dark:text-gray-200"
+        >
+          This copy was left on your device when you turned on a password in an
+          older version of Mere. It usually holds older versions of the records
+          you already see, though Mere has not compared them. If you download
+          and import it as a backup, it will replace the newer records you see
+          now.
+        </p>
+        <UnprotectedWarning />
+      </>
+    );
+  }
+  return (
+    <p role="status" className="pt-2 text-sm text-gray-800 dark:text-gray-200">
+      These older records were never copied into Mere, or they changed in an
+      older version of Mere after the update. Any records or changes here are
+      not shown in Mere, and this may be your only copy. To bring them back,
+      download them below and import the file as a backup. Importing replaces
+      the records you see now. This notice stays until you delete them, which
+      removes them permanently.
+    </p>
+  );
+}
+
+function UnprotectedWarning() {
+  return (
+    <p role="status" className="pt-2 text-sm text-red-500 dark:text-red-400">
+      Your password does not protect these older records. Anyone who can read
+      the files on this device can read them until they are deleted.
+    </p>
+  );
+}
+
+function getDeleteWarning(copy: RxDb13Copy): string {
+  if (copy.isCopied) {
+    return 'These older records were copied at the update, though this copy may still have any that could not be read. Deleting it removes it permanently.';
+  }
+  if (copy.isUnprotected) {
+    return 'These records have no password and usually match older versions of what is in Mere, though Mere has not compared them. Deleting removes them permanently, or you can cancel and download them first.';
+  }
+  return 'Mere has not compared these records with what you see now, and they may be your only copy. Deleting removes them permanently, or you can cancel and download them first.';
 }

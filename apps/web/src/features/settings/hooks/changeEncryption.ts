@@ -1,4 +1,8 @@
-import { copyInto, type CopyBatch } from '../../../storage/copyInto';
+import {
+  copyInto,
+  splitIntoBatches,
+  type CopyBatch,
+} from '../../../storage/copyInto';
 import {
   closeDatabase,
   damagedRecordCount,
@@ -13,14 +17,12 @@ import {
   finishSwitch,
   SwitchUndoneError,
 } from '../../../storage/openDatabase';
-import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
+import { getRxDb13Copies } from '../../../storage/recovery';
 import type { DatabaseCredentials } from '../../../storage/storageState';
 import {
   OtherTabsOpenError,
   withExclusiveTabLock,
 } from '../../../storage/tabLock';
-
-const BATCH_SIZE = 500;
 
 const UNSAFE_CHANGE_MESSAGES = {
   damaged:
@@ -39,16 +41,18 @@ class UnsafeChangeError extends Error {
 async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
   for (const [collection, col] of Object.entries(db.collections)) {
     const docs = (await col.find().exec()).map((doc) => doc.toMutableJSON());
-    for (let i = 0; i < docs.length; i += BATCH_SIZE) {
-      yield { collection, docs: docs.slice(i, i + BATCH_SIZE) };
+    for (const batch of splitIntoBatches(docs)) {
+      yield { collection, docs: batch };
     }
   }
 }
 
 async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
   await assertIsCurrentDatabase(db);
-  const oldRecords = await getRxDb13DatabaseStatus();
-  if (encrypting && oldRecords && !oldRecords.isCopied) {
+  const oldCopies = await getRxDb13Copies();
+  // Turning encryption on will not auto-delete uncopied RxDB 13 records,
+  // leaving plain records behind while the user expects a password.
+  if (encrypting && oldCopies.some((copy) => !copy.isCopied)) {
     throw new UnsafeChangeError('uncopied');
   }
   // Pull in records another tab may have written before releasing its lock.
@@ -64,7 +68,8 @@ function assertNoDamagedRecords(db: AppDatabase) {
 
 async function deletePreviousDatabase(credentials: DatabaseCredentials) {
   await finishSwitch(credentials);
-  if ((await getRxDb13DatabaseStatus())?.unprotected) {
+  const oldCopies = await getRxDb13Copies();
+  if (oldCopies.some((copy) => copy.isUnprotected)) {
     throw new Error('the copy from before the update is still there');
   }
 }

@@ -39,8 +39,10 @@ async function migrateDocument(spec: CollectionSpec, from: number, doc: any) {
 }
 
 /**
- * Pass the newest schema version first when sharing `seenKeys` across versions,
- * because only the first document for each primary key is kept.
+ * Migrates `docs` from schema `from` to `spec.schema.version`, dropping deleted
+ * records, RxDB metadata fields, and duplicate primary keys. Pass the newest
+ * schema version first when sharing `seenKeys` across versions, because only
+ * the first document for each key is kept.
  */
 export async function migrateDocuments(
   spec: CollectionSpec,

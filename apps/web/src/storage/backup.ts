@@ -2,7 +2,7 @@
 
 import type { RxDatabase, RxDumpCollectionAny, RxDumpDatabaseAny } from 'rxdb';
 import type { CollectionSpec } from './collections';
-import { copyInto } from './copyInto';
+import { copyInto, splitIntoBatches } from './copyInto';
 import { migrateDocuments } from './migrateDocuments';
 import { streamRxDb13Records } from './rxDb13/reader';
 import hashVersions from './schemaHashVersions.json';
@@ -23,8 +23,6 @@ export class NotABackupError extends Error {
     this.name = 'NotABackupError';
   }
 }
-
-const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
 
@@ -77,8 +75,8 @@ export async function readBackup(
 
 function* batchesOf(records: BackupRecords) {
   for (const [collection, docs] of Object.entries(records)) {
-    for (let i = 0; i < docs.length; i += BATCH_SIZE) {
-      yield { collection, docs: docs.slice(i, i + BATCH_SIZE) };
+    for (const batch of splitIntoBatches(docs)) {
+      yield { collection, docs: batch };
     }
   }
 }
@@ -135,7 +133,7 @@ export async function exportRxDb13Backup(
 ): Promise<Blob> {
   const stream = await streamRxDb13Records(credentials, specs);
   const collections = new Map<string, any[]>();
-  for await (const { collection, docs } of stream.batches) {
+  for await (const { collection, docs } of stream) {
     const exportedDocs = collections.get(collection) ?? [];
     exportedDocs.push(...docs);
     collections.set(collection, exportedDocs);

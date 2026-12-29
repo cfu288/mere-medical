@@ -1,9 +1,5 @@
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
-import {
-  acquireSharedTabLock,
-  OtherTabsOpenError,
-  withExclusiveTabLock,
-} from './tabLock';
+import { OtherTabsOpenError, withExclusiveTabLock } from './tabLock';
 
 describe('withExclusiveTabLock', () => {
   beforeEach(() => {
@@ -41,10 +37,12 @@ describe('withExclusiveTabLock', () => {
   });
 
   it('if a tab already holds the shared lock, then it can still take the exclusive lock', async () => {
-    await acquireSharedTabLock();
+    jest.resetModules();
+    const newTab = await import('./tabLock');
+    await newTab.acquireSharedTabLock();
 
-    await expect(withExclusiveTabLock(async () => 'changed')).resolves.toBe(
-      'changed',
-    );
+    await expect(
+      newTab.withExclusiveTabLock(async () => 'changed', 20),
+    ).resolves.toBe('changed');
   });
 });

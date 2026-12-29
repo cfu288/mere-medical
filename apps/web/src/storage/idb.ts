@@ -46,6 +46,10 @@ export async function idbExists(name: string): Promise<boolean> {
   return idb !== undefined;
 }
 
+/**
+ * Deletes `name` without checking its contents; waits while another connection
+ * stays open.
+ */
 export function deleteIdb(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.deleteDatabase(name);

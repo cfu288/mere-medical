@@ -40,15 +40,15 @@ import {
   SwitchUndoneError,
   readEncryptionMode,
 } from '../../storage/openDatabase';
-import { EncryptionModeChangedError } from '../../storage/rxDb13/copyRxDb13Records';
 import {
-  getRxDb13DatabaseStatus,
+  getRxDb13Copies,
   hasUnprotectedCopy,
-  type RxDb13DatabaseStatus,
+  type RxDb13Copy,
 } from '../../storage/recovery';
-import type {
-  DatabaseCredentials,
-  EncryptionMode,
+import {
+  EncryptionModeChangedError,
+  type DatabaseCredentials,
+  type EncryptionMode,
 } from '../../storage/storageState';
 import {
   acquireSharedTabLock,
@@ -129,7 +129,7 @@ async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
 function getRecordWarnings(
   damagedCount: number,
   unprotectedCopy: boolean,
-  rxDb13Database: RxDb13DatabaseStatus | undefined,
+  rxDb13Copies: RxDb13Copy[],
 ): string[] {
   const warnings = [];
   if (damagedCount > 0) {
@@ -142,14 +142,17 @@ function getRecordWarnings(
       'Password protection is on, but Mere could not delete the old copy of your records that has no password. Close every Mere tab, then open Mere again to delete it.',
     );
   }
-  if (rxDb13Database?.unprotected) {
+  if (rxDb13Copies.some((copy) => copy.isUnprotected)) {
     warnings.push(
-      'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
+      'Older records on this device are not protected by your password. See "Records from before the update" in Settings.',
     );
   }
-  if (rxDb13Database && !rxDb13Database.isCopied) {
+  const hasRecordsNotShown = rxDb13Copies.some(
+    (copy) => !copy.isCopied && !copy.isUnprotected,
+  );
+  if (hasRecordsNotShown) {
     warnings.push(
-      'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
+      'Older records on this device are not shown here. See "Records from before the update" in Settings.',
     );
   }
   return warnings;
@@ -192,9 +195,9 @@ export function RxDbProvider(props: RxDbProviderProps) {
   };
 
   const showRecordWarnings = async (db: RxDatabase<DatabaseCollections>) => {
-    const rxDb13Database = await getRxDb13DatabaseStatus().catch((error) => {
+    const rxDb13Copies = await getRxDb13Copies().catch((error) => {
       console.error(error);
-      return undefined;
+      return [];
     });
     const unprotectedCopy = await hasUnprotectedCopy(db).catch((error) => {
       console.error(error);
@@ -203,7 +206,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
     const warnings = getRecordWarnings(
       damagedRecordCount(db),
       unprotectedCopy,
-      rxDb13Database,
+      rxDb13Copies,
     );
     if (!warnings.length) {
       return;

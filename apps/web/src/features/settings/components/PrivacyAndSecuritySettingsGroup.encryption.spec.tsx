@@ -14,7 +14,7 @@ import {
   finishSwitch,
   SwitchUndoneError,
 } from '../../../storage/openDatabase';
-import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
+import { getRxDb13Copies } from '../../../storage/recovery';
 import {
   OtherTabsOpenError,
   withExclusiveTabLock,
@@ -73,7 +73,7 @@ describe('encryption toggle', () => {
       .mocked(withExclusiveTabLock)
       .mockImplementation((operation) => operation());
     jest.mocked(damagedRecordCount).mockReturnValue(0);
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue(undefined);
+    jest.mocked(getRxDb13Copies).mockResolvedValue([]);
     jest.mocked(syncDatabase).mockImplementation(async () => {
       events.push('sync');
     });
@@ -223,11 +223,13 @@ describe('encryption toggle', () => {
   });
 
   it('if the RxDB 13 database has uncopied plain records, then encryption is blocked with an alert', async () => {
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      mode: 'plain',
-      isCopied: false,
-      unprotected: false,
-    });
+    jest.mocked(getRxDb13Copies).mockResolvedValue([
+      {
+        mode: 'plain',
+        isCopied: false,
+        isUnprotected: false,
+      },
+    ]);
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -238,9 +240,11 @@ describe('encryption toggle', () => {
 
   it('if the RxDB 13 database remains unprotected after encryption, then an alert warns the user', async () => {
     jest
-      .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValue({ mode: 'plain', isCopied: true, unprotected: true });
+      .mocked(getRxDb13Copies)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { mode: 'plain', isCopied: true, isUnprotected: true },
+      ]);
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -248,7 +252,7 @@ describe('encryption toggle', () => {
     );
   });
 
-  it('if a record changes in this tab during migration, then the change aborts and prompts to reload', async () => {
+  it('if a record changes in this tab during migration, then the encryption switch aborts and prompts to reload', async () => {
     let onChange = () => undefined as void;
     Object.assign(source, {
       $: {

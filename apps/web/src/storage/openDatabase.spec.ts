@@ -18,7 +18,7 @@ import { RxDb13PasswordError } from './rxDb13/reader';
 import { oldTabsMayBeOpen, waitForNoOldTabs } from './oldTabs';
 import {
   deleteRxDb13Records,
-  getRxDb13DatabaseStatus,
+  getRxDb13Copies,
   startEmpty,
   hasUnprotectedCopy,
 } from './recovery';
@@ -30,7 +30,6 @@ import {
   flushDatabase,
 } from './database';
 import {
-  EncryptionModeChangedError,
   UpdateFailedError,
   type OpeningStep,
 } from './rxDb13/copyRxDb13Records';
@@ -50,6 +49,7 @@ import {
   WrongPasswordError,
 } from './rowStore';
 import {
+  EncryptionModeChangedError,
   readStorageState,
   UnknownStorageStateError,
   type DatabaseCredentials,
@@ -130,7 +130,7 @@ describe('opening the app database', () => {
     jest.restoreAllMocks();
   });
 
-  it('when a user turns off encryption after upgrading an encrypted database, then no previous-release data remains', async () => {
+  it('when a user turns off encryption after copying encrypted RxDB 13 records, then no RxDB 13 records remain', async () => {
     await rxDb13EncryptedFile('correct horse', {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
@@ -142,7 +142,7 @@ describe('opening the app database', () => {
     await plain.close();
     await close(await start());
 
-    expect(await getRxDb13DatabaseStatus()).toBeUndefined();
+    expect(await getRxDb13Copies()).toEqual([]);
   });
 
   it('if no database exists on a new install, then an empty plain database starts in the ready phase', async () => {
@@ -200,12 +200,12 @@ describe('opening the app database', () => {
     expect(await readEncryptionMode(false)).toBe('plain');
   });
 
-  describe('with unencrypted data from before the upgrade', () => {
+  describe('with unencrypted RxDB 13 records', () => {
     beforeEach(() =>
       rxDb13PlainCollection('user_documents', 0, [{ id: 'a', name: 'Ada' }]),
     );
 
-    it('if unencrypted previous-release data exists, then the data is migrated once and deleted on the next start', async () => {
+    it('if unencrypted RxDB 13 records exist, then the records are copied once and deleted on the next start', async () => {
       const old = rxDb13DexieIdb('user_documents', 0);
       const db = await start();
       expect(await names(db)).toEqual(['Ada (migrated)']);
@@ -236,7 +236,7 @@ describe('opening the app database', () => {
       });
     });
 
-    it('if copying fails twice, then an UpdateFailedError is thrown and the RxDB 13 database is kept', async () => {
+    it('if copying fails twice, then an UpdateFailedError is thrown and the RxDB 13 records are kept', async () => {
       jest.mocked(copyInto).mockRejectedValue(new Error('disk is full'));
 
       await expect(start()).rejects.toThrow('disk is full');
@@ -261,14 +261,16 @@ describe('opening the app database', () => {
       await startEmpty('plain');
 
       expect(await names(await start())).toEqual([]);
-      expect(await getRxDb13DatabaseStatus()).toMatchObject({
-        mode: 'plain',
-        isCopied: false,
-      });
+      expect(await getRxDb13Copies()).toMatchObject([
+        {
+          mode: 'plain',
+          isCopied: false,
+        },
+      ]);
       jest.mocked(indexedDB.open).mockRestore();
     });
 
-    it('when a user chooses to start with no records after a failed copy, then Mere opens empty and the RxDB 13 database is kept', async () => {
+    it('when a user chooses to start with no records after a failed copy, then Mere opens empty and the RxDB 13 records are kept', async () => {
       jest.mocked(copyInto).mockRejectedValueOnce(new Error('disk is full'));
       await expect(start()).rejects.toThrow('disk is full');
 
@@ -324,7 +326,7 @@ describe('opening the app database', () => {
     expect(await names(await start())).toEqual(['Ada']);
   });
 
-  it('if the previous release switches to plain during an unfinished copy, then the next start migrates plain data', async () => {
+  it('if the previous release switches to plain during an unfinished copy, then the next start copies the plain RxDB 13 records', async () => {
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'a', name: 'Ada' },
     ]);
@@ -369,7 +371,7 @@ describe('opening the app database', () => {
     expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
   });
 
-  it('if the previous release turns on a password while the app waits on the first attempt, then EncryptionModeChangedError is thrown and the next start uses the encrypted data', async () => {
+  it('if the previous release turns on a password while the app waits on the first attempt, then EncryptionModeChangedError is thrown and the next start copies the encrypted RxDB 13 records', async () => {
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'a', name: 'Ada' },
     ]);
@@ -402,55 +404,46 @@ describe('opening the app database', () => {
       'user_documents-0': [{ id: 'a', name: 'Ada' }],
     });
     await saveStorageState({ mode: 'encrypted', slot: 0, phase: 'ready' });
-    expect(await getRxDb13DatabaseStatus()).toMatchObject({
-      mode: 'encrypted',
-      isCopied: false,
-    });
+    expect(await getRxDb13Copies()).toEqual([
+      { mode: 'encrypted', isCopied: false, isUnprotected: false },
+      { mode: 'plain', isCopied: false, isUnprotected: true },
+    ]);
 
     await deleteRxDb13Records('encrypted');
 
-    expect(await getRxDb13DatabaseStatus()).toMatchObject({
-      mode: 'plain',
-      isCopied: false,
-    });
-  });
-
-  it('if both RxDB 13 databases exist and the encrypted one was copied before, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
-    await rxDb13PlainCollection('user_documents', 0, [
-      { id: 'x', name: 'Leftover' },
+    expect(await getRxDb13Copies()).toEqual([
+      { mode: 'plain', isCopied: false, isUnprotected: true },
     ]);
-    await rxDb13EncryptedFile('pw', {
-      'user_documents-0': [{ id: 'a', name: 'Ada' }],
-    });
-    await saveStorageState({
-      mode: 'encrypted',
-      slot: 0,
-      phase: 'ready',
-      rxDb13Database: {
-        mode: 'encrypted',
-        fingerprint: { file: 'before the rollback' },
-      },
-    });
-
-    expect(await getRxDb13DatabaseStatus()).toMatchObject({
-      mode: 'encrypted',
-      isCopied: false,
-    });
   });
 
-  it('if the previous release saves records after Mere started empty, then getRxDb13DatabaseStatus offers plain mode', async () => {
+  it('if an older-version tab removes the password while the new tab shows the password screen, then the next start copies the plain RxDB 13 records instead of starting empty', async () => {
+    await rxDb13PlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+
+    await expect(start('pw')).rejects.toBeInstanceOf(
+      EncryptionModeChangedError,
+    );
+
+    expect(await readEncryptionMode(true)).toBe('plain');
+    expect(await names(await start())).toEqual(['Ada (migrated)']);
+  });
+
+  it('if the previous release saves records after Mere started empty, then getRxDb13Copies offers plain mode', async () => {
     await close(await start());
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'r', name: 'Rollback' },
     ]);
 
-    expect(await getRxDb13DatabaseStatus()).toMatchObject({
-      mode: 'plain',
-      isCopied: false,
-    });
+    expect(await getRxDb13Copies()).toMatchObject([
+      {
+        mode: 'plain',
+        isCopied: false,
+      },
+    ]);
   });
 
-  describe('the copy from before the upgrade, later on', () => {
+  describe('RxDB 13 records after copying', () => {
     const old = rxDb13DexieIdb('user_documents', 0);
 
     beforeEach(() =>
@@ -461,7 +454,7 @@ describe('opening the app database', () => {
       jest.mocked(oldTabsMayBeOpen).mockResolvedValue(false);
     });
 
-    it('if the previous release writes to the RxDB 13 database after migration, then the RxDB 13 database is kept', async () => {
+    it('if the previous release writes to the RxDB 13 records after copying, then the RxDB 13 records are kept', async () => {
       await close(await start());
       await rxDb13PlainCollection('user_documents', 0, [
         { id: 'b', name: 'only here' },
@@ -472,7 +465,7 @@ describe('opening the app database', () => {
       expect(await idbExists(old)).toBe(true);
     });
 
-    it('if the copied database has damaged records, then the RxDB 13 database is kept', async () => {
+    it('if the copied database has damaged records, then the RxDB 13 records are kept', async () => {
       await close(await start());
       jest.mocked(damagedRecordCount).mockReturnValueOnce(1);
 
@@ -481,7 +474,7 @@ describe('opening the app database', () => {
       expect(await idbExists(old)).toBe(true);
     });
 
-    it('if the RxDB 13 database cannot be read, then it is kept', async () => {
+    it('if the RxDB 13 records cannot be read, then the RxDB 13 records are kept', async () => {
       await saveStorageState({
         mode: 'plain',
         slot: 0,
@@ -509,7 +502,7 @@ describe('opening the app database', () => {
       expect(await idbExists(old)).toBe(true);
     });
 
-    it('if all migrated records are deleted, then the RxDB 13 database is kept', async () => {
+    it('if all copied records are deleted, then the RxDB 13 records are kept', async () => {
       const db = await start();
       await db.user_documents.find().remove();
       await close(db);
@@ -520,14 +513,14 @@ describe('opening the app database', () => {
     });
   });
 
-  describe('with encrypted data from before the upgrade', () => {
+  describe('with encrypted RxDB 13 records', () => {
     beforeEach(() =>
       rxDb13EncryptedFile('correct horse', {
         'user_documents-0': [{ id: 'a', name: 'Ada' }],
       }),
     );
 
-    it('if an encrypted previous-release database is opened with a wrong password, then no new database is created', async () => {
+    it('if encrypted RxDB 13 records are opened with a wrong password, then no new database is created', async () => {
       await expect(start('wrong')).rejects.toBeInstanceOf(RxDb13PasswordError);
 
       expect(await readStorageState()).toBeUndefined();
@@ -536,7 +529,7 @@ describe('opening the app database', () => {
       );
     });
 
-    it('if an encrypted previous-release database is migrated, then only the same password opens the new rows', async () => {
+    it('if encrypted RxDB 13 records are copied, then only the same password opens the new rows', async () => {
       const db = await start('correct horse');
       expect(await names(db)).toEqual(['Ada (migrated)']);
       await close(db);
@@ -547,7 +540,7 @@ describe('opening the app database', () => {
       ]);
     });
 
-    it('if an encrypted previous-release database is migrated, then the old file is deleted on the next start', async () => {
+    it('if encrypted RxDB 13 records are copied, then the old file is deleted on the next start', async () => {
       await close(await start('correct horse'));
       expect(await rxDb13LokiFileExists()).toBe(true);
 
@@ -728,8 +721,8 @@ describe('opening the app database', () => {
       expect(await names(await start())).toEqual(['Ada']);
     });
 
-    describe('with unencrypted data from before the upgrade still on the device', () => {
-      async function encryptAfterUpgrade() {
+    describe('with unencrypted RxDB 13 records still on the device', () => {
+      async function encryptAfterUpdate() {
         const plain = await start();
         const target: any = await createOtherModeDatabase({
           mode: 'encrypted',
@@ -741,11 +734,11 @@ describe('opening the app database', () => {
         await target.close();
       }
 
-      it('if a previous-release tab may be open after encryption, then the RxDB 13 database is kept until that tab closes', async () => {
+      it('if a previous-release tab may be open after encryption, then the RxDB 13 records are kept until that tab closes', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
-        await encryptAfterUpgrade();
+        await encryptAfterUpdate();
         jest.mocked(oldTabsMayBeOpen).mockResolvedValueOnce(true);
 
         const db = await start('pw');
@@ -758,11 +751,11 @@ describe('opening the app database', () => {
         );
       });
 
-      it('if the previous release edits a record after encryption, then the RxDB 13 database is kept', async () => {
+      it('if the previous release edits a record after encryption, then the RxDB 13 records are kept', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada', _meta: { lwt: 1 } },
         ]);
-        await encryptAfterUpgrade();
+        await encryptAfterUpdate();
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada, edited during a rollback', _meta: { lwt: 2 } },
         ]);
@@ -772,11 +765,11 @@ describe('opening the app database', () => {
         expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
       });
 
-      it('if deleting the RxDB 13 database is interrupted, then a later start finishes the deletion', async () => {
+      it('if deleting the RxDB 13 records is interrupted, then a later start finishes the deletion', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
-        await encryptAfterUpgrade();
+        await encryptAfterUpdate();
         const realDelete = indexedDB.deleteDatabase.bind(indexedDB);
         const spy = jest
           .spyOn(indexedDB, 'deleteDatabase')
@@ -795,11 +788,11 @@ describe('opening the app database', () => {
         expect(await rxDb13PlainDatabases()).toEqual([]);
       });
 
-      it('if only part of the RxDB 13 database remains after encryption, then getRxDb13DatabaseStatus reports the database', async () => {
+      it('if only part of the RxDB 13 records remain after encryption, then getRxDb13Copies reports the plain copy', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
-        await encryptAfterUpgrade();
+        await encryptAfterUpdate();
         await deleteIdb(RXDB13_DEXIE_INTERNAL_IDB);
         await saveStorageState({
           mode: 'encrypted',
@@ -807,12 +800,14 @@ describe('opening the app database', () => {
           phase: 'ready',
         });
 
-        expect(await getRxDb13DatabaseStatus()).toMatchObject({
-          unprotected: true,
-        });
+        expect(await getRxDb13Copies()).toMatchObject([
+          {
+            isUnprotected: true,
+          },
+        ]);
       });
 
-      it('if only empty RxDB 13 databases remain after encryption, then getRxDb13DatabaseStatus ignores them', async () => {
+      it('if only empty RxDB 13 databases remain after encryption, then getRxDb13Copies ignores them', async () => {
         await rxDb13PlainCollection('user_documents', 0, []);
         await saveStorageState({
           mode: 'encrypted',
@@ -820,10 +815,10 @@ describe('opening the app database', () => {
           phase: 'ready',
         });
 
-        expect(await getRxDb13DatabaseStatus()).toBeUndefined();
+        expect(await getRxDb13Copies()).toEqual([]);
       });
 
-      it('if the RxDB 13 database was never migrated, then encryption keeps the database as unprotected', async () => {
+      it('if RxDB 13 records were never copied, then encryption keeps the RxDB 13 records as unprotected', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
@@ -833,9 +828,11 @@ describe('opening the app database', () => {
           phase: 'ready',
         });
         const plain = await start();
-        expect(await getRxDb13DatabaseStatus()).toMatchObject({
-          unprotected: false,
-        });
+        expect(await getRxDb13Copies()).toMatchObject([
+          {
+            isUnprotected: false,
+          },
+        ]);
         const target: any = await createOtherModeDatabase({
           mode: 'encrypted',
           password: 'pw',
@@ -847,9 +844,11 @@ describe('opening the app database', () => {
         await start('pw');
 
         expect(await idbExists(rxDb13DexieIdb('user_documents', 0))).toBe(true);
-        expect(await getRxDb13DatabaseStatus()).toMatchObject({
-          unprotected: true,
-        });
+        expect(await getRxDb13Copies()).toMatchObject([
+          {
+            isUnprotected: true,
+          },
+        ]);
       });
     });
 

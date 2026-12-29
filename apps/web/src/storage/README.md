@@ -82,19 +82,22 @@ Any interruption leaves a complete database on disk (the active one,
   copies RxDB 13 data and leaves the original untouched so a rollback still
   finds it. `deleteRxDb13DatabaseIfSafe` (`rxDb13/copyRxDb13Records.ts`) deletes
   it on the first start after the copy (or as part of an encryption change) if
-  unchanged, no previous-release tab is open, and the new database opens with
-  records and none damaged. The copy records a fingerprint mapping each old
+  unchanged, no RxDB 13 tab may be open, and the reopened database has at least
+  one record and none damaged. The copy records a fingerprint mapping each old
   database to a summary. If a condition fails or an old database is unreadable,
   it is kept with no time limit until it passes or the user deletes it in
   Settings. A rollback after that start finds no records. After the update, the
-  new database is always the one used. If an older version changed the old copy
-  during a rollback, it is kept, the app tells the user at startup (and also
-  warns when an old copy is not protected by the password), and Settings can
-  download it as a backup file to import.
+  new database is always the one used. If an older version left a plain copy
+  behind when a password was set, or changed an old copy during a rollback,
+  any such copy is kept, the app warns the user at startup (and warns when
+  an old copy has no password), and Settings can download it as a backup file to
+  import.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
   copies records to the other mode's database (`copyInto` checks each record),
   aborts if any write happened during the copy, commits, and finishes via
-  `finishSwitch`.
+  `finishSwitch`. Removing a password creates a plain `mere_db_v2` database on
+  disk while the change runs; if interrupted, it stays on disk until the change
+  finishes or the next unlock deletes it.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
   writes the backup into the inactive slot, verifies, and commits.
 
@@ -103,9 +106,11 @@ Any interruption leaves a complete database on disk (the active one,
 Every tab holds a shared Web Lock (`tabLock.ts`); changing the active DB takes
 it exclusively and reloads other tabs. Encrypted tabs are equal peers that take
 a write lock and catch up from rows by sequence number. `oldTabs.ts` detects
-previous-release tabs (`waitForNoOldTabs`) so the user can close them before
-copying. It stops waiting after 8 unanswered counts and relies on the
-post-copy fingerprint comparison to catch changes made by an old tab.
+RxDB 13 tabs (`waitForNoOldTabs`) so the user can close them before copying.
+Without a service worker it returns at once; otherwise it stops waiting after 8
+unanswered counts and relies on the post-copy fingerprint comparison to catch
+changes made by an old tab. `oldTabsMayBeOpen` returns `false` without a service
+worker and `true` when the service worker does not answer.
 
 ## Upgrading RxDB
 

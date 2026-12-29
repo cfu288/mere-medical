@@ -43,7 +43,10 @@ export async function downloadRxDb13Records(
   setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-/** Gives up on copying RxDB 13 records; reload to open an empty database. */
+/**
+ * Deletes any unfinished slot 0 copy and marks startup ready; does nothing
+ * unless a copy is pending. Reload to open an empty database.
+ */
 export async function startEmpty(mode: EncryptionMode): Promise<void> {
   await withExclusiveTabLock(async () => {
     const state = await readStorageState();
@@ -87,53 +90,39 @@ export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
   );
 }
 
-export type RxDb13DatabaseStatus = {
+/**
+ * Remaining RxDB 13 copy on disk. Both `plain` and `encrypted` can exist when
+ * an older version of Mere left the plain copy behind after enabling a password.
+ * `isCopied` is true when this copy was copied into Mere and has not changed
+ * since; `isUnprotected` is true when `mode` is `'plain'` while Mere uses
+ * encryption.
+ */
+export type RxDb13Copy = {
   mode: EncryptionMode;
   isCopied: boolean;
-  unprotected: boolean;
+  isUnprotected: boolean;
 };
 
 /**
- * Reports leftover RxDB 13 records on disk, or `undefined` when storage is
- * uninitialized or none exist.
- *
- * When both plain and encrypted copies exist, `mode` picks an uncopied or
- * modified one (preferring the copied or current mode as likely newest),
- * `isCopied` is `true` only when no uncopied or modified copy remains, and
- * `unprotected` is `true` whenever a plain copy remains while encrypted.
+ * Returns remaining RxDB 13 copies (plain, encrypted, or both), or `[]` before
+ * initial startup saves storage state.
  */
-export async function getRxDb13DatabaseStatus(): Promise<
-  RxDb13DatabaseStatus | undefined
-> {
+export async function getRxDb13Copies(): Promise<RxDb13Copy[]> {
   const state = await readStorageState();
   if (!state) {
-    return undefined;
+    return [];
   }
   const copiedDatabase =
     state.phase === 'copying' ? undefined : state.rxDb13Database;
-  const modesOnDevice: EncryptionMode[] = [];
-  for (const mode of ['plain', 'encrypted'] as const) {
+  const copies: RxDb13Copy[] = [];
+  for (const mode of ['encrypted', 'plain'] as const) {
     if (await rxDb13HasRecords(mode)) {
-      modesOnDevice.push(mode);
+      const isCopied =
+        copiedDatabase?.mode === mode &&
+        (await rxDb13DatabaseUnchanged(copiedDatabase));
+      const isUnprotected = mode === 'plain' && state.mode === 'encrypted';
+      copies.push({ mode, isCopied, isUnprotected });
     }
   }
-  if (!modesOnDevice.length) {
-    return undefined;
-  }
-  const unchangedMode =
-    copiedDatabase &&
-    modesOnDevice.includes(copiedDatabase.mode) &&
-    (await rxDb13DatabaseUnchanged(copiedDatabase))
-      ? copiedDatabase.mode
-      : undefined;
-  const uncopiedModes = modesOnDevice.filter((mode) => mode !== unchangedMode);
-  const likelyNewestMode = copiedDatabase?.mode ?? state.mode;
-  const uncopiedMode = uncopiedModes.includes(likelyNewestMode)
-    ? likelyNewestMode
-    : uncopiedModes[0];
-  return {
-    mode: uncopiedMode ?? modesOnDevice[0],
-    isCopied: uncopiedMode === undefined,
-    unprotected: state.mode === 'encrypted' && modesOnDevice.includes('plain'),
-  };
+  return copies;
 }

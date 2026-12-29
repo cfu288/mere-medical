@@ -3,7 +3,6 @@ import {
   rxDb13EncryptedFile,
   rxDb13PlainCollection,
 } from '../../test-utils/rxDb13StorageFixtures';
-import { rxDb13LokiSignature } from './names';
 import { RxDb13PasswordError, streamRxDb13Records } from './reader';
 import type { CollectionSpec } from '../collections';
 import type { DatabaseCredentials } from '../storageState';
@@ -23,7 +22,7 @@ const specs: Record<string, CollectionSpec> = {
 async function read(credentials: DatabaseCredentials = { mode: 'plain' }) {
   const stream = await streamRxDb13Records(credentials, specs, 2);
   const docs: Doc[] = [];
-  for await (const batch of stream.batches) {
+  for await (const batch of stream) {
     docs.push(...batch.docs);
   }
   return docs;
@@ -115,11 +114,5 @@ describe('reading data from before the upgrade', () => {
         ).rejects.toBeInstanceOf(RxDb13PasswordError);
       },
     );
-
-    it('if an encrypted file is decrypted, then the returned stream includes the file signature', async () => {
-      const stream = await streamRxDb13Records(source, specs);
-
-      expect(stream.signature).toBe(await rxDb13LokiSignature());
-    });
   });
 });

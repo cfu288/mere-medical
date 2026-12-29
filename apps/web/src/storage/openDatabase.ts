@@ -16,12 +16,12 @@ import {
 import {
   copyRxDb13Records,
   rxDb13HasRecords,
-  EncryptionModeChangedError,
   deleteRxDb13DatabaseIfSafe,
   type OnProgress,
 } from './rxDb13/copyRxDb13Records';
 import { WrongPasswordError } from './rowStore';
 import {
+  EncryptionModeChangedError,
   readStorageState,
   updateStorageState,
   type DatabaseCredentials,
@@ -102,7 +102,10 @@ async function openFromStorageState(
 
   switch (state?.phase) {
     case undefined: {
-      if (await rxDb13HasRecords(mode)) {
+      const hasRxDb13Records =
+        (await rxDb13HasRecords('plain')) ||
+        (await rxDb13HasRecords('encrypted'));
+      if (hasRxDb13Records) {
         return copyRxDb13Records(credentials, state, onProgress);
       }
       const db = await openDatabaseInSlot(0, credentials);
@@ -184,6 +187,10 @@ export async function createOtherModeDatabase(
   return openDatabaseInSlot(0, credentials);
 }
 
+/**
+ * Throws if saved storage state points to a different database than `db`;
+ * passes when no state is saved yet.
+ */
 export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   const state = await readStorageState();
   if (state && databaseNameOf(state) !== db.name) {

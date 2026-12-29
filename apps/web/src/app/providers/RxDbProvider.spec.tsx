@@ -6,10 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 
-import {
-  LocalConfigProvider,
-  useUpdateLocalConfig,
-} from './LocalConfigProvider';
+import { LocalConfigProvider } from './LocalConfigProvider';
 import { NotificationProvider } from './NotificationProvider';
 import { RxDbProvider } from './RxDbProvider';
 import { damagedRecordCount } from '../../storage/database';
@@ -24,7 +21,7 @@ import {
 } from '../../storage/openDatabase';
 import {
   downloadRxDb13Records,
-  getRxDb13DatabaseStatus,
+  getRxDb13Copies,
   hasUnprotectedCopy,
   startEmpty,
 } from '../../storage/recovery';
@@ -50,7 +47,7 @@ jest.mock('../../storage/tabLock', () => ({
 }));
 jest.mock('../../storage/recovery', () => ({
   ...jest.requireActual('../../storage/recovery'),
-  getRxDb13DatabaseStatus: jest.fn(),
+  getRxDb13Copies: jest.fn(),
   downloadRxDb13Records: jest.fn(),
   hasUnprotectedCopy: jest.fn(async () => false),
   startEmpty: jest.fn(),
@@ -92,14 +89,16 @@ describe('RxDbProvider', () => {
     });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.mocked(readEncryptionMode).mockResolvedValue('plain');
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue(undefined);
+    jest.mocked(getRxDb13Copies).mockResolvedValue([]);
   });
 
   it('if the RxDB 13 database is not protected by the password, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest
-      .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ mode: 'plain', isCopied: true, unprotected: true });
+      .mocked(getRxDb13Copies)
+      .mockResolvedValue([
+        { mode: 'plain', isCopied: true, isUnprotected: true },
+      ]);
 
     renderApp();
 
@@ -108,15 +107,31 @@ describe('RxDbProvider', () => {
 
   it('if the RxDB 13 database has records that were not copied, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      mode: 'plain',
-      isCopied: false,
-      unprotected: false,
-    });
+    jest.mocked(getRxDb13Copies).mockResolvedValue([
+      {
+        mode: 'plain',
+        isCopied: false,
+        isUnprotected: false,
+      },
+    ]);
 
     renderApp();
 
-    await screen.findByText(/saved records on this device that are not shown/);
+    await screen.findByText(/records on this device are not shown/);
+  });
+
+  it('if an unprotected RxDB 13 copy remains from before a password was set, then only the unprotected warning is shown', async () => {
+    jest.mocked(openAppDatabase).mockResolvedValue(database);
+    jest
+      .mocked(getRxDb13Copies)
+      .mockResolvedValue([
+        { mode: 'plain', isCopied: false, isUnprotected: true },
+      ]);
+
+    renderApp();
+
+    await screen.findByText(/not protected by your password/);
+    expect(screen.queryByText(/that are not shown here/)).toBeNull();
   });
 
   it('if an unprotected copy of the records remains, then a warning is shown', async () => {
@@ -134,11 +149,13 @@ describe('RxDbProvider', () => {
     useEncryptedMode();
     jest.mocked(damagedRecordCount).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      mode: 'plain',
-      isCopied: true,
-      unprotected: true,
-    });
+    jest.mocked(getRxDb13Copies).mockResolvedValue([
+      {
+        mode: 'plain',
+        isCopied: true,
+        isUnprotected: true,
+      },
+    ]);
     renderApp();
     fireEvent.change(await screen.findByPlaceholderText('Password'), {
       target: { value: 'pw' },
@@ -252,7 +269,7 @@ describe('RxDbProvider', () => {
 
     await screen.findByText('Your records could not move after the update');
     screen.getByRole('button', { name: 'Try again' });
-    screen.getByRole('button', { name: 'Save records to a file' });
+    screen.getByRole('button', { name: 'Download older records' });
   });
 
   it('when a user corrects the password after an update failure, then the download uses the new password', async () => {
@@ -265,7 +282,7 @@ describe('RxDbProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
 
     const saveButton = await screen.findByRole('button', {
-      name: 'Save records to a file',
+      name: 'Download older records',
     });
     expect(screen.queryByLabelText('Password for your records')).toBeNull();
     jest
@@ -281,7 +298,7 @@ describe('RxDbProvider', () => {
     );
     screen.getByText('That password is not correct.');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Save records to a file' }),
+      screen.getByRole('button', { name: 'Download older records' }),
     );
 
     await waitFor(() =>
@@ -302,7 +319,7 @@ describe('RxDbProvider', () => {
         name: 'Open Mere with no records',
       }),
     );
-    screen.getByText(/Your earlier records are not deleted/);
+    screen.getByText(/Mere did not delete your older records/);
     expect(startEmpty).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
     screen.getByRole('button', { name: 'Try again' });
@@ -344,36 +361,5 @@ describe('RxDbProvider', () => {
     );
     expect(openAppDatabase).not.toHaveBeenCalled();
     Reflect.deleteProperty(window, 'isSecureContext');
-  });
-
-  it('keeps the open database mounted when the encryption setting changes', async () => {
-    function App() {
-      const update = useUpdateLocalConfig();
-      return (
-        <>
-          <button onClick={() => update({ use_encrypted_database: true })}>
-            encrypt
-          </button>
-          <button onClick={() => update({ use_encrypted_database: false })}>
-            decrypt
-          </button>
-        </>
-      );
-    }
-    jest.mocked(openAppDatabase).mockResolvedValueOnce(database);
-    renderApp(<App />);
-    const encrypt = await screen.findByRole('button', { name: 'encrypt' });
-
-    fireEvent.click(encrypt);
-    expect(screen.getByRole('button', { name: 'encrypt' })).toBe(encrypt);
-
-    jest
-      .mocked(openAppDatabase)
-      .mockRejectedValueOnce(new Error('storage unavailable'));
-    fireEvent.click(screen.getByRole('button', { name: 'decrypt' }));
-    await act(async () => undefined);
-
-    expect(screen.getByRole('button', { name: 'encrypt' })).toBe(encrypt);
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // Reads RxDB 13 data directly; newer Dexie can break stores for the old release.
 
 import type { CollectionSpec } from '../collections';
-import type { CopyBatch } from '../copyInto';
+import { COPY_BATCH_SIZE, splitIntoBatches, type CopyBatch } from '../copyInto';
 import { awaitRequest, idbExists, openExistingIdb } from '../idb';
 import { migrateDocuments } from '../migrateDocuments';
 import type { DatabaseCredentials } from '../storageState';
@@ -11,18 +11,11 @@ import {
   RXDB13_DOCS_STORE,
   rxDb13DexieIdb,
   rxDb13LokiFile,
-  rxDb13LokiSignatureOf,
 } from './names';
-
-export type RxDb13Stream = {
-  batches: AsyncGenerator<CopyBatch>;
-  /** Present for encrypted reads to detect a later save by an old tab. */
-  signature?: string;
-};
 
 export class RxDb13PasswordError extends Error {
   constructor() {
-    super('wrong password for the data from before the upgrade');
+    super('wrong password for the data from before the update');
     this.name = 'RxDb13PasswordError';
   }
 }
@@ -33,8 +26,6 @@ const SYLVIE_IV_BYTES = 12;
 const SYLVIE_HEADER_BYTES = SYLVIE_SALT_BYTES + SYLVIE_IV_BYTES;
 const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
 const INTERNAL_PAGE_SIZE = 1000;
-const COPY_BATCH_SIZE = 500;
-
 /**
  * RxDB 13 Dexie encoded a leading "|" in a field name or dot-separated part as
  * "__".
@@ -91,12 +82,10 @@ async function* dexiePages(
   }
 }
 
-async function decryptLokiFile(
-  password: string,
-): Promise<{ loki: any; signature: string }> {
+async function decryptLokiFile(password: string): Promise<any> {
   const file = await rxDb13LokiFile();
   if (file === undefined) {
-    throw new Error('no encrypted data from before the upgrade');
+    throw new Error('no encrypted data from before the update');
   }
   if (!password) {
     throw new RxDb13PasswordError();
@@ -139,10 +128,7 @@ async function decryptLokiFile(
   } catch {
     throw new RxDb13PasswordError();
   }
-  return {
-    loki: JSON.parse(new TextDecoder().decode(plain)),
-    signature: rxDb13LokiSignatureOf(file),
-  };
+  return JSON.parse(new TextDecoder().decode(plain));
 }
 
 function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
@@ -155,9 +141,7 @@ function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
     .sort((left: any, right: any) =>
       left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
     );
-  for (let i = 0; i < docs.length; i += size) {
-    yield docs.slice(i, i + size);
-  }
+  yield* splitIntoBatches(docs, size);
 }
 
 /**
@@ -195,12 +179,11 @@ export async function streamRxDb13Records(
   credentials: DatabaseCredentials,
   specs: Record<string, CollectionSpec>,
   batchSize = COPY_BATCH_SIZE,
-): Promise<RxDb13Stream> {
-  const file =
+): Promise<AsyncGenerator<CopyBatch>> {
+  const loki =
     credentials.mode === 'encrypted'
       ? await decryptLokiFile(credentials.password)
       : undefined;
-  const loki = file?.loki;
   const listed = await listedVersions(loki);
   const plan: {
     name: string;
@@ -233,5 +216,5 @@ export async function streamRxDb13Records(
       }
     }
   }
-  return { batches: batches(), signature: file?.signature };
+  return batches();
 }

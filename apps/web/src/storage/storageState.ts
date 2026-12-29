@@ -32,8 +32,8 @@ export type StorageState = DatabaseId &
         // shows the recovery screen instead.
         attempts: number;
       }
-    // Next open checks record counts per collection and reloads into `previous`
-    // if they differ.
+    // Next open verifies the database opens with `expectedCounts` and reverts
+    // to `previous` if it cannot open or counts differ.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;
@@ -66,6 +66,13 @@ const STATE_KEY = 'app';
 /**
  * Thrown when saved state is unrecognized (e.g. from a newer version); do not catch and fall back, or startup may delete records.
  */
+export class EncryptionModeChangedError extends Error {
+  constructor() {
+    super('the encryption setting changed in another tab');
+    this.name = 'EncryptionModeChangedError';
+  }
+}
+
 export class UnknownStorageStateError extends Error {
   constructor() {
     super('the saved storage state is not one this version of Mere knows');

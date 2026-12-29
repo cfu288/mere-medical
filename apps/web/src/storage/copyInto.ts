@@ -4,6 +4,17 @@ import type { RxDatabase } from 'rxdb';
 
 export type CopyBatch = { collection: string; docs: any[] };
 
+export const COPY_BATCH_SIZE = 500;
+
+export function* splitIntoBatches(
+  docs: any[],
+  size = COPY_BATCH_SIZE,
+): Generator<any[]> {
+  for (let i = 0; i < docs.length; i += size) {
+    yield docs.slice(i, i + size);
+  }
+}
+
 /** Allows extra fields on `stored` since RxDB adds schema defaults on insert. */
 export function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {

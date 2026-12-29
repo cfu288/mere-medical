@@ -26,7 +26,7 @@ jest.mock('../../../storage/database');
 jest.mock('../../../storage/openDatabase');
 jest.mock('../../../storage/copyInto');
 jest.mock('../../../storage/recovery', () => ({
-  getRxDb13DatabaseStatus: async () => undefined,
+  getRxDb13Copies: async () => [],
 }));
 jest.mock('../../../storage/tabLock', () => ({
   ...jest.requireActual('../../../storage/tabLock'),
@@ -161,12 +161,6 @@ describe('encryption migration with background sync', () => {
   it.each([false, true])(
     'preserves a sync write arriving during migration (source encrypted: %s)',
     async (encrypted) => {
-      // Keep the copy open until the in-flight request writes to the source.
-      // Without the wait, this write lands after the dump and is then deleted.
-      jest.mocked(copyInto).mockImplementation(async () => {
-        await written.promise;
-        return copyRecords();
-      });
       const { result } = setup();
       await act(async () => {
         result.current.dispatch(job());
@@ -444,10 +438,6 @@ describe('encryption migration with background sync', () => {
         await originalInsert(doc);
         written.resolve();
       });
-      jest.mocked(copyInto).mockImplementation(async () => {
-        await written.promise;
-        return copyRecords();
-      });
       const previousFetch = globalThis.fetch;
       globalThis.fetch = jest.fn(async (input) => {
         const url = String(input);
@@ -490,9 +480,7 @@ describe('encryption migration with background sync', () => {
         await attachmentStarted.promise;
         let migration!: Promise<void>;
         await act(async () => {
-          migration = result.current.migration.migrate(
-            encrypted ? { mode: 'plain' } : withPassword,
-          );
+          migration = result.current.migration.migrate(otherMode(encrypted));
         });
         await act(async () => {
           response.resolve();

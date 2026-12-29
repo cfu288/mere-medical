@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { readFile } from 'fs/promises';
+import { expectDemoRecordsOnTimeline, openTab } from './support/app';
 import {
   countPreviousReleaseRecords,
   databaseNames,
@@ -23,36 +24,12 @@ async function skipTutorial(page: Page) {
     .catch(() => undefined);
 }
 
-async function openTab(
-  page: Page,
-  name: 'Timeline' | 'Settings' | 'Connections',
-) {
-  await expect(async () => {
-    await page.getByRole('link', { name, exact: true }).first().click();
-    await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}`), {
-      timeout: 2_000,
-    });
-  }).toPass({ timeout: 60_000 });
-}
-
 async function unlock(page: Page, withPassword = password) {
   await expect(page.getByText('Enter your encryption password')).toBeVisible({
     timeout: 60_000,
   });
   await page.locator('input#password').fill(withPassword);
   await page.keyboard.press('Enter');
-}
-
-async function expectDemoRecordsOnTimeline(page: Page) {
-  await openTab(page, 'Timeline');
-  await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
-    timeout: 90_000,
-  });
-  await expect(
-    page.getByText('Cedar Grove Family Practice').first(),
-  ).toBeVisible({
-    timeout: 60_000,
-  });
 }
 
 async function exportedDocuments(page: Page) {
@@ -110,7 +87,7 @@ test.describe('storage update from the previous release', () => {
     'demo mode uses in-memory storage, which has nothing to update',
   );
 
-  test('if an unencrypted RxDB 13 database is updated, then all records are copied and it is kept', async ({
+  test('if an unencrypted RxDB 13 database is updated, then all records are copied and the RxDB 13 database is kept', async ({
     page,
   }) => {
     await seedUnencryptedPreviousRelease(page);
@@ -185,6 +162,7 @@ test.describe('storage update from the previous release', () => {
     await skipTutorial(page);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expectDemoRecordsOnTimeline(page);
+    await expectNothingLost(page);
   });
 
   test('when a user deletes the RxDB 13 database in Settings, then its records are removed and current records stay', async ({
@@ -201,7 +179,7 @@ test.describe('storage update from the previous release', () => {
     await expect(page.getByText('Records from before the update')).toBeHidden();
 
     expect(await countPreviousReleaseRecords(page)).toBe(0);
-    await expectDemoRecordsOnTimeline(page);
+    await expectNothingLost(page);
   });
 
   test('when a user disconnects a source in one encrypted tab, then the second tab updates to show the removal', async ({
@@ -257,6 +235,7 @@ test.describe('storage update from the previous release', () => {
 
     await page.reload();
     await expectDemoRecordsOnTimeline(page);
+    await expectNothingLost(page);
   });
 
   test('if a device has no earlier data, then the app creates state storage and prompts to link records', async ({

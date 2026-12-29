@@ -66,6 +66,10 @@ function countOldTabs(): Promise<number | null> {
   });
 }
 
+/**
+ * Reports whether previous-release tabs may be open (`false` without a service
+ * worker; `true` if it does not answer).
+ */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) {
     return false;
@@ -76,6 +80,10 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
   return (await countOldTabs()) !== 0;
 }
 
+/**
+ * Polls the service worker until no previous-release tabs remain, or gives up
+ * without a service worker or after `MAX_UNANSWERED_COUNTS` unanswered polls.
+ */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {

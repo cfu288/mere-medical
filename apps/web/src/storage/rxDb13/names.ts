@@ -32,9 +32,8 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
-// Known RxDB 13 schemas reached version 6; 12 leaves headroom for higher
-// versions without probing too many IndexedDB names.
-const MAX_RXDB13_VERSION = 12;
+// Highest schema version any RxDB 13 release of Mere had.
+const MAX_RXDB13_VERSION = 6;
 
 async function requestFromLokiStore<T>(
   mode: IDBTransactionMode,
@@ -79,14 +78,15 @@ export const rxDb13LokiFileExists = async () =>
  * Fingerprints an encrypted Loki file by its length and prefix, which starts
  * with a fresh salt and IV on every save.
  */
-export const rxDb13LokiSignatureOf = (file: string) =>
-  // Joining the characters into a new string keeps the browser from holding the
-  // whole file in memory.
-  `${file.length}:${Array.from(file.slice(0, LOKI_SIGNATURE_LENGTH)).join('')}`;
-
 export async function rxDb13LokiSignature(): Promise<string | undefined> {
   const file = await rxDb13LokiFile();
-  return file && rxDb13LokiSignatureOf(file);
+  if (!file) {
+    return undefined;
+  }
+  // Joining the characters into a new string keeps the browser from holding the
+  // whole file in memory.
+  const start = Array.from(file.slice(0, LOKI_SIGNATURE_LENGTH)).join('');
+  return `${file.length}:${start}`;
 }
 
 /**

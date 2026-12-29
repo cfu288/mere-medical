@@ -126,6 +126,10 @@ async function openEncryptedDatabase(store: RowStore) {
   }
 }
 
+/**
+ * Opens the database in `slot` for `credentials.mode`, creating it (with
+ * `credentials.password` if encrypted) when missing.
+ */
 export async function openDatabaseInSlot(
   slot: Slot,
   credentials: DatabaseCredentials,
@@ -150,6 +154,11 @@ export async function collectionCounts(
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
+/**
+ * Prompts IndexedDB to flush plain RxDB writes to disk before switching
+ * databases, so the next open sees every record. Skipped when encrypted or when
+ * a store is missing; browsers do not guarantee a flush.
+ */
 export async function flushDatabase(db: AppDatabase) {
   // RowStore already writes with strict durability.
   if (isEncrypted(db)) {
@@ -248,8 +257,9 @@ export function databaseExists(id: DatabaseId) {
 }
 
 /**
- * `current` must be an open encrypted database, and `id` must not already
- * exist on disk.
+ * Creates a new encrypted database in `id` sharing `current`'s data key so
+ * callers can import a backup without re-prompting for the password. `current`
+ * must be an open encrypted database, and `id` must not already exist on disk.
  */
 export async function createEncryptedWithSameKey(
   current: AppDatabase,

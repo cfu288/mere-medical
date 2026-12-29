@@ -101,6 +101,8 @@ class EncryptedRowsSession {
     this.channel = new BroadcastChannel(`mere-rows:${store.name}`);
     this.channel.onmessage = this.triggerBackgroundSync;
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    // Fallback when two tabs are visible side by side and a BroadcastChannel
+    // message is missed.
     this.pollTimer = setInterval(async () => {
       if (this.store.closed || document.visibilityState !== 'visible') {
         return;
@@ -334,7 +336,7 @@ class EncryptedRowsSession {
             throw new Error('memory and disk disagree on conflicts');
           }
           if (acceptedWrites.length) {
-            this.channel.postMessage(this.store.seq);
+            this.channel.postMessage('rows-changed');
           }
           return result;
         });

@@ -9,7 +9,7 @@ import type {
   DatabaseCredentials,
   EncryptionMode,
 } from '../../storage/storageState';
-import { useRunWithErrorMessage } from '../../shared/hooks/useRunWithErrorMessage';
+import { useRxDb13Action } from '../../shared/hooks/useRxDb13Action';
 
 const panelClass =
   'mx-auto flex max-w-md flex-col gap-3 p-4 text-center text-gray-800 dark:text-gray-200';
@@ -27,11 +27,11 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
   const [password, setPassword] = useState(initialPassword);
   const [isPasswordWrong, setIsPasswordWrong] = useState(false);
   const [isConfirmingEmpty, setIsConfirmingEmpty] = useState(false);
-  const saving = useRunWithErrorMessage(
+  const saving = useRxDb13Action(
     'Could not save the file. If this device is low on storage space, freeing some space and trying again may help.',
   );
-  const opening = useRunWithErrorMessage(
-    'That did not work. Your earlier records are still safe on this device.',
+  const opening = useRxDb13Action(
+    'That did not work. Mere did not change or delete your older records.',
   );
   const busy = saving.busy || opening.busy;
   const credentials: DatabaseCredentials =
@@ -64,14 +64,15 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
         <h2 className="text-xl font-semibold">Open Mere with no records?</h2>
         <p>
           When Mere opens, you will see no records. Mere will not move your
-          earlier records on its own.
+          older records on its own.
         </p>
         <p>
-          Your earlier records are not deleted. They stay saved on this device.
+          Mere did not delete your older records. They stay saved on this
+          device.
         </p>
         <p>
           To get them back into Mere, go to Settings and look under
-          &quot;Records from before the update&quot;. Download your earlier
+          &quot;Records from before the update&quot;. Download your older
           records there, then import that file as a backup in Settings.
           Importing that file will replace any records you add after starting
           empty.
@@ -108,7 +109,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
       <h2 className="text-xl font-semibold">
         Your records could not move after the update
       </h2>
-      <p>Your earlier records are safe and unchanged on this device.</p>
+      <p>Mere did not change or delete your older records.</p>
       <p>
         If this device is low on storage space, freeing some space may help.
         Then try again.
@@ -139,7 +140,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
         className={plainButtonClass}
         onClick={() => saving.run(saveRecords)}
       >
-        Save records to a file
+        Download older records
       </button>
       <p className="text-sm">
         This file has no password, so keep it somewhere private.

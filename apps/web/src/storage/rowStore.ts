@@ -9,9 +9,10 @@ const KDF_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const DATA_KEY_BYTES = 32;
 const IV_BYTES = 12;
-const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
-const HMAC_KEY_INFO = 'mere-rows/mac';
 // Changing this makes every saved row unreadable.
+const ENCRYPTION_KEY_INFO = 'mere-rows/enc';
+// Changing either changes row keys, so future saves duplicate existing rows.
+const HMAC_KEY_INFO = 'mere-rows/mac';
 const NAMESPACE_SEPARATOR = '\u0000';
 
 const META_STORE = 'meta';
@@ -479,7 +480,10 @@ export class RowStore {
     this.seq = nextSeq;
   }
 
-  /** Deletes `ids` on disk without updating `seq` or notifying other open tabs. */
+  /**
+   * Deletes `ids` on disk without updating `seq` or notifying other tabs; only
+   * called when removing an entire collection.
+   */
   async erase(namespace: string, ids: string[]) {
     if (this.closed) {
       throw new Error('row store closed');

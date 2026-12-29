@@ -18,6 +18,7 @@ import {
   waitForNoOldTabs,
 } from '../oldTabs';
 import {
+  EncryptionModeChangedError,
   readStorageState,
   updateStorageState,
   type DatabaseCredentials,
@@ -53,13 +54,6 @@ export class UpdateFailedError extends Error {
   }
 }
 
-export class EncryptionModeChangedError extends Error {
-  constructor() {
-    super('the encryption setting changed in another tab');
-    this.name = 'EncryptionModeChangedError';
-  }
-}
-
 export type OpeningStep =
   | { name: 'starting' }
   | { name: 'waiting-for-tabs'; tabs: number }
@@ -68,9 +62,9 @@ export type OpeningStep =
 export type OnProgress = (step: OpeningStep) => void;
 
 /**
- * Checks whether pre-update RxDB 13 records exist for `mode` so startup knows
- * whether to copy them or fall back to encrypted mode, and Settings can warn
- * about leftover copies.
+ * Checks whether pre-update RxDB 13 records exist for `mode` so startup and
+ * Settings can detect leftover copies. For `'encrypted'`, only checks that the
+ * Loki file exists.
  */
 export const rxDb13HasRecords = (mode: EncryptionMode) =>
   mode === 'plain' ? rxDb13PlainHasRecords() : rxDb13LokiFileExists();
@@ -149,8 +143,8 @@ export async function rxDb13DatabaseUnchanged(
  * other mode, `RxDb13PasswordError` on a wrong password before copying starts,
  * `OldTabChangedRecordsError` if an old tab modifies the source during the
  * copy, or `UpdateFailedError` on a pre-copy non-password read error or after
- * `MAX_ATTEMPTS` failed attempts. A read error during the copy itself counts as
- * an attempt and is rethrown as-is before the last attempt.
+ * `MAX_ATTEMPTS` failed attempts. Any other error during the copy counts as an
+ * attempt and is rethrown before the last attempt.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -177,6 +171,7 @@ export async function copyRxDb13Records(
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
     throw new EncryptionModeChangedError();
   }
+  const fingerprint = await rxDb13Fingerprint(mode);
   // Start the read before touching storage state or slot 0 so a wrong
   // password fails cleanly.
   const rxDb13Records = await streamRxDb13Records(
@@ -186,14 +181,11 @@ export async function copyRxDb13Records(
     throw e instanceof RxDb13PasswordError ? e : new UpdateFailedError(e);
   });
   console.debug('storage: copying the records from before the update');
-  const fingerprint = rxDb13Records.signature
-    ? { file: rxDb13Records.signature }
-    : await rxDb13Fingerprint(mode);
   await updateStorageState({ type: 'COPY_STARTED', mode });
   await deleteDatabase(targetId);
   const db = await openDatabaseInSlot(targetId.slot, credentials);
   try {
-    const copiedCount = await copyInto(db, rxDb13Records.batches, (copied) =>
+    const copiedCount = await copyInto(db, rxDb13Records, (copied) =>
       onProgress({ name: 'copying', copied }),
     );
     await flushDatabase(db);
