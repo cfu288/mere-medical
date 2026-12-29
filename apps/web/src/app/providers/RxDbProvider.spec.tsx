@@ -125,7 +125,7 @@ describe('RxDbProvider', () => {
 
     renderApp();
 
-    await screen.findByText(/may include records or changes not shown here/);
+    await screen.findByText(/may include items or changes not shown here/);
   });
 
   it('if an unprotected RxDB 13 copy remains from before a password was set, then only the unprotected warning is shown', async () => {
@@ -140,7 +140,7 @@ describe('RxDbProvider', () => {
 
     await screen.findByText(/not protected by your password/);
     expect(
-      screen.queryByText(/may include records or changes not shown here/),
+      screen.queryByText(/may include items or changes not shown here/),
     ).toBeNull();
   });
 

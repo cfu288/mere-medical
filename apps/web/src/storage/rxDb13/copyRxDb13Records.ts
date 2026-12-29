@@ -166,13 +166,15 @@ async function copyAndVerify(
 }
 
 /**
- * Copies pre-update RxDB 13 records into slot 0, leaving the RxDB 13 records
- * intact.
+ * Deletes any existing slot 0 database for `credentials.mode` before copying
+ * pre-update RxDB 13 records into it, leaving the RxDB 13 records intact.
  *
+ * May throw:
  * - `EncryptionModeChangedError` or `OldTabChangedRecordsError`: reload the
  *   page (after closing other tabs for `OldTabChangedRecordsError`).
  * - `RxDb13PasswordError`: ask for the password again.
  * - `UpdateFailedError`: show the recovery screen.
+ * - Any other error: the copy can be tried again.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,

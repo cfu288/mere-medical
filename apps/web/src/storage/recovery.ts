@@ -76,8 +76,9 @@ export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Returns true when `db` is encrypted and an unencrypted slot 0 or slot 1
- * database (`mere_db_v2` or `mere_db_v2_b`) still exists on disk.
+ * Used at startup to warn when an unprotected copy of the records remains on
+ * disk while `db` is encrypted. Does not cover RxDB 13 databases
+ * (`getRxDb13Copies` does).
  */
 export async function hasPlainDatabaseLeft(db: AppDatabase): Promise<boolean> {
   return (

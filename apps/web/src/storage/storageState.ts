@@ -50,8 +50,9 @@ export type StorageAction =
   // Interrupted by an old tab; does not count as a failed attempt.
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  // Hit when a user toggles the password in a previous-release tab during the
-  // update; resets to the other mode so the page does not reload forever.
+  // Hit when RxDB 13 records exist only in the other mode (e.g. a user toggled
+  // the password in a previous-release tab during the update); resets to that
+  // mode so the page does not reload forever.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }

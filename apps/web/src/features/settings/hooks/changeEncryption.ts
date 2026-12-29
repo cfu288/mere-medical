@@ -28,7 +28,7 @@ const UNSAFE_CHANGE_MESSAGES = {
   damaged:
     'Some records could not be read, and removing password protection would delete them permanently. Sync your connections or import a backup, then reload Mere before trying again. Your records were not changed.',
   uncopied:
-    'Older records from before the update are still on this device and may include records or changes not shown here. Under "Records from before the update", download them first if you want to keep a copy, then delete them before you can set a password. Your records were not changed.',
+    'Older records from before the update are still on this device and may include items or changes not shown here. You can only set a password once you delete them under "Records from before the update". You do not have to download a copy first, but doing so is safer. Your records were not changed.',
 };
 
 class UnsafeChangeError extends Error {

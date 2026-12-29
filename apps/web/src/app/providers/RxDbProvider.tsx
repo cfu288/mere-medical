@@ -154,7 +154,7 @@ function getRecordWarnings(
   );
   if (hasRecordsNotShown) {
     warnings.push(
-      'Older records on this device may include records or changes not shown here. See "Records from before the update" in Settings.',
+      'Older records on this device may include items or changes not shown here. See "Records from before the update" in Settings.',
     );
   }
   return warnings;

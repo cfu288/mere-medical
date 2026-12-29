@@ -228,7 +228,8 @@ export async function createReplacementDatabase(
 /**
  * Verifies the new database and deletes the old one now instead of waiting for
  * the next startup. Callers must hold `withExclusiveTabLock` and close open
- * databases in this and other tabs first.
+ * databases in this and other tabs first (deleting breaks other tabs' open
+ * connections; see `deleteDatabase`).
  */
 export async function finishSwitch(
   credentials: DatabaseCredentials,

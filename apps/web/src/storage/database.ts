@@ -165,9 +165,10 @@ export const damagedRecordCount = (db: AppDatabase) =>
 
 /**
  * Prompts IndexedDB to flush plain RxDB writes to disk before switching
- * databases, so a device or browser crash before data reaches disk is less
- * likely to lose records. Skipped when encrypted or when a store is missing;
- * browsers do not guarantee a flush.
+ * databases, so an operating system crash or power loss before data reaches
+ * disk is less likely to lose records (a browser crash alone normally does
+ * not). Skipped when encrypted or when a store is missing; browsers do not
+ * guarantee a flush.
  */
 export async function flushDatabase(db: AppDatabase) {
   // RowStore already writes with strict durability.
