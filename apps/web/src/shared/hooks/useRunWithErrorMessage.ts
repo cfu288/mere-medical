@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
 
 export function useRunWithErrorMessage(failureMessage: string) {
   const [busy, setBusy] = useState(false);
@@ -11,7 +12,7 @@ export function useRunWithErrorMessage(failureMessage: string) {
       await action();
     } catch (error) {
       console.error(error);
-      const isWrongPassword = (error as Error)?.name === 'RxDb13PasswordError';
+      const isWrongPassword = error instanceof RxDb13PasswordError;
       const message = isWrongPassword
         ? 'That password is not correct.'
         : failureMessage;

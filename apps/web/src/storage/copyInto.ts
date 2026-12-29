@@ -27,8 +27,9 @@ export function containsEveryField(stored: unknown, source: unknown): boolean {
 }
 
 /**
- * `target` must start empty. Delete `target` if this throws; partial writes
- * are not rolled back.
+ * Inserts `batches` into an empty `target` database, reading back and checking
+ * every record and collection count. Delete `target` if this throws; partial
+ * writes are not rolled back.
  */
 export async function copyInto(
   target: RxDatabase<any>,

@@ -22,11 +22,13 @@ export function acquireSharedTabLock(): Promise<void> {
   if (releaseSharedLock) {
     return Promise.resolve();
   }
-  return new Promise((granted) => {
-    navigator.locks.request(TAB_LOCK, { mode: 'shared' }, () => {
-      granted();
-      return new Promise<void>((release) => (releaseSharedLock = release));
-    });
+  return new Promise((granted, refused) => {
+    navigator.locks
+      .request(TAB_LOCK, { mode: 'shared' }, () => {
+        granted();
+        return new Promise<void>((release) => (releaseSharedLock = release));
+      })
+      .catch(refused);
   });
 }
 

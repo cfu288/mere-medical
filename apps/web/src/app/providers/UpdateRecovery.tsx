@@ -4,6 +4,7 @@ import {
   resetCopyAttempts,
   startEmpty,
 } from '../../storage/recovery';
+import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
 import type {
   DatabaseCredentials,
   EncryptionMode,
@@ -45,7 +46,7 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
     try {
       await downloadRxDb13Records(credentials);
     } catch (error) {
-      if ((error as Error)?.name === 'RxDb13PasswordError') {
+      if (error instanceof RxDb13PasswordError) {
         setIsPasswordWrong(true);
       }
       throw error;
@@ -72,7 +73,15 @@ export function UpdateRecovery({ mode, initialPassword }: UpdateRecoveryProps) {
           To get them back into Mere, go to Settings and look under
           &quot;Records from before the update&quot;. Download your earlier
           records there, then import that file as a backup in Settings.
+          Importing that file will replace any records you add after starting
+          empty.
         </p>
+        {mode === 'encrypted' && (
+          <p>
+            The password you enter on the next screen will become the password
+            for your new records.
+          </p>
+        )}
         <button
           type="button"
           disabled={busy}

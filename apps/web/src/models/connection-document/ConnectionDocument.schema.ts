@@ -82,6 +82,7 @@ export const connectionSchemaLiteral = {
     },
     fhir_version: {
       type: 'string',
+      description: 'FHIR version used by the connection (e.g., DSTU2, R4)',
     },
     auth_uri: {
       type: 'string',

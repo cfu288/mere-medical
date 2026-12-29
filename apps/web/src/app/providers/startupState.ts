@@ -1,6 +1,18 @@
 import type { AppDatabase } from '../../storage/database';
-import type { OpeningStep } from '../../storage/rxDb13/copyRxDb13Records';
-import type { EncryptionMode } from '../../storage/storageState';
+import { OldTabChangedRecordsError } from '../../storage/oldTabs';
+import {
+  DamagedDatabaseError,
+  WrongPasswordError,
+} from '../../storage/rowStore';
+import {
+  UpdateFailedError,
+  type OpeningStep,
+} from '../../storage/rxDb13/copyRxDb13Records';
+import { RxDb13PasswordError } from '../../storage/rxDb13/reader';
+import {
+  UnknownStorageStateError,
+  type EncryptionMode,
+} from '../../storage/storageState';
 
 export type StartupState =
   | { status: 'checking-encryption' }
@@ -16,39 +28,39 @@ export const openingState = (mode: EncryptionMode): StartupState => ({
   step: { name: 'starting' },
 });
 
-export function getOpenErrorMessage(
-  err: unknown,
-  mode: EncryptionMode,
-): string {
-  const text = `${(err as Error)?.name} ${(err as Error)?.message}`;
-  switch ((err as Error)?.name) {
-    case 'WrongPasswordError':
-    case 'RxDb13PasswordError':
-      return 'That password is not correct.';
-    case 'DamagedDatabaseError':
-      return 'Your password is correct, but the database is damaged and cannot be opened.';
-    case 'UnknownStorageStateError':
-      return 'This version of Mere does not recognize how your records are stored. Nothing was changed. Reload to get the latest version of Mere.';
-    case 'OldTabChangedRecordsError':
-      return 'Close other Mere tabs, then reload this page.';
-    default:
-      if (/quota/i.test(text)) {
-        return 'Your device is out of storage for Mere. Free some space and try again. Nothing was changed.';
-      }
-      return mode === 'encrypted'
-        ? 'There was an error decrypting your records with the provided password.'
-        : 'There was an error initializing the database. Please try again.';
+export const isOutOfStorage = (error: unknown) =>
+  error instanceof Error && /quota/i.test(`${error.name} ${error.message}`);
+
+export function getOpenErrorMessage(error: unknown): string {
+  if (
+    error instanceof WrongPasswordError ||
+    error instanceof RxDb13PasswordError
+  ) {
+    return 'That password is not correct.';
   }
+  if (error instanceof DamagedDatabaseError) {
+    return 'Your password is correct, but your saved records are damaged and cannot be opened. If you have a backup, you can import it on another device.';
+  }
+  if (error instanceof UnknownStorageStateError) {
+    return 'This version of Mere does not recognize how your records are stored. Nothing was changed. Reload to get the latest version of Mere.';
+  }
+  if (error instanceof OldTabChangedRecordsError) {
+    return 'Close other Mere tabs, then reload this page.';
+  }
+  if (isOutOfStorage(error)) {
+    return 'Your device is out of storage for Mere. Free some space and try again. Nothing was changed.';
+  }
+  return 'Mere could not open your records. Please try again.';
 }
 
 export function openFailedState(
   error: unknown,
   mode: EncryptionMode,
 ): StartupState {
-  if ((error as Error)?.name === 'UpdateFailedError') {
+  if (error instanceof UpdateFailedError) {
     return { status: 'needs-recovery', mode };
   }
-  const message = getOpenErrorMessage(error, mode);
+  const message = getOpenErrorMessage(error);
   return mode === 'encrypted'
     ? { status: 'locked', error: message }
     : { status: 'failed', message };

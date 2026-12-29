@@ -68,12 +68,15 @@ changes do not because the two modes already have different names.
 
 Every change builds the new copy beside the old one, verifies it, and flips the
 state record with one durable write. After an encryption change, the app reopens
-and checks the new database and deletes every other Mere database before
-reporting success (`finishSwitch`); only a backup import or an interrupted
-change leaves this cleanup to the next start. At each start, an `unconfirmed`
-database must open and hold `expectedCounts` per collection; any failure except
-a wrong password reverts to `previous`. Every Mere database other than the
-active one is then deleted. Any interruption leaves a complete DB.
+and checks the new database and deletes every other `mere_db_v2*` database
+before reporting success (`finishSwitch`); only a backup import or an
+interrupted change leaves this cleanup to the next start. At each start, an
+`unconfirmed` database must open and hold `expectedCounts` per collection; any
+failure except a wrong password reverts to `previous`. Every `mere_db_v2*`
+database other than the active one is then deleted, while old RxDB 13 databases
+are kept if safety checks fail; a failed deletion is retried at the next start.
+Any interruption leaves a complete database on disk (the active one,
+`previous`, or the original RxDB 13 copy).
 
 - **First start after update** (`rxDb13/copyRxDb13Records.ts`, `rxDb13/`):
   copies RxDB 13 data and leaves the original untouched so a rollback still
@@ -89,8 +92,9 @@ active one is then deleted. Any interruption leaves a complete DB.
   warns when an old copy is not protected by the password), and Settings can
   download it as a backup file to import.
 - **Encryption on or off** (`apps/web/src/features/settings/hooks/changeEncryption.ts`):
-  copies records to the other mode's database, verifies, commits, and finishes
-  via `finishSwitch`.
+  copies records to the other mode's database (`copyInto` checks each record),
+  aborts if any write happened during the copy, commits, and finishes via
+  `finishSwitch`.
 - **Backup import** (`backup.ts`, from `apps/web/src/app/providers/RxDbProvider.tsx`):
   writes the backup into the inactive slot, verifies, and commits.
 
@@ -110,7 +114,7 @@ post-copy fingerprint comparison to catch changes made by an old tab.
 can break it without a type error. Run `npx nx run web:test-rxdb-storage` and
 the unit tests after bumping the version and before merging; it downloads
 RxDB's storage tests for the installed version and runs them on encrypted
-storage (CI runs it on every PR). Attachment tests and cleanup tests do not run,
+storage (CI runs it on non-draft PRs). Attachment tests and cleanup tests do not run,
 because the storage refuses attachments and does not erase deleted records.
 
 ## Files

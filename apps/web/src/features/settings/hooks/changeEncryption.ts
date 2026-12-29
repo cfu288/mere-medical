@@ -1,9 +1,4 @@
-import type { RxCollection } from 'rxdb';
-import {
-  copyInto,
-  containsEveryField,
-  type CopyBatch,
-} from '../../../storage/copyInto';
+import { copyInto, type CopyBatch } from '../../../storage/copyInto';
 import {
   closeDatabase,
   damagedRecordCount,
@@ -16,23 +11,28 @@ import {
   switchToDatabase,
   createOtherModeDatabase,
   finishSwitch,
+  SwitchUndoneError,
 } from '../../../storage/openDatabase';
 import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
 import type { DatabaseCredentials } from '../../../storage/storageState';
-import { withExclusiveTabLock } from '../../../storage/tabLock';
+import {
+  OtherTabsOpenError,
+  withExclusiveTabLock,
+} from '../../../storage/tabLock';
 
 const BATCH_SIZE = 500;
 
 const UNSAFE_CHANGE_MESSAGES = {
   damaged:
-    'Some records in this database could not be read, and changing encryption would delete them for good. Sync your connections or import a backup first. Your records were not changed.',
-  diverged:
+    'Some records could not be read, and turning password protection on or off would delete them permanently. Sync your connections or import a backup, then reload Mere before trying again. Your records were not changed.',
+  uncopied:
     'Records from an older version of Mere are still on this device and are not part of the records you see now. Decide what to do with them under "Records from before the update" first. Your records were not changed.',
 };
 
-class UnsafeChange extends Error {
+class UnsafeChangeError extends Error {
   constructor(reason: keyof typeof UNSAFE_CHANGE_MESSAGES) {
     super(UNSAFE_CHANGE_MESSAGES[reason]);
+    this.name = 'UnsafeChangeError';
   }
 }
 
@@ -45,42 +45,11 @@ async function* allDocuments(db: AppDatabase): AsyncGenerator<CopyBatch> {
   }
 }
 
-async function assertSameContent(source: AppDatabase, target: AppDatabase) {
-  for (const [name, col] of Object.entries(source.collections)) {
-    const targetCollection = target.collections[
-      name as keyof typeof target.collections
-    ] as unknown as RxCollection;
-    const docs = await col.find().exec();
-    const copies = await targetCollection
-      .findByIds(docs.map((doc) => doc.primary))
-      .exec();
-    for (const doc of docs) {
-      const copy = copies.get(doc.primary);
-      const [targetDoc, sourceDoc] = [
-        copy?.toMutableJSON(),
-        doc.toMutableJSON(),
-      ];
-      if (
-        !copy ||
-        !containsEveryField(targetDoc, sourceDoc) ||
-        !containsEveryField(sourceDoc, targetDoc)
-      ) {
-        throw new Error(`${name} changed while encryption was being changed`);
-      }
-    }
-    const count = await targetCollection.count().exec();
-    if (count !== docs.length) {
-      throw new Error(
-        `${name}: the copy holds ${count} of ${docs.length} records`,
-      );
-    }
-  }
-}
-
 async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
   await assertIsCurrentDatabase(db);
-  if (encrypting && (await getRxDb13DatabaseStatus())?.uncopiedMode) {
-    throw new UnsafeChange('diverged');
+  const oldRecords = await getRxDb13DatabaseStatus();
+  if (encrypting && oldRecords && !oldRecords.isCopied) {
+    throw new UnsafeChangeError('uncopied');
   }
   // Pull in records another tab may have written before releasing its lock.
   await syncDatabase(db);
@@ -89,14 +58,8 @@ async function assertSafeToCopy(db: AppDatabase, encrypting: boolean) {
 
 function assertNoDamagedRecords(db: AppDatabase) {
   if (damagedRecordCount(db) > 0) {
-    throw new UnsafeChange('damaged');
+    throw new UnsafeChangeError('damaged');
   }
-}
-
-function countWrites(db: AppDatabase) {
-  const writes = { count: 0 };
-  db.$.subscribe(() => writes.count++);
-  return writes;
 }
 
 async function deletePreviousDatabase(credentials: DatabaseCredentials) {
@@ -104,13 +67,6 @@ async function deletePreviousDatabase(credentials: DatabaseCredentials) {
   if ((await getRxDb13DatabaseStatus())?.unprotected) {
     throw new Error('the copy from before the update is still there');
   }
-}
-
-async function copyAllRecords(source: AppDatabase, copy: AppDatabase) {
-  await copyInto(copy, allDocuments(source));
-  const writesAfterCopy = countWrites(source);
-  await assertSameContent(source, copy);
-  return writesAfterCopy;
 }
 
 async function tryToDelete(copy: AppDatabase): Promise<boolean> {
@@ -157,10 +113,10 @@ function failureMessage(
   error: unknown,
   needsReload: boolean,
 ) {
-  if (error instanceof UnsafeChange) {
+  if (error instanceof UnsafeChangeError) {
     return error.message;
   }
-  if ((error as Error)?.name === 'OtherTabsOpenError') {
+  if (error instanceof OtherTabsOpenError) {
     return "Close other Mere tabs, then try again. Your records weren't changed.";
   }
   return (
@@ -188,6 +144,8 @@ export async function changeEncryption(
   const encrypting = credentials.mode === 'encrypted';
   let step: EncryptionChangeStep = 'copying';
   let copyToDeleteOnFailure: AppDatabase | undefined;
+  let writeCount = 0;
+  const writes = db.$.subscribe(() => writeCount++);
 
   try {
     assertNoDamagedRecords(db);
@@ -196,17 +154,21 @@ export async function changeEncryption(
     await withExclusiveTabLock(async () => {
       // Keep db open until runWithSyncPaused returns; on failure, resumed
       // sync jobs still use db.
-      const { copy, writesAfterCopy } = await runWithSyncPaused(async () => {
+      const copy = await runWithSyncPaused(async () => {
         await assertSafeToCopy(db, encrypting);
+        // Reset after syncing other tabs; any local write during the copy
+        // may be missed and aborts the switch.
+        writeCount = 0;
         const copy = await createOtherModeDatabase(credentials);
         copyToDeleteOnFailure = copy;
-        return { copy, writesAfterCopy: await copyAllRecords(db, copy) };
+        await copyInto(copy, allDocuments(db));
+        return copy;
       });
 
       // Mark closed before awaiting `closeDatabase` in case closing itself fails partway.
       step = 'source-closed';
       await closeDatabase(db);
-      if (writesAfterCopy.count > 0) {
+      if (writeCount > 0) {
         throw new Error('records changed while encryption was being changed');
       }
 
@@ -222,12 +184,14 @@ export async function changeEncryption(
     return { status: 'done' };
   } catch (error) {
     console.error(error);
-    if ((error as Error)?.name === 'SwitchUndoneError') {
+    if (error instanceof SwitchUndoneError) {
       step = 'source-closed';
     }
     const cleanupFailed =
       copyToDeleteOnFailure !== undefined &&
       !(await tryToDelete(copyToDeleteOnFailure));
     return failedChange(encrypting, error, step, cleanupFailed);
+  } finally {
+    writes.unsubscribe();
   }
 }

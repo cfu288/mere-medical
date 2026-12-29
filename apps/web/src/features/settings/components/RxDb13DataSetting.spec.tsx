@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
-  deleteRxDb13Databases,
+  deleteRxDb13Records,
   downloadRxDb13Records,
   getRxDb13DatabaseStatus,
 } from '../../../storage/recovery';
@@ -11,7 +11,7 @@ jest.mock('../../../storage/recovery');
 
 describe('RxDb13DataSetting', () => {
   beforeEach(() => {
-    jest.mocked(deleteRxDb13Databases).mockResolvedValue(undefined);
+    jest.mocked(deleteRxDb13Records).mockResolvedValue(undefined);
     jest.mocked(downloadRxDb13Records).mockResolvedValue(undefined);
   });
 
@@ -26,18 +26,23 @@ describe('RxDb13DataSetting', () => {
   });
 
   it('when a user confirms deletion with a second click, then the RxDB 13 database is deleted', async () => {
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      unprotected: false,
-    });
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValueOnce({
+        mode: 'plain',
+        isCopied: true,
+        unprotected: false,
+      })
+      .mockResolvedValue(undefined);
     render(<RxDb13DataSetting />);
 
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete old copy' }),
     );
-    expect(deleteRxDb13Databases).not.toHaveBeenCalled();
+    expect(deleteRxDb13Records).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
 
-    await waitFor(() => expect(deleteRxDb13Databases).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(deleteRxDb13Records).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.queryByText(/Records from before/)).toBeNull(),
     );
@@ -46,25 +51,29 @@ describe('RxDb13DataSetting', () => {
   it('if every record was copied, then the automatic deletion notice is shown', async () => {
     jest
       .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ unprotected: false });
+      .mockResolvedValue({ mode: 'plain', isCopied: true, unprotected: false });
     render(<RxDb13DataSetting />);
 
-    await screen.findByText(/deletes it the next time/);
+    await screen.findByText(/tries to remove it on its own/);
   });
 
   it('if some records were not copied, then the automatic deletion notice is not shown', async () => {
-    jest
-      .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ uncopiedMode: 'plain', unprotected: false });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: false,
+      unprotected: false,
+    });
     render(<RxDb13DataSetting />);
 
     await screen.findByText(/were not copied into Mere/);
-    expect(screen.queryByText(/deletes it the next time/)).toBeNull();
+    expect(screen.queryByText(/tries to remove it on its own/)).toBeNull();
     screen.getByRole('button', { name: 'Delete older records' });
   });
 
   it('if the RxDB 13 database is unprotected, then RxDb13DataSetting shows a password warning', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: true,
       unprotected: true,
     });
     render(<RxDb13DataSetting />);
@@ -79,7 +88,8 @@ describe('RxDb13DataSetting', () => {
     'when a user downloads $mode records from the previous release, then downloadRxDb13Records is called',
     async (credentials) => {
       jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-        uncopiedMode: credentials.mode,
+        mode: credentials.mode,
+        isCopied: false,
         unprotected: false,
       });
       render(<RxDb13DataSetting />);
@@ -102,9 +112,11 @@ describe('RxDb13DataSetting', () => {
 
   it('if deleting the RxDB 13 database fails, then RxDb13DataSetting shows an error alert', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: true,
       unprotected: false,
     });
-    jest.mocked(deleteRxDb13Databases).mockRejectedValue(new Error('blocked'));
+    jest.mocked(deleteRxDb13Records).mockRejectedValue(new Error('blocked'));
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     render(<RxDb13DataSetting />);
 
@@ -119,9 +131,11 @@ describe('RxDb13DataSetting', () => {
   });
 
   it('when a user downloads older records with a wrong password, then a wrong password message is shown', async () => {
-    jest
-      .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ uncopiedMode: 'encrypted', unprotected: false });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'encrypted',
+      isCopied: false,
+      unprotected: false,
+    });
     jest
       .mocked(downloadRxDb13Records)
       .mockRejectedValue(new RxDb13PasswordError());
@@ -133,5 +147,49 @@ describe('RxDb13DataSetting', () => {
     );
 
     await screen.findByText('That password is not correct.');
+  });
+
+  it('when a user clicks the delete button twice without confirming in the dialog, then deleteRxDb13Records is not called', async () => {
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: false,
+      unprotected: false,
+    });
+    render(<RxDb13DataSetting />);
+    const deleteButton = await screen.findByRole('button', {
+      name: 'Delete older records',
+    });
+
+    fireEvent.click(deleteButton);
+    fireEvent.click(deleteButton);
+
+    expect(deleteRxDb13Records).not.toHaveBeenCalled();
+  });
+
+  it('when a user deletes the encrypted RxDB 13 copy while a plain copy remains, then the component switches to offering the plain copy', async () => {
+    jest
+      .mocked(getRxDb13DatabaseStatus)
+      .mockResolvedValueOnce({
+        mode: 'encrypted',
+        isCopied: false,
+        unprotected: true,
+      })
+      .mockResolvedValue({ mode: 'plain', isCopied: false, unprotected: true });
+    render(<RxDb13DataSetting />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete older records' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+
+    await waitFor(() =>
+      expect(deleteRxDb13Records).toHaveBeenCalledWith('encrypted'),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText('Password from the older version'),
+      ).toBeNull(),
+    );
+    screen.getByRole('button', { name: 'Download older records' });
   });
 });

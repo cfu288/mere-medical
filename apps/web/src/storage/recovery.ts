@@ -31,6 +31,7 @@ export async function resetCopyAttempts(): Promise<void> {
   });
 }
 
+/** Downloads pre-update RxDB 13 records as a JSON file with no password. */
 export async function downloadRxDb13Records(
   credentials: DatabaseCredentials,
 ): Promise<void> {
@@ -55,14 +56,21 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
 }
 
 /**
- * Permanently deletes all RxDB 13 databases, including any records that were
- * never copied.
+ * Permanently deletes the RxDB 13 copy for `mode` without checking for open
+ * old tabs or later changes; any copy in the other mode is kept.
  */
-export async function deleteRxDb13Databases(): Promise<void> {
-  await deleteRxDb13Plain();
-  await deleteRxDb13LokiFile();
+export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
+  if (mode === 'plain') {
+    await deleteRxDb13Plain();
+  } else {
+    await deleteRxDb13LokiFile();
+  }
   const state = await readStorageState();
-  if (state && state.phase !== 'copying') {
+  if (
+    state &&
+    state.phase !== 'copying' &&
+    state.rxDb13Database?.mode === mode
+  ) {
     await updateStorageState({ type: 'RXDB13_DELETED' });
   }
 }
@@ -80,14 +88,19 @@ export async function hasUnprotectedCopy(db: AppDatabase): Promise<boolean> {
 }
 
 export type RxDb13DatabaseStatus = {
-  uncopiedMode?: EncryptionMode;
+  mode: EncryptionMode;
+  isCopied: boolean;
   unprotected: boolean;
 };
 
 /**
- * Returns `undefined` when storage is uninitialized or no RxDB 13 records
- * exist on the device. `uncopiedMode` is an uncopied or modified RxDB 13
- * database's mode, preferring the previously copied mode.
+ * Reports leftover RxDB 13 records on disk, or `undefined` when storage is
+ * uninitialized or none exist.
+ *
+ * When both plain and encrypted copies exist, `mode` picks an uncopied or
+ * modified one (preferring the copied or current mode as likely newest),
+ * `isCopied` is `true` only when no uncopied or modified copy remains, and
+ * `unprotected` is `true` whenever a plain copy remains while encrypted.
  */
 export async function getRxDb13DatabaseStatus(): Promise<
   RxDb13DatabaseStatus | undefined
@@ -114,10 +127,13 @@ export async function getRxDb13DatabaseStatus(): Promise<
       ? copiedDatabase.mode
       : undefined;
   const uncopiedModes = modesOnDevice.filter((mode) => mode !== unchangedMode);
+  const likelyNewestMode = copiedDatabase?.mode ?? state.mode;
+  const uncopiedMode = uncopiedModes.includes(likelyNewestMode)
+    ? likelyNewestMode
+    : uncopiedModes[0];
   return {
-    uncopiedMode:
-      uncopiedModes.find((mode) => mode === copiedDatabase?.mode) ??
-      uncopiedModes[0],
+    mode: uncopiedMode ?? modesOnDevice[0],
+    isCopied: uncopiedMode === undefined,
     unprotected: state.mode === 'encrypted' && modesOnDevice.includes('plain'),
   };
 }

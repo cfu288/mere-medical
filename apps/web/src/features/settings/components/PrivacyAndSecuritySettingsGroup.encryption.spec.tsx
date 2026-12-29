@@ -12,9 +12,13 @@ import {
   switchToDatabase,
   createOtherModeDatabase,
   finishSwitch,
+  SwitchUndoneError,
 } from '../../../storage/openDatabase';
 import { getRxDb13DatabaseStatus } from '../../../storage/recovery';
-import { withExclusiveTabLock } from '../../../storage/tabLock';
+import {
+  OtherTabsOpenError,
+  withExclusiveTabLock,
+} from '../../../storage/tabLock';
 import { PrivacyAndSecuritySettingsGroup } from './PrivacyAndSecuritySettingsGroup';
 
 jest.mock('../../sync/SyncJobProvider', () => ({
@@ -69,9 +73,7 @@ describe('encryption toggle', () => {
       .mocked(withExclusiveTabLock)
       .mockImplementation((operation) => operation());
     jest.mocked(damagedRecordCount).mockReturnValue(0);
-    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      unprotected: false,
-    });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue(undefined);
     jest.mocked(syncDatabase).mockImplementation(async () => {
       events.push('sync');
     });
@@ -190,8 +192,7 @@ describe('encryption toggle', () => {
   });
 
   it('if SwitchUndoneError is thrown during cleanup, then an alert is shown and the target is kept', async () => {
-    const lost = Object.assign(new Error(), { name: 'SwitchUndoneError' });
-    jest.mocked(finishSwitch).mockRejectedValueOnce(lost);
+    jest.mocked(finishSwitch).mockRejectedValueOnce(new SwitchUndoneError());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -223,7 +224,8 @@ describe('encryption toggle', () => {
 
   it('if the RxDB 13 database has uncopied plain records, then encryption is blocked with an alert', async () => {
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
-      uncopiedMode: 'plain',
+      mode: 'plain',
+      isCopied: false,
       unprotected: false,
     });
     await toggle(false);
@@ -237,8 +239,8 @@ describe('encryption toggle', () => {
   it('if the RxDB 13 database remains unprotected after encryption, then an alert warns the user', async () => {
     jest
       .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValueOnce({ unprotected: false })
-      .mockResolvedValue({ unprotected: true });
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue({ mode: 'plain', isCopied: true, unprotected: true });
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(
@@ -267,9 +269,7 @@ describe('encryption toggle', () => {
   it('if another tab holds the database lock, then an alert is shown and nothing is changed', async () => {
     jest
       .mocked(withExclusiveTabLock)
-      .mockRejectedValue(
-        Object.assign(new Error(), { name: 'OtherTabsOpenError' }),
-      );
+      .mockRejectedValue(new OtherTabsOpenError());
     await toggle(false);
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(screen.getByRole('alert').textContent).toMatch(

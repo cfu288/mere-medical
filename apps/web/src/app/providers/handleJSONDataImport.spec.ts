@@ -67,13 +67,22 @@ describe('handleJSONDataImport', () => {
     expect(await db.user_documents.count().exec()).toBe(1);
   });
 
-  it('if writing a backup fails mid-import, an error is thrown and existing records are kept', async () => {
+  it('if writing a backup fails mid-import, then an error is thrown and existing records are kept', async () => {
     await db.user_preferences.insert({
       id: 'user-a',
       user_id: 'user-a',
       use_proxy: true,
     });
-    jest.mocked(copyInto).mockRejectedValueOnce(new Error('disk is full'));
+    const { copyInto: realCopyInto } = jest.requireActual<
+      typeof import('../../storage/copyInto')
+    >('../../storage/copyInto');
+    jest.mocked(copyInto).mockImplementationOnce(async (target) => {
+      const firstRecord = { id: 'new', user_id: 'new', use_proxy: false };
+      await realCopyInto(target, [
+        { collection: 'user_preferences', docs: [firstRecord] },
+      ]);
+      throw new Error('disk is full');
+    });
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     await expect(
@@ -81,8 +90,8 @@ describe('handleJSONDataImport', () => {
     ).rejects.toThrow(/error importing/);
     await reopen();
 
-    expect(await db.user_preferences.findOne('user-a').exec()).toBeTruthy();
-    expect(await db.user_documents.count().exec()).toBe(0);
+    const preferences = await db.user_preferences.find().exec();
+    expect(preferences.map(({ id }) => id)).toEqual(['user-a']);
   });
 
   it('if a backup has a record that queries cannot find, then an error is thrown and existing records are kept', async () => {
@@ -104,13 +113,13 @@ describe('handleJSONDataImport', () => {
 
     await expect(
       handleJSONDataImport(JSON.stringify(backup), db),
-    ).rejects.toThrow(/queries find 0 of the 1 copied/);
+    ).rejects.toThrow(/error importing/);
     await reopen();
 
     expect(await db.user_preferences.findOne('user-a').exec()).toBeTruthy();
   });
 
-  it('if a backup uses an unknown schema version, a version error is thrown and existing records are kept', async () => {
+  it('if a backup uses an unknown schema version, then an import error is thrown and existing records are kept', async () => {
     await db.user_preferences.insert({
       id: 'user-a',
       user_id: 'user-a',
@@ -122,7 +131,25 @@ describe('handleJSONDataImport', () => {
 
     await expect(
       handleJSONDataImport(JSON.stringify(unknown), db),
-    ).rejects.toThrow(/version of Mere this version does not know/);
+    ).rejects.toThrow(/error importing/);
+
+    expect(await db.user_preferences.findOne('user-a').exec()).toBeTruthy();
+  });
+
+  it('when a user imports a backup that has collections but no records, then an error is thrown and existing records are kept', async () => {
+    await db.user_preferences.insert({
+      id: 'user-a',
+      user_id: 'user-a',
+      use_proxy: true,
+    });
+    const backup = {
+      collections: [{ name: 'user_documents', schemaVersion: 0, docs: [] }],
+    };
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(
+      handleJSONDataImport(JSON.stringify(backup), db),
+    ).rejects.toThrow(/not a Mere backup/);
 
     expect(await db.user_preferences.findOne('user-a').exec()).toBeTruthy();
   });

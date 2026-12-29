@@ -53,9 +53,9 @@ async function hasExpectedCounts(
 
 /**
  * Returns the active encryption mode so startup knows whether to prompt for a
- * password. Uses `wasEncryptedBeforeUpdate` only before the first open, and
- * still returns `'encrypted'` when it is `false` if only encrypted RxDB 13
- * records exist on disk.
+ * password. Before the first open, if RxDB 13 records exist in only one mode,
+ * that mode wins; `wasEncryptedBeforeUpdate` decides only when old records
+ * exist in both modes or in neither.
  */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
@@ -64,14 +64,14 @@ export async function readEncryptionMode(
   if (state) {
     return state.mode;
   }
-  if (wasEncryptedBeforeUpdate) {
-    return 'encrypted';
+  // `wasEncryptedBeforeUpdate` comes from localStorage and can be out of date,
+  // so it only decides when the old records are in both modes or in neither.
+  const hasPlainRecords = await rxDb13HasRecords('plain');
+  const hasEncryptedRecords = await rxDb13HasRecords('encrypted');
+  if (hasPlainRecords !== hasEncryptedRecords) {
+    return hasPlainRecords ? 'plain' : 'encrypted';
   }
-  // `wasEncryptedBeforeUpdate` comes from localStorage, which resets to false
-  // if missing or corrupt, so still check the old records.
-  const onlyEncryptedRecords =
-    !(await rxDb13HasRecords('plain')) && (await rxDb13HasRecords('encrypted'));
-  return onlyEncryptedRecords ? 'encrypted' : 'plain';
+  return wasEncryptedBeforeUpdate ? 'encrypted' : 'plain';
 }
 
 /**
@@ -192,8 +192,8 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
 }
 
 /**
- * Opens a fresh database in the unused slot (0 or 1) so `current` stays
- * untouched if building the replacement fails.
+ * Deletes any database in the unused slot (0 or 1) and opens a fresh one there
+ * so `current` stays untouched if building the replacement fails.
  */
 export async function createReplacementDatabase(
   current: AppDatabase,

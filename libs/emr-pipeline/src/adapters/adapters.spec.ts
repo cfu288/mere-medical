@@ -8,7 +8,9 @@ const FIXTURES = path.join(__dirname, '__fixtures__');
 function readBundle(name: string) {
   const body = fs.readFileSync(path.join(FIXTURES, name), 'utf8');
   const parsed = fhirBundleSchema.safeParse(JSON.parse(body));
-  if (!parsed.success) throw new Error(`${name} is not a FHIR bundle`);
+  if (!parsed.success) {
+    throw new Error(`${name} is not a FHIR bundle`);
+  }
   return parsed.data;
 }
 

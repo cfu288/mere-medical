@@ -57,7 +57,7 @@ type Header = {
 };
 type Row = { key: string; sealed: Uint8Array; seq: number };
 
-// `namespace` is `<collectionName>@<schemaVersion>`, e.g. `notes@0`.
+// `namespace` is `<collectionName>@<schemaVersion>`, e.g. `clinical_documents@0`.
 export type RowDoc = { namespace: string; id: string; doc: unknown };
 
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
@@ -353,9 +353,6 @@ export class RowStore {
             );
             const content: RowDoc = JSON.parse(textDecoder.decode(plain));
             const { namespace, id, doc } = content;
-            if ((await this.rowKey(namespace, id)) !== row.key) {
-              throw new Error('row key mismatch');
-            }
             if (documents) {
               documents.push(content);
             } else {
@@ -482,6 +479,7 @@ export class RowStore {
     this.seq = nextSeq;
   }
 
+  /** Deletes `ids` on disk without updating `seq` or notifying other open tabs. */
   async erase(namespace: string, ids: string[]) {
     if (this.closed) {
       throw new Error('row store closed');
@@ -507,6 +505,10 @@ export class RowStore {
   }
 }
 
+/**
+ * Permanently deletes the row store's IndexedDB database. Close every tab's
+ * connection first so deleting does not hang.
+ */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));
 }

@@ -32,7 +32,7 @@ async function read(credentials: DatabaseCredentials = { mode: 'plain' }) {
 describe('reading data from before the upgrade', () => {
   beforeEach(installFakeBrowserStorage);
 
-  it('if a collection is at the current version, non-deleted documents are returned without RxDB fields', async () => {
+  it('if a collection is at the current version, then non-deleted documents are returned without RxDB fields', async () => {
     await rxDb13PlainCollection('notes', 2, [
       {
         id: 'a',
@@ -48,7 +48,7 @@ describe('reading data from before the upgrade', () => {
     expect(await read()).toEqual([{ id: 'a', text: 'one' }]);
   });
 
-  it('if a collection is at an older version, every migration strategy runs and null results are omitted', async () => {
+  it('if a collection is at an older version, then every migration strategy runs and null results are omitted', async () => {
     await rxDb13PlainCollection('notes', 0, [
       { id: 'a', text: 'one' },
       { id: 'b', text: 'two', gone: true },
@@ -57,7 +57,7 @@ describe('reading data from before the upgrade', () => {
     expect(await read()).toEqual([{ id: 'v2-a', text: 'one', words: 1 }]);
   });
 
-  it('if an interrupted migration left two version stores, the higher stored version is kept per key', async () => {
+  it('if an interrupted migration left two version stores, then the higher stored version is kept per key', async () => {
     await rxDb13PlainCollection('notes', 2, [{ id: 'v2-a', text: 'migrated' }]);
     await rxDb13PlainCollection('notes', 1, [
       { id: 'a', text: 'left behind' },
@@ -70,7 +70,7 @@ describe('reading data from before the upgrade', () => {
     ]);
   });
 
-  it('if a store is not listed by RxDB 13, its documents are ignored', async () => {
+  it('if a store is not listed by RxDB 13, then its documents are ignored', async () => {
     await rxDb13PlainCollection('notes', 2, [{ id: 'a', text: 'current' }]);
     await rxDb13PlainCollection(
       'notes',
@@ -82,7 +82,7 @@ describe('reading data from before the upgrade', () => {
     expect(await read()).toEqual([{ id: 'a', text: 'current' }]);
   });
 
-  it('if RxDB 13 escaped field names for Dexie, the original field names are restored', async () => {
+  it('if RxDB 13 escaped field names for Dexie, then the original field names are restored', async () => {
     await rxDb13PlainCollection('notes', 2, [{ id: 'a', __a: { __b: 1 } }]);
 
     expect(await read()).toEqual([{ id: 'a', '|a': { '|b': 1 } }]);
@@ -100,7 +100,7 @@ describe('reading data from before the upgrade', () => {
       }),
     );
 
-    it('if the encrypted database password is correct, documents are decrypted, migrated, and sorted by key', async () => {
+    it('if the encrypted database password is correct, then documents are decrypted, migrated, and sorted by key', async () => {
       expect(await read(source)).toEqual([
         { id: 'v2-a', text: 'one' },
         { id: 'v2-b', text: 'two' },
@@ -108,7 +108,7 @@ describe('reading data from before the upgrade', () => {
     });
 
     it.each(['wrong', ''])(
-      'if password %p is wrong for the encrypted file, RxDb13PasswordError is thrown',
+      'if password %p is wrong for the encrypted file, then RxDb13PasswordError is thrown',
       async (password) => {
         await expect(
           streamRxDb13Records({ mode: 'encrypted', password }, specs),
@@ -116,7 +116,7 @@ describe('reading data from before the upgrade', () => {
       },
     );
 
-    it('if an encrypted file is decrypted, the returned stream includes the file signature', async () => {
+    it('if an encrypted file is decrypted, then the returned stream includes the file signature', async () => {
       const stream = await streamRxDb13Records(source, specs);
 
       expect(stream.signature).toBe(await rxDb13LokiSignature());

@@ -33,25 +33,32 @@ import { UnknownStorageStateError } from '../../storage/storageState';
 import { acquireSharedTabLock } from '../../storage/tabLock';
 
 jest.mock('../../storage/openDatabase', () => ({
+  ...jest.requireActual('../../storage/openDatabase'),
   openAppDatabase: jest.fn(),
   readEncryptionMode: jest.fn(),
 }));
 jest.mock('../../storage/database', () => ({
+  ...jest.requireActual('../../storage/database'),
   openDemoDatabase: jest.fn(),
   damagedRecordCount: jest.fn(() => 0),
 }));
 jest.mock('../../storage/tabLock', () => ({
+  ...jest.requireActual('../../storage/tabLock'),
   acquireSharedTabLock: jest.fn().mockResolvedValue(undefined),
   listenForReload: jest.fn(),
   withExclusiveTabLock: jest.fn((fn: () => unknown) => fn()),
 }));
 jest.mock('../../storage/recovery', () => ({
+  ...jest.requireActual('../../storage/recovery'),
   getRxDb13DatabaseStatus: jest.fn(),
   downloadRxDb13Records: jest.fn(),
   hasUnprotectedCopy: jest.fn(async () => false),
   startEmpty: jest.fn(),
 }));
-jest.mock('../../storage/oldTabs', () => ({ announceCurrentTab: jest.fn() }));
+jest.mock('../../storage/oldTabs', () => ({
+  ...jest.requireActual('../../storage/oldTabs'),
+  announceCurrentTab: jest.fn(),
+}));
 
 const database = {} as Awaited<ReturnType<typeof openAppDatabase>>;
 
@@ -92,7 +99,7 @@ describe('RxDbProvider', () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest
       .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ unprotected: true });
+      .mockResolvedValue({ mode: 'plain', isCopied: true, unprotected: true });
 
     renderApp();
 
@@ -101,9 +108,11 @@ describe('RxDbProvider', () => {
 
   it('if the RxDB 13 database has records that were not copied, then a warning is shown', async () => {
     jest.mocked(openAppDatabase).mockResolvedValue(database);
-    jest
-      .mocked(getRxDb13DatabaseStatus)
-      .mockResolvedValue({ uncopiedMode: 'plain', unprotected: false });
+    jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: false,
+      unprotected: false,
+    });
 
     renderApp();
 
@@ -126,6 +135,8 @@ describe('RxDbProvider', () => {
     jest.mocked(damagedRecordCount).mockReturnValueOnce(2);
     jest.mocked(openAppDatabase).mockResolvedValue(database);
     jest.mocked(getRxDb13DatabaseStatus).mockResolvedValue({
+      mode: 'plain',
+      isCopied: true,
       unprotected: true,
     });
     renderApp();
@@ -154,7 +165,7 @@ describe('RxDbProvider', () => {
     renderApp();
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'There was an error initializing the database. Please try again.',
+      'Mere could not open your records. Please try again.',
     );
     screen.getByRole('button', { name: 'Reload' });
     expect(screen.queryByText('the app')).toBeNull();
@@ -265,7 +276,7 @@ describe('RxDbProvider', () => {
     fireEvent.change(
       await screen.findByLabelText('Password for your records'),
       {
-        target: { value: 'wrong' },
+        target: { value: 'corrected' },
       },
     );
     screen.getByText('That password is not correct.');
@@ -276,7 +287,7 @@ describe('RxDbProvider', () => {
     await waitFor(() =>
       expect(downloadRxDb13Records).toHaveBeenCalledWith({
         mode: 'encrypted',
-        password: 'wrong',
+        password: 'corrected',
       }),
     );
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();

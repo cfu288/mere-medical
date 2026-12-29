@@ -12,6 +12,7 @@ import { useLocalConfig } from './LocalConfigProvider';
 import { DatabaseCollections } from './DatabaseCollections';
 import {
   getOpenErrorMessage,
+  isOutOfStorage,
   openFailedState,
   openingState,
   type StartupState,
@@ -19,7 +20,9 @@ import {
 import { StartupScreen, UpdateProgress } from './StartupScreens';
 import {
   copyBackupInto,
+  NotABackupError,
   readBackup,
+  UnknownBackupError,
   type BackupRecords,
 } from '../../storage/backup';
 import { collectionSpecs } from '../../storage/collections';
@@ -34,8 +37,10 @@ import {
   switchToDatabase,
   createReplacementDatabase,
   openAppDatabase,
+  SwitchUndoneError,
   readEncryptionMode,
 } from '../../storage/openDatabase';
+import { EncryptionModeChangedError } from '../../storage/rxDb13/copyRxDb13Records';
 import {
   getRxDb13DatabaseStatus,
   hasUnprotectedCopy,
@@ -48,6 +53,7 @@ import type {
 import {
   acquireSharedTabLock,
   listenForReload,
+  OtherTabsOpenError,
   withExclusiveTabLock,
 } from '../../storage/tabLock';
 
@@ -61,8 +67,8 @@ export const RxDbContext = React.createContext<
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
 /**
- * Pause sync before calling; closes `db` on success, so reload the page
- * afterwards.
+ * Replaces every record in Mere with the JSON backup. Pause sync before
+ * calling; closes `db` on success, so reload the page afterwards.
  */
 export async function handleJSONDataImport(
   jsonString: string,
@@ -74,10 +80,24 @@ export async function handleJSONDataImport(
     return `${importedCount} documents were successfully imported`;
   } catch (e) {
     console.error(e);
-    throw Error(
-      'There was an error importing your data: ' + (e as Error).message,
-    );
+    throw new Error(getImportErrorMessage(e));
   }
+}
+
+function getImportErrorMessage(error: unknown): string {
+  if (error instanceof NotABackupError) {
+    return 'There was an error importing your data: this file is not a Mere backup, or it has no records. The records already in Mere were not changed.';
+  }
+  if (error instanceof UnknownBackupError) {
+    return 'There was an error importing your data: this backup is from a version of Mere that this one does not recognize. The records already in Mere were not changed.';
+  }
+  if (error instanceof OtherTabsOpenError) {
+    return 'There was an error importing your data: other Mere tabs did not close in time. Close them and try again. The records already in Mere were not changed.';
+  }
+  if (isOutOfStorage(error)) {
+    return 'There was an error importing your data: your device is out of storage space. Free some space and try again. The records already in Mere were not changed.';
+  }
+  return 'There was an error importing your data: the backup could not be imported. The records already in Mere were not changed.';
 }
 
 function replaceRecordsWithNewDatabase(
@@ -114,7 +134,7 @@ function getRecordWarnings(
   const warnings = [];
   if (damagedCount > 0) {
     warnings.push(
-      `${damagedCount} records could not be read. Sync your connections to fetch them again.`,
+      `${damagedCount} ${damagedCount === 1 ? 'record' : 'records'} could not be read. Syncing your connections can bring back records from a provider, though not your profile or settings. Reload Mere to see the updated count.`,
     );
   }
   if (unprotectedCopy) {
@@ -126,7 +146,8 @@ function getRecordWarnings(
     warnings.push(
       'An older copy of your records on this device is not protected by your password. See "Records from before the update" in Settings.',
     );
-  } else if (rxDb13Database?.uncopiedMode) {
+  }
+  if (rxDb13Database && !rxDb13Database.isCopied) {
     warnings.push(
       'An older version of Mere saved records on this device that are not shown here. See "Records from before the update" in Settings.',
     );
@@ -135,9 +156,8 @@ function getRecordWarnings(
 }
 
 const isEncryptionChangeError = (error: unknown) =>
-  ['SwitchUndoneError', 'EncryptionModeChangedError'].includes(
-    (error as Error)?.name,
-  );
+  error instanceof SwitchUndoneError ||
+  error instanceof EncryptionModeChangedError;
 
 export function RxDbProvider(props: RxDbProviderProps) {
   const initialState: StartupState =
@@ -238,7 +258,7 @@ export function RxDbProvider(props: RxDbProviderProps) {
       console.error(error);
       setState({
         status: 'failed',
-        message: getOpenErrorMessage(error, 'plain'),
+        message: getOpenErrorMessage(error),
       });
       return;
     }

@@ -50,19 +50,19 @@ function countOldTabs(): Promise<number | null> {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== TAB_MESSAGE.oldTabCount) {
-        return;
-      }
+    const finish = (count: number | null) => {
       navigator.serviceWorker.removeEventListener('message', onMessage);
-      resolve(event.data.count);
+      resolve(count);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === TAB_MESSAGE.oldTabCount) {
+        finish(event.data.count);
+      }
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
-    controller.postMessage({
-      type: TAB_MESSAGE.countOldTabs,
-    });
+    controller.postMessage({ type: TAB_MESSAGE.countOldTabs });
     // The RxDB 13 service worker does not handle this message and never replies.
-    setTimeout(() => resolve(null), COUNT_TIMEOUT_MS);
+    setTimeout(() => finish(null), COUNT_TIMEOUT_MS);
   });
 }
 

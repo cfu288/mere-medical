@@ -28,8 +28,8 @@ export type StorageState = DatabaseId &
   // Copying RxDB 13 records into this slot; it may be incomplete.
   (| {
         phase: 'copying';
-        // Incremented when a copy starts; at 2, startup shows the recovery
-        // screen instead.
+        // Incremented when a copy starts; once it reaches the limit, startup
+        // shows the recovery screen instead.
         attempts: number;
       }
     // Next open checks record counts per collection and reloads into `previous`
@@ -49,7 +49,7 @@ export type StorageAction =
   // Interrupted by an old tab; does not count as a failed attempt.
   | { type: 'COPY_POSTPONED' }
   | { type: 'COPY_RETRIED' }
-  // RxDB 13 records are now in the other encryption mode.
+  // RxDB 13 records exist only in the other encryption mode.
   | { type: 'COPY_SOURCE_CHANGED'; mode: EncryptionMode }
   | { type: 'COPY_FINISHED'; rxDb13Database: RxDb13Database }
   | { type: 'SWITCHED'; to: DatabaseId; expectedCounts: Record<string, number> }
@@ -106,7 +106,7 @@ export function storageStateReducer(
       return { ...state, attempts: 0 };
 
     case 'COPY_SOURCE_CHANGED':
-      if (state?.phase !== 'copying') {
+      if (state && state.phase !== 'copying') {
         break;
       }
       return { mode: action.mode, slot: 0, phase: 'copying', attempts: 0 };

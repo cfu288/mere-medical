@@ -9,7 +9,7 @@ import hashVersions from './schemaHashVersions.json';
 import type { DatabaseCredentials } from './storageState';
 
 export class UnknownBackupError extends Error {
-  constructor(public readonly collection: string) {
+  constructor(collection: string) {
     super(
       `this backup's ${collection} come from a version of Mere this version does not know`,
     );
@@ -28,6 +28,11 @@ const BATCH_SIZE = 500;
 
 export type BackupRecords = Record<string, any[]>;
 
+/**
+ * Parses a backup dump, skipping unknown collections and migrating records to
+ * the current schemas. Throws `NotABackupError` if the dump is invalid or
+ * empty, or `UnknownBackupError` if a collection has an unknown schema version.
+ */
 export async function readBackup(
   dump: any,
   specs: Record<string, CollectionSpec>,
@@ -63,20 +68,22 @@ export async function readBackup(
       new Set(),
     );
   }
-  if (!Object.keys(records).length) {
+  const isEmpty = Object.values(records).every((docs) => !docs.length);
+  if (isEmpty) {
     throw new NotABackupError();
   }
   return records;
 }
 
-function* batchesOf(records: BackupRecords, size = BATCH_SIZE) {
+function* batchesOf(records: BackupRecords) {
   for (const [collection, docs] of Object.entries(records)) {
-    for (let i = 0; i < docs.length; i += size) {
-      yield { collection, docs: docs.slice(i, i + size) };
+    for (let i = 0; i < docs.length; i += BATCH_SIZE) {
+      yield { collection, docs: docs.slice(i, i + BATCH_SIZE) };
     }
   }
 }
 
+/** Copies `records` into an empty `db` and checks every written record. */
 export function copyBackupInto(
   db: RxDatabase<any>,
   records: BackupRecords,
@@ -119,8 +126,8 @@ export async function exportBackup(
 }
 
 /**
- * Exports pre-upgrade RxDB 13 records, migrated to the current schemas, as an
- * unencrypted JSON blob for recovery if the upgrade fails.
+ * Exports pre-update RxDB 13 records, migrated to the current schemas, as an
+ * unencrypted JSON blob for recovery if the update fails.
  */
 export async function exportRxDb13Backup(
   credentials: DatabaseCredentials,

@@ -121,7 +121,9 @@ async function runWorkerPool(
   async function worker(): Promise<void> {
     while (next < tasks.length) {
       await onResult(await tasks[next++]());
-      if (delayMs > 0 && next < tasks.length) await sleep(delayMs);
+      if (delayMs > 0 && next < tasks.length) {
+        await sleep(delayMs);
+      }
     }
   }
   const poolSize = delayMs > 0 ? 1 : CONCURRENCY;
@@ -130,7 +132,9 @@ async function runWorkerPool(
     Array.from({ length: workers }, worker),
   );
   for (const result of settled) {
-    if (result.status === 'rejected') throw result.reason;
+    if (result.status === 'rejected') {
+      throw result.reason;
+    }
   }
 }
 
@@ -227,7 +231,9 @@ export async function startCapabilityStatementExtractionForVendor(
   const metadataUrls = new Set<string>();
   for (const entry of entries) {
     const url = adapter.metadataUrl(entry);
-    if (url) metadataUrls.add(url);
+    if (url) {
+      metadataUrls.add(url);
+    }
   }
 
   await db

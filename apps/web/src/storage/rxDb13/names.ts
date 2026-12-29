@@ -3,6 +3,7 @@ import {
   idbExists,
   openExistingIdb,
   awaitRequest,
+  awaitTransaction,
   listIdbNames,
 } from '../idb';
 
@@ -19,6 +20,8 @@ const LOKI_SIGNATURE_LENGTH = 64;
 export const RXDB13_DOCS_STORE = 'docs';
 export const RXDB13_DELETED_DOCS_STORE = 'deleted-docs';
 
+// Includes retired RxDB 13 collections (`vector_storage`,
+// `uspstf_recommendation_documents`) so they are still detected and deleted.
 const RXDB13_COLLECTIONS = [
   'clinical_documents',
   'connection_documents',
@@ -29,8 +32,8 @@ const RXDB13_COLLECTIONS = [
   'vector_storage',
   'uspstf_recommendation_documents',
 ];
-// Known RxDB 13 schemas reached version 6; 12 leaves room for others without
-// checking too many IndexedDB databases.
+// Known RxDB 13 schemas reached version 6; 12 leaves headroom for higher
+// versions without probing too many IndexedDB names.
 const MAX_RXDB13_VERSION = 12;
 
 async function requestFromLokiStore<T>(
@@ -45,8 +48,12 @@ async function requestFromLokiStore<T>(
     if (!db.objectStoreNames.contains(LOKI_STORE)) {
       return undefined;
     }
-    const store = db.transaction(LOKI_STORE, mode).objectStore(LOKI_STORE);
-    return await awaitRequest(request(store));
+    const tx = db.transaction(LOKI_STORE, mode);
+    const [result] = await Promise.all([
+      awaitRequest(request(tx.objectStore(LOKI_STORE))),
+      awaitTransaction(tx),
+    ]);
+    return result;
   } finally {
     db.close();
   }
@@ -82,6 +89,10 @@ export async function rxDb13LokiSignature(): Promise<string | undefined> {
   return file && rxDb13LokiSignatureOf(file);
 }
 
+/**
+ * Permanently deletes the encrypted RxDB 13 Loki file without checking for
+ * open old tabs or uncopied changes.
+ */
 export async function deleteRxDb13LokiFile(): Promise<void> {
   const key = await rxDb13LokiKey();
   if (key !== undefined) {
@@ -140,6 +151,10 @@ export async function rxDb13PlainHasRecords(): Promise<boolean> {
   return false;
 }
 
+/**
+ * Permanently deletes all plain RxDB 13 IndexedDB stores without checking for
+ * open old tabs or uncopied changes.
+ */
 export async function deleteRxDb13Plain(): Promise<void> {
   for (const name of await rxDb13PlainDatabases()) {
     await deleteIdb(name);

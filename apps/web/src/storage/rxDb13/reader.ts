@@ -161,8 +161,8 @@ function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
 }
 
 /**
- * Returns active collection-version keys from `_rxdb_internal` so callers skip
- * unlisted stores with removed documents, or `undefined` to check all stores.
+ * Returns active `<collection>-<version>` keys from `_rxdb_internal` so
+ * callers skip retired stores, or `undefined` if none are listed.
  */
 async function listedVersions(loki: any | undefined) {
   let docs: any[] = [];
@@ -186,8 +186,10 @@ async function listedVersions(loki: any | undefined) {
 }
 
 /**
- * Throws `RxDb13PasswordError` if the password is empty or wrong, or if the
- * encrypted data fails decryption.
+ * Streams pre-update RxDB 13 records as batches already migrated to the
+ * current schemas; batches are read lazily as the caller iterates. Throws
+ * `RxDb13PasswordError` if the password is empty or wrong, or if decryption
+ * fails.
  */
 export async function streamRxDb13Records(
   credentials: DatabaseCredentials,

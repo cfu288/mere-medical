@@ -1,5 +1,9 @@
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
-import { OtherTabsOpenError, withExclusiveTabLock } from './tabLock';
+import {
+  acquireSharedTabLock,
+  OtherTabsOpenError,
+  withExclusiveTabLock,
+} from './tabLock';
 
 describe('withExclusiveTabLock', () => {
   beforeEach(() => {
@@ -34,5 +38,13 @@ describe('withExclusiveTabLock', () => {
     await expect(
       withExclusiveTabLock(() => Promise.reject(aborted)),
     ).rejects.toBe(aborted);
+  });
+
+  it('if a tab already holds the shared lock, then it can still take the exclusive lock', async () => {
+    await acquireSharedTabLock();
+
+    await expect(withExclusiveTabLock(async () => 'changed')).resolves.toBe(
+      'changed',
+    );
   });
 });

@@ -29,6 +29,7 @@ jest.mock('../../../storage/recovery', () => ({
   getRxDb13DatabaseStatus: async () => undefined,
 }));
 jest.mock('../../../storage/tabLock', () => ({
+  ...jest.requireActual('../../../storage/tabLock'),
   acquireSharedTabLock: jest.fn(),
   listenForReload: jest.fn(),
   withExclusiveTabLock: (fn: () => unknown) => fn(),
@@ -54,6 +55,8 @@ jest.mock('../../../services/fhir/Epic', () => ({
 }));
 
 const withPassword = { mode: 'encrypted', password: 'password' } as const;
+const otherMode = (encrypted: boolean) =>
+  encrypted ? ({ mode: 'plain' } as const) : withPassword;
 
 function deferred() {
   let resolve!: () => void;
@@ -77,17 +80,6 @@ function database() {
         docs.forEach((doc) => records.set(doc.id, doc));
       }),
     },
-    exportJSON: jest.fn(async () => ({
-      collections: [
-        { name: 'clinical_documents', docs: [...records.values()] },
-      ],
-    })),
-    importJSON: jest.fn(async (dump) => {
-      dump.collections.forEach((col: { docs: { id: string }[] }) => {
-        col.docs.forEach((doc) => records.set(doc.id, doc));
-      });
-      return [{ success: {}, error: {} }];
-    }),
     remove: jest.fn(async () => {
       records.clear();
     }),
@@ -99,6 +91,11 @@ describe('encryption migration with background sync', () => {
   let target: ReturnType<typeof database>;
   let response: ReturnType<typeof deferred>;
   let written: ReturnType<typeof deferred>;
+
+  function copyRecords() {
+    source.records.forEach((record, id) => target.records.set(id, record));
+    return source.records.size;
+  }
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -117,12 +114,7 @@ describe('encryption migration with background sync', () => {
     written = deferred();
     jest.mocked(useRxDb).mockReturnValue(source as never);
     jest.mocked(createOtherModeDatabase).mockResolvedValue(target as never);
-    jest.mocked(copyInto).mockImplementation(async (into) => {
-      await (into as unknown as typeof target).importJSON(
-        await source.exportJSON(),
-      );
-      return 0;
-    });
+    jest.mocked(copyInto).mockImplementation(async () => copyRecords());
     jest
       .mocked(deleteOpenDatabase)
       .mockImplementation((db) => (db as unknown as typeof source).remove());
@@ -171,13 +163,9 @@ describe('encryption migration with background sync', () => {
     async (encrypted) => {
       // Keep the copy open until the in-flight request writes to the source.
       // Without the wait, this write lands after the dump and is then deleted.
-      const importJSON = target.importJSON.getMockImplementation();
-      if (!importJSON) {
-        throw new Error('Import stub is required');
-      }
-      target.importJSON.mockImplementation(async (dump) => {
+      jest.mocked(copyInto).mockImplementation(async () => {
         await written.promise;
-        return importJSON(dump);
+        return copyRecords();
       });
       const { result } = setup();
       await act(async () => {
@@ -186,9 +174,7 @@ describe('encryption migration with background sync', () => {
       expect(epicSync.syncAllRecords).toHaveBeenCalledTimes(1);
       let migration!: Promise<void>;
       await act(async () => {
-        migration = result.current.migration.migrate(
-          encrypted ? { mode: 'plain' } : withPassword,
-        );
+        migration = result.current.migration.migrate(otherMode(encrypted));
       });
       await act(async () => {
         response.resolve();
@@ -202,25 +188,23 @@ describe('encryption migration with background sync', () => {
   it.each([false, true])(
     'blocks new jobs through a successful switch (source encrypted: %s)',
     async (encrypted) => {
-      const importing = deferred();
-      target.importJSON.mockImplementation(async () => {
-        await importing.promise;
-        return [{ success: {}, error: {} }];
+      const copying = deferred();
+      jest.mocked(copyInto).mockImplementation(async () => {
+        await copying.promise;
+        return copyRecords();
       });
       const { result } = setup();
       let migration!: Promise<void>;
       await act(async () => {
-        migration = result.current.migration.migrate(
-          encrypted ? { mode: 'plain' } : withPassword,
-        );
+        migration = result.current.migration.migrate(otherMode(encrypted));
       });
-      expect(target.importJSON).toHaveBeenCalledTimes(1);
+      expect(copyInto).toHaveBeenCalledTimes(1);
       await act(async () => {
         result.current.dispatch(job('scheduled-during-import'));
       });
       expect(epicSync.syncAllRecords).not.toHaveBeenCalled();
       await act(async () => {
-        importing.resolve();
+        copying.resolve();
         await migration;
       });
       await act(async () => {
@@ -247,17 +231,15 @@ describe('encryption migration with background sync', () => {
   it.each([false, true])(
     'resumes queued jobs on the intact source after failure (source encrypted: %s)',
     async (encrypted) => {
-      const importing = deferred();
-      target.importJSON.mockImplementation(async () => {
-        await importing.promise;
-        throw new Error('Import failed');
+      const copying = deferred();
+      jest.mocked(copyInto).mockImplementation(async () => {
+        await copying.promise;
+        throw new Error('Copy failed');
       });
       const { result } = setup();
       let migration!: Promise<void>;
       await act(async () => {
-        migration = result.current.migration.migrate(
-          encrypted ? { mode: 'plain' } : withPassword,
-        );
+        migration = result.current.migration.migrate(otherMode(encrypted));
       });
       await act(async () => {
         result.current.dispatch(job());
@@ -265,7 +247,7 @@ describe('encryption migration with background sync', () => {
       });
       expect(epicSync.syncAllRecords).not.toHaveBeenCalled();
       await act(async () => {
-        importing.resolve();
+        copying.resolve();
         await migration;
         response.resolve();
         await written.promise;
@@ -298,7 +280,7 @@ describe('encryption migration with background sync', () => {
     await act(async () => {
       migration = result.current.migration.migrate(withPassword);
     });
-    expect(source.exportJSON).not.toHaveBeenCalled();
+    expect(copyInto).not.toHaveBeenCalled();
     await act(async () => {
       timestamp.resolve();
       await migration;
@@ -326,7 +308,7 @@ describe('encryption migration with background sync', () => {
       response.resolve();
     });
     expect(recordSyncError).toHaveBeenCalledTimes(1);
-    expect(source.exportJSON).not.toHaveBeenCalled();
+    expect(copyInto).not.toHaveBeenCalled();
     await act(async () => {
       timestamp.resolve();
       await migration;
@@ -366,7 +348,7 @@ describe('encryption migration with background sync', () => {
     async (failure) => {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       if (failure === 'incomplete target') {
-        target.importJSON.mockRejectedValue(new Error('Import failed'));
+        jest.mocked(copyInto).mockRejectedValue(new Error('Copy failed'));
         target.remove.mockRejectedValue(new Error('Cleanup failed'));
       } else {
         jest.mocked(finishSwitch).mockRejectedValueOnce(new Error());
@@ -379,9 +361,8 @@ describe('encryption migration with background sync', () => {
       });
       expect(result.current.migration.needsReload).toBe(true);
       expect(createOtherModeDatabase).toHaveBeenCalledTimes(1);
-      expect(target.remove).toHaveBeenCalledTimes(
-        failure === 'incomplete target' ? 1 : 0,
-      );
+      const removals = failure === 'incomplete target' ? 1 : 0;
+      expect(target.remove).toHaveBeenCalledTimes(removals);
     },
   );
 
@@ -398,7 +379,7 @@ describe('encryption migration with background sync', () => {
 
   it('runs a second call after a failure that discarded the target', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    target.importJSON.mockRejectedValueOnce(new Error('Import failed'));
+    jest.mocked(copyInto).mockRejectedValueOnce(new Error('Copy failed'));
     const { result } = setup();
     const { migrate } = result.current.migration;
     await act(async () => {
@@ -415,7 +396,7 @@ describe('encryption migration with background sync', () => {
     await act(async () => {
       result.current.dispatch(job());
     });
-    source.exportJSON.mockRejectedValue(new Error('Export failed'));
+    jest.mocked(copyInto).mockRejectedValue(new Error('Copy failed'));
     let migration!: Promise<void>;
     await act(async () => {
       migration = result.current.migration.migrate(withPassword);
@@ -463,13 +444,9 @@ describe('encryption migration with background sync', () => {
         await originalInsert(doc);
         written.resolve();
       });
-      const originalImport = target.importJSON.getMockImplementation();
-      if (!originalImport) {
-        throw new Error('Import stub is required');
-      }
-      target.importJSON.mockImplementation(async (dump) => {
+      jest.mocked(copyInto).mockImplementation(async () => {
         await written.promise;
-        return originalImport(dump);
+        return copyRecords();
       });
       const previousFetch = globalThis.fetch;
       globalThis.fetch = jest.fn(async (input) => {

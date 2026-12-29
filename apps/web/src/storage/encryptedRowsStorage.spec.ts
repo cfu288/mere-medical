@@ -183,7 +183,11 @@ describe('encrypted rows storage', () => {
   it('if a collection is removed, then its saved documents are deleted from disk', async () => {
     const tab = await openTab();
     await tab.db.notes.insert({ id: 'a', text: 'one' });
+    expect(await savedRows()).toHaveLength(1);
+
     await tab.db.notes.remove();
+
+    expect(await savedRows()).toEqual([]);
     await closeTab(tab);
 
     expect(await texts(await openTab())).toEqual([]);

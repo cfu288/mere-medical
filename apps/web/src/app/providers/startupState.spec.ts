@@ -20,7 +20,7 @@ describe('startup state', () => {
     [new RxDb13PasswordError(), 'That password is not correct.'],
     [
       new DamagedDatabaseError(1),
-      'Your password is correct, but the database is damaged and cannot be opened.',
+      'Your password is correct, but your saved records are damaged and cannot be opened. If you have a backup, you can import it on another device.',
     ],
     [
       new OldTabChangedRecordsError(),
@@ -32,7 +32,7 @@ describe('startup state', () => {
     ],
     [
       new Error('unexpected'),
-      'There was an error decrypting your records with the provided password.',
+      'Mere could not open your records. Please try again.',
     ],
   ])(
     'if opening an encrypted database fails with %s, then the password screen shows the reason',
@@ -47,8 +47,7 @@ describe('startup state', () => {
   it('if opening an unencrypted database fails, then the failure screen is shown', () => {
     expect(openFailedState(new Error('unexpected'), 'plain')).toEqual({
       status: 'failed',
-      message:
-        'There was an error initializing the database. Please try again.',
+      message: 'Mere could not open your records. Please try again.',
     });
   });
 });

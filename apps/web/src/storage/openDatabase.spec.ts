@@ -8,14 +8,16 @@ import { saveStorageState } from '../test-utils/storageState';
 import { copyInto } from './copyInto';
 import { deleteIdb, idbExists } from './idb';
 import {
+  deleteRxDb13Plain,
   RXDB13_DEXIE_INTERNAL_IDB,
   rxDb13DexieIdb,
   rxDb13LokiFileExists,
   rxDb13PlainDatabases,
 } from './rxDb13/names';
 import { RxDb13PasswordError } from './rxDb13/reader';
-import { oldTabsMayBeOpen } from './oldTabs';
+import { oldTabsMayBeOpen, waitForNoOldTabs } from './oldTabs';
 import {
+  deleteRxDb13Records,
   getRxDb13DatabaseStatus,
   startEmpty,
   hasUnprotectedCopy,
@@ -259,7 +261,10 @@ describe('opening the app database', () => {
       await startEmpty('plain');
 
       expect(await names(await start())).toEqual([]);
-      expect((await getRxDb13DatabaseStatus())?.uncopiedMode).toBe('plain');
+      expect(await getRxDb13DatabaseStatus()).toMatchObject({
+        mode: 'plain',
+        isCopied: false,
+      });
       jest.mocked(indexedDB.open).mockRestore();
     });
 
@@ -364,7 +369,53 @@ describe('opening the app database', () => {
     expect(left.filter((name) => name?.startsWith('rxdb-dexie-'))).toEqual([]);
   });
 
-  it('if both RxDB 13 databases exist with an encrypted fingerprint, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
+  it('if the previous release turns on a password while the app waits on the first attempt, then EncryptionModeChangedError is thrown and the next start uses the encrypted data', async () => {
+    await rxDb13PlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+    jest.mocked(waitForNoOldTabs).mockImplementationOnce(async () => {
+      await rxDb13EncryptedFile('pw', {
+        'user_documents-0': [{ id: 'a', name: 'Ada' }],
+      });
+      await deleteRxDb13Plain();
+    });
+
+    await expect(start()).rejects.toBeInstanceOf(EncryptionModeChangedError);
+
+    expect(await readEncryptionMode(false)).toBe('encrypted');
+    expect(await names(await start('pw'))).toEqual(['Ada (migrated)']);
+  });
+
+  it('if the previous setting says encrypted but only plain RxDB 13 records exist, then readEncryptionMode returns plain', async () => {
+    await rxDb13PlainCollection('user_documents', 0, [
+      { id: 'a', name: 'Ada' },
+    ]);
+
+    expect(await readEncryptionMode(true)).toBe('plain');
+  });
+
+  it('when a user deletes one of two RxDB 13 copies, then the other copy remains', async () => {
+    await rxDb13PlainCollection('user_documents', 0, [
+      { id: 'x', name: 'Leftover' },
+    ]);
+    await rxDb13EncryptedFile('pw', {
+      'user_documents-0': [{ id: 'a', name: 'Ada' }],
+    });
+    await saveStorageState({ mode: 'encrypted', slot: 0, phase: 'ready' });
+    expect(await getRxDb13DatabaseStatus()).toMatchObject({
+      mode: 'encrypted',
+      isCopied: false,
+    });
+
+    await deleteRxDb13Records('encrypted');
+
+    expect(await getRxDb13DatabaseStatus()).toMatchObject({
+      mode: 'plain',
+      isCopied: false,
+    });
+  });
+
+  it('if both RxDB 13 databases exist and the encrypted one was copied before, then getRxDb13DatabaseStatus offers encrypted mode', async () => {
     await rxDb13PlainCollection('user_documents', 0, [
       { id: 'x', name: 'Leftover' },
     ]);
@@ -381,7 +432,10 @@ describe('opening the app database', () => {
       },
     });
 
-    expect((await getRxDb13DatabaseStatus())?.uncopiedMode).toBe('encrypted');
+    expect(await getRxDb13DatabaseStatus()).toMatchObject({
+      mode: 'encrypted',
+      isCopied: false,
+    });
   });
 
   it('if the previous release saves records after Mere started empty, then getRxDb13DatabaseStatus offers plain mode', async () => {
@@ -391,7 +445,8 @@ describe('opening the app database', () => {
     ]);
 
     expect(await getRxDb13DatabaseStatus()).toMatchObject({
-      uncopiedMode: 'plain',
+      mode: 'plain',
+      isCopied: false,
     });
   });
 
@@ -686,7 +741,7 @@ describe('opening the app database', () => {
         await target.close();
       }
 
-      it('if a previous-release tab may be open after encryption, then the RxDB 13 database is kept until closed', async () => {
+      it('if a previous-release tab may be open after encryption, then the RxDB 13 database is kept until that tab closes', async () => {
         await rxDb13PlainCollection('user_documents', 0, [
           { id: 'a', name: 'Ada' },
         ]);
@@ -857,7 +912,7 @@ describe('opening the app database', () => {
       );
     });
 
-    it('if an interrupted encrypted target exists, then creating another encrypted target starts empty', async () => {
+    it('if an interrupted encrypted database exists from an earlier mode change, then creating a new encrypted database starts empty', async () => {
       const plain = await start();
       const leftover: any = await createOtherModeDatabase({
         mode: 'encrypted',

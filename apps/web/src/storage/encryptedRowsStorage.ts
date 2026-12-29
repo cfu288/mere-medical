@@ -415,7 +415,8 @@ class EncryptedRowsSession {
 }
 
 /**
- * Exposes an {@link EncryptedRowsSession} as an RxDB storage.
+ * Wraps `store` as an RxDB storage that syncs across tabs. Call `stop()` on
+ * the returned storage when finished to close its channel, listener, and timer.
  */
 export function getRxStorageEncryptedRows(
   store: RowStore,

@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Modal } from '../../../shared/components/Modal';
+import { ModalHeader } from '../../../shared/components/ModalHeader';
 import { useRunWithErrorMessage } from '../../../shared/hooks/useRunWithErrorMessage';
 import {
-  deleteRxDb13Databases,
+  deleteRxDb13Records,
   downloadRxDb13Records,
   getRxDb13DatabaseStatus,
   type RxDb13DatabaseStatus,
 } from '../../../storage/recovery';
 import type { DatabaseCredentials } from '../../../storage/storageState';
-
-const deleteButtonClass =
-  'disabled:opacity-50 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2';
 
 export function RxDb13DataSetting() {
   const [status, setStatus] = useState<RxDb13DatabaseStatus>();
@@ -28,17 +27,24 @@ export function RxDb13DataSetting() {
   }
 
   const credentials: DatabaseCredentials =
-    status.uncopiedMode === 'encrypted'
+    status.mode === 'encrypted'
       ? { mode: 'encrypted', password }
       : { mode: 'plain' };
 
   const deleteOldCopy = async () => {
     await run(async () => {
-      await deleteRxDb13Databases();
-      setStatus(undefined);
+      await deleteRxDb13Records(status.mode);
+      setStatus(await getRxDb13DatabaseStatus());
     });
     setIsConfirmingDelete(false);
   };
+
+  const deleteLabel = status.isCopied
+    ? 'Delete old copy'
+    : 'Delete older records';
+  const deleteWarning = status.isCopied
+    ? 'Every record in this old copy is already in Mere. Deleting it removes it from this device permanently.'
+    : 'These records are not in Mere and may be your only copy. Deleting them removes them permanently. You can cancel and download them first.';
 
   return (
     <li className="flex items-center py-4">
@@ -46,11 +52,11 @@ export function RxDb13DataSetting() {
         <h2 className="text-primary-800 dark:text-primary-200 text-lg leading-6">
           Records from before the update
         </h2>
-        {!status.uncopiedMode && (
+        {status.isCopied && (
           <p className="pt-2 text-sm text-gray-800 dark:text-gray-200">
             An update to Mere left an older copy of your records on this device.
-            Mere deletes it the next time it opens, or you can delete it now.
-            Only an older version of Mere needs it.
+            Mere tries to remove it on its own when it opens, or you can delete
+            it now. Only an older version of Mere needs it.
           </p>
         )}
         {status.unprotected && (
@@ -62,7 +68,7 @@ export function RxDb13DataSetting() {
             the files on this device can read it until it is deleted.
           </p>
         )}
-        {status.uncopiedMode && (
+        {!status.isCopied && (
           <div className="pt-2 text-sm text-gray-800 dark:text-gray-200">
             <p role="status">
               These records are from before the update and were not copied into
@@ -71,7 +77,7 @@ export function RxDb13DataSetting() {
               records you see now. Deleting the older records removes them
               permanently.
             </p>
-            {status.uncopiedMode === 'encrypted' && (
+            {status.mode === 'encrypted' && (
               <input
                 type="password"
                 autoComplete="off"
@@ -102,25 +108,43 @@ export function RxDb13DataSetting() {
           </p>
         )}
       </div>
-      {isConfirmingDelete ? (
-        <button
-          type="button"
-          disabled={busy}
-          className={`${deleteButtonClass} bg-red-600 hover:bg-red-700 focus:ring-red-500`}
-          onClick={deleteOldCopy}
-        >
-          Delete permanently
-        </button>
-      ) : (
-        <button
-          type="button"
-          disabled={busy}
-          className={`${deleteButtonClass} bg-primary-600 hover:bg-primary-700 focus:ring-primary-500`}
-          onClick={() => setIsConfirmingDelete(true)}
-        >
-          {status.uncopiedMode ? 'Delete older records' : 'Delete old copy'}
-        </button>
-      )}
+      <button
+        type="button"
+        disabled={busy}
+        className="bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50"
+        onClick={() => setIsConfirmingDelete(true)}
+      >
+        {deleteLabel}
+      </button>
+      <Modal
+        open={isConfirmingDelete}
+        setOpen={setIsConfirmingDelete}
+        overflowHidden
+        overflowXHidden
+      >
+        <ModalHeader
+          title={deleteLabel}
+          subtitle={deleteWarning}
+          setClose={setIsConfirmingDelete}
+        />
+        <div className="m-4 flex justify-end">
+          <button
+            type="button"
+            className="inline-flex justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+            onClick={() => setIsConfirmingDelete(false)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className="ml-3 inline-flex justify-center rounded-md border border-red-300 bg-red-500 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-600 disabled:opacity-50 dark:border-red-700"
+            onClick={deleteOldCopy}
+          >
+            Delete permanently
+          </button>
+        </div>
+      </Modal>
     </li>
   );
 }

@@ -28,12 +28,7 @@ import {
   listIdbNames,
 } from './idb';
 import { deleteRowStore, RowStore, rowStoreIdbName } from './rowStore';
-import type {
-  DatabaseCredentials,
-  DatabaseId,
-  EncryptionMode,
-  Slot,
-} from './storageState';
+import type { DatabaseCredentials, DatabaseId, Slot } from './storageState';
 
 if (process.env.NODE_ENV === 'development') {
   addRxPlugin(RxDBDevModePlugin);
@@ -177,9 +172,9 @@ export async function flushDatabase(db: AppDatabase) {
       if (!idb.objectStoreNames.contains(DEXIE_ATTACHMENTS_STORE)) {
         continue;
       }
-      // Plain RxDB writes are not strict; a strict write-and-delete on
-      // `attachments` asks IndexedDB to flush without touching records, though
-      // the spec does not guarantee prior writes are flushed.
+      // Plain RxDB writes use relaxed durability; a strict no-op on
+      // `attachments` prompts IndexedDB to flush the database to disk without
+      // touching record stores.
       const tx = idb.transaction(DEXIE_ATTACHMENTS_STORE, 'readwrite', {
         durability: 'strict',
       });
@@ -203,8 +198,9 @@ export async function closeDatabase(db: AppDatabase) {
 }
 
 /**
- * Close the database in every tab first; deleting hangs while another
- * connection stays open.
+ * Permanently deletes `id` without checking whether it is the active
+ * database. Close the database in every tab first; deleting hangs while
+ * another connection stays open.
  */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
@@ -231,6 +227,11 @@ export async function deleteDatabase(id: DatabaseId) {
   await db.remove();
 }
 
+/**
+ * Closes `db` in this tab and permanently deletes it without checking whether
+ * it is the active database. Close it in other tabs first so deleting does not
+ * hang.
+ */
 export async function deleteOpenDatabase(db: AppDatabase) {
   const id = databaseIdOf(db.name);
   await closeDatabase(db);
@@ -239,12 +240,12 @@ export async function deleteOpenDatabase(db: AppDatabase) {
   }
 }
 
-export const databaseExists = (id: DatabaseId) =>
-  idbExists(
-    id.mode === 'plain'
-      ? plainInternalIdb(databaseNameOf(id))
-      : rowStoreIdbName(databaseNameOf(id)),
-  );
+export function databaseExists(id: DatabaseId) {
+  const name = databaseNameOf(id);
+  const idbName =
+    id.mode === 'plain' ? plainInternalIdb(name) : rowStoreIdbName(name);
+  return idbExists(idbName);
+}
 
 /**
  * `current` must be an open encrypted database, and `id` must not already

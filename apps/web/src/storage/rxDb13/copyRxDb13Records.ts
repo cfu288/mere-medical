@@ -78,11 +78,12 @@ export const rxDb13HasRecords = (mode: EncryptionMode) =>
 const LAST_WRITE_INDEX = '[_meta.lwt+id]';
 
 const UNREADABLE = 'unreadable';
+const MISSING = 'missing';
 
 async function summarizeDatabase(name: string): Promise<string> {
   const idb = await openExistingIdb(name);
   if (!idb) {
-    return 'missing';
+    return MISSING;
   }
   try {
     const summaries: string[] = [];
@@ -140,10 +141,16 @@ export async function rxDb13DatabaseUnchanged(
 }
 
 /**
- * Migrates pre-update RxDB 13 records into slot 0 during database startup when
- * no copy is finished yet, replacing any partial copy from an earlier attempt
- * while keeping the old copy until verified. Throws `UpdateFailedError` on a
- * non-password read error or after `MAX_ATTEMPTS` failed copies.
+ * Copies pre-update RxDB 13 records into slot 0 during startup, replacing any
+ * incomplete slot 0 database from an earlier attempt without deleting the
+ * RxDB 13 records.
+ *
+ * Throws `EncryptionModeChangedError` if RxDB 13 records exist only in the
+ * other mode, `RxDb13PasswordError` on a wrong password before copying starts,
+ * `OldTabChangedRecordsError` if an old tab modifies the source during the
+ * copy, or `UpdateFailedError` on a pre-copy non-password read error or after
+ * `MAX_ATTEMPTS` failed attempts. A read error during the copy itself counts as
+ * an attempt and is rethrown as-is before the last attempt.
  */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
@@ -163,11 +170,9 @@ export async function copyRxDb13Records(
   });
   onProgress({ name: 'starting' });
   const otherMode: EncryptionMode = mode === 'plain' ? 'encrypted' : 'plain';
-  if (
-    state &&
-    !(await rxDb13HasRecords(mode)) &&
-    (await rxDb13HasRecords(otherMode))
-  ) {
+  const isInOtherMode =
+    !(await rxDb13HasRecords(mode)) && (await rxDb13HasRecords(otherMode));
+  if (isInOtherMode) {
     await deleteDatabase(targetId);
     await updateStorageState({ type: 'COPY_SOURCE_CHANGED', mode: otherMode });
     throw new EncryptionModeChangedError();

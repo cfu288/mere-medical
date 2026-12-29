@@ -51,6 +51,7 @@ describe('storage state', () => {
       {
         STARTED_EMPTY: { ...plain, phase: 'ready' },
         COPY_STARTED: { ...plain, phase: 'copying', attempts: 1 },
+        COPY_SOURCE_CHANGED: { ...encrypted, phase: 'copying', attempts: 0 },
       },
     ],
     [
