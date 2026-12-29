@@ -41,6 +41,12 @@ const defaultLocalConfig: LocalConfig = {
   experimental__ollama_model: AI_DEFAULTS.OLLAMA.MODEL,
 };
 
+/**
+ * Reads the saved local config outside React. Components use useLocalConfig.
+ *
+ * @returns the saved config merged over the defaults
+ * @example const { registration_token } = getLocalConfig();
+ */
 export function getLocalConfig(): LocalConfig {
   // Kept outside try so a storage read error fails instead of resetting to defaults.
   const raw = localStorage.getItem('config');
