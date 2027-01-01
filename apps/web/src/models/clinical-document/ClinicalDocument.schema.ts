@@ -68,8 +68,7 @@ export const clinicalDocumentSchemaLiteral = {
       properties: {
         id: {
           type: 'string',
-          description:
-            'Identifier for the resource within its connection, used in the primary key and to look up linked results and note attachments. Usually the FHIR BundleEntry.fullUrl, an attachment URL or relative path, or `{note metadata.id}/attachment` for inline attachments.',
+          description: 'Unique uri identifier of the resource',
         },
         date: {
           type: 'string',
@@ -93,11 +92,11 @@ export const clinicalDocumentSchemaLiteral = {
   },
   // RxDB 17 Dexie requires top-level indexed fields in `required` (error DXE1).
   required: ['id', 'user_id', 'connection_record_id'],
-  // Keep a required field first; unfiltered queries use the first index.
+  // Keep a required field first. Unfiltered queries use the first index.
   indexes: [
     'user_id',
-    'connection_record_id',
     'metadata.date',
     'data_record.resource_type',
+    'connection_record_id',
   ],
 } as const;
