@@ -22,7 +22,11 @@ import * as VA from '../../services/fhir/VA';
 import * as Healow from '../../services/fhir/Healow';
 import * as Athena from '../../services/fhir/Athena';
 import * as NextGen from '../../services/fhir/NextGen';
-import { SyncContext, VendorSync } from '../../services/fhir/sync';
+import {
+  RefreshedSyncContext,
+  SyncContext,
+  VendorSync,
+} from '../../services/fhir/sync';
 import { from, ReplaySubject, Subject } from 'rxjs';
 import {
   newSyncJobQueue,
@@ -54,10 +58,21 @@ async function refreshVendorToken<C extends AnyConnectionDocument>(
 }
 
 /**
- * Refreshes the connection's tokens when needed and returns the context to
- * sync with; the context passed in predates the refresh and must not be used.
+ * Refreshes the connection's tokens when needed and reloads the latest
+ * connection document from RxDB. When the vendor has no `refreshToken`
+ * handler, no refresh runs and the latest document is still loaded. The passed
+ * `ctx` is not updated and still holds the snapshot from before the refresh.
+ * Use the resolved context for any work that needs the refreshed connection.
+ *
+ * @param ctx Sync context created before the token refresh.
+ * @returns New sync context with the latest connection document and parsed
+ *   FHIR base URL.
+ * @throws Error if the vendor token refresh fails or the refreshed connection
+ *   document fails vendor validation.
  */
-async function refreshIfNeeded(ctx: SyncContext): Promise<SyncContext> {
+async function refreshIfNeeded(
+  ctx: SyncContext,
+): Promise<RefreshedSyncContext> {
   const document = ctx.document;
   switch (document.source) {
     case 'epic':
