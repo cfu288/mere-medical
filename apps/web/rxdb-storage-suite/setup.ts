@@ -13,8 +13,13 @@ jest.setTimeout(30000);
 
 const jestIt = globalThis.it;
 /**
- * Skip RxDB's cleanup tests (names matching "clean up" or "cleaned up") because
- * encryptedRowsStorage.cleanup throws rather than erasing deleted rows.
+ * Reports whether an RxDB test name checks deletion cleanup, matching
+ * `"clean up"` or `"cleaned up"`. Those tests are skipped because
+ * `encryptedRowsStorage.cleanup` throws instead of erasing deleted rows.
+ *
+ * @param name Name of a test case registered with `it`.
+ * @returns `true` if the test should be skipped because it expects row
+ *   erasure.
  */
 const testsRowErasure = (name: string) => /clean(ed)? up/.test(name);
 globalThis.it = ((name: string, testBody: (this: unknown) => unknown) => {

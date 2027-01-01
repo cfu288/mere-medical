@@ -27,8 +27,14 @@ const SYLVIE_HEADER_BYTES = SYLVIE_SALT_BYTES + SYLVIE_IV_BYTES;
 const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
 const INTERNAL_PAGE_SIZE = 1000;
 /**
- * RxDB 13 Dexie encoded a leading "|" in a field name or dot-separated part as
- * "__".
+ * Restores field names escaped by RxDB 13 Dexie across a document or nested
+ * value. RxDB 13 Dexie encoded a leading `|` in a field name or in a part
+ * separated by dots as `__`.
+ *
+ * @param value Raw document or nested field value read from an RxDB 13 Dexie
+ * store.
+ * @returns Copy of `value` with escaped field names restored, or `value`
+ * unchanged if it is not an object.
  */
 function restoreDexieFieldNames(value: any): any {
   if (!value || typeof value !== 'object') {
@@ -90,7 +96,8 @@ async function decryptLokiFile(password: string): Promise<any> {
   if (!password) {
     throw new RxDb13PasswordError();
   }
-  // sylviejs swaps URL-safe base64 characters: "_" is "+" and "-" is "/".
+  // sylviejs swaps the standard URL-safe base64 characters. It encodes `+` as
+  // `_` and `/` as `-`.
   const binary = atob(file.replace(/_/g, '+').replace(/-/g, '/'));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {

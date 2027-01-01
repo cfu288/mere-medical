@@ -146,7 +146,28 @@ async function copyAndVerify(
   console.debug(`storage: copied and verified ${copiedCount} records`);
 }
 
-/** Deletes any existing slot 0 database of `credentials.mode`, then copies RxDB 13 records into it while leaving the RxDB 13 copy intact. */
+/**
+ * Deletes any existing slot 0 database of `credentials.mode`, then copies
+ * RxDB 13 records into it while leaving the RxDB 13 copy intact. It waits for
+ * open tabs on the previous release to close first and sets storage state to
+ * `ready` once the copy is verified.
+ *
+ * @param credentials Mode, with the password when encrypted, for reading
+ * RxDB 13 records and opening the new slot 0 database.
+ * @param state Saved copying state from an earlier unfinished attempt, or
+ * `undefined` on the first attempt.
+ * @param onProgress Receives progress updates while waiting for old tabs and
+ * copying records.
+ * @returns Resolves to the open slot 0 database holding the copied records.
+ * @throws `EncryptionModeChangedError` If RxDB 13 records exist only in the
+ * other encryption mode.
+ * @throws `RxDb13PasswordError` If the password cannot decrypt encrypted
+ * RxDB 13 records.
+ * @throws `OldTabChangedRecordsError` If an old tab changes RxDB 13 records
+ * during the copy.
+ * @throws `UpdateFailedError` If the retry limit is reached, reading fails, or
+ * copying fails on the last attempt.
+ */
 export async function copyRxDb13Records(
   credentials: DatabaseCredentials,
   state: Extract<StorageState, { phase: 'copying' }> | undefined,

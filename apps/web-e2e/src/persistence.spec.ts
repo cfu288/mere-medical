@@ -31,7 +31,8 @@ test.describe('local database persistence', () => {
       page.getByText(/documents were successfully imported/),
     ).toBeVisible({ timeout: 60_000 });
     await selfReload;
-    // wait for the app's startup navigation to settle; Firefox aborts page.goto mid-navigation
+    // Wait for the app's startup navigation to settle. Firefox aborts
+    // `page.goto` during navigation.
     await page
       .locator('input[type="file"][accept="application/json"]')
       .waitFor({ state: 'attached', timeout: 60_000 });

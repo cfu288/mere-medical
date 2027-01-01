@@ -40,6 +40,8 @@ export async function createTestDatabase(): Promise<
 /**
  * Seeds `db` with the bundled demo data, migrating records to the current
  * schemas before inserting them. `db` must be empty.
+ *
+ * @param db Empty test database to populate with demo records.
  */
 export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
@@ -50,8 +52,10 @@ export async function seedTestDatabase(
 }
 
 /**
- * Closes the test database.
- * Should be called in afterEach() to prevent memory leaks.
+ * Closes the test database. Call this in `afterEach()` to prevent memory
+ * leaks.
+ *
+ * @param db Test database created for the current test.
  */
 export async function cleanupTestDatabase(
   db: RxDatabase<DatabaseCollections>,

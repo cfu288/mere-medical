@@ -29,7 +29,7 @@ import {
   type StorageState,
 } from './storageState';
 
-/** Held during startup to keep tabs from copying or deleting databases at the same time. */
+// Held during startup to keep tabs from copying or deleting databases at the same time.
 export const START_LOCK = 'mere-start';
 
 export class SwitchUndoneError extends Error {
@@ -51,7 +51,15 @@ async function hasExpectedCounts(
   );
 }
 
-/** Returns the active encryption mode; `wasEncryptedBeforeUpdate` only breaks ties before first open. */
+/**
+ * Reads the active encryption mode for startup. Before the first open,
+ * `wasEncryptedBeforeUpdate` only breaks ties when both or neither kind of
+ * RxDB 13 records exist.
+ *
+ * @param wasEncryptedBeforeUpdate Legacy encryption setting from localStorage.
+ * @returns Resolves to the active mode from storage state or RxDB 13 records.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ */
 export async function readEncryptionMode(
   wasEncryptedBeforeUpdate: boolean,
 ): Promise<EncryptionMode> {
@@ -68,7 +76,24 @@ export async function readEncryptionMode(
   return wasEncryptedBeforeUpdate ? 'encrypted' : 'plain';
 }
 
-/** Opens the active database. Hold `acquireSharedTabLock` or `withExclusiveTabLock` first; reload on `EncryptionModeChangedError` or `SwitchUndoneError`. */
+/**
+ * Opens the active database, finishing any pending RxDB 13 copy or database
+ * switch. Hold `acquireSharedTabLock` or `withExclusiveTabLock` before
+ * calling. Reload the page on `EncryptionModeChangedError` or
+ * `SwitchUndoneError`.
+ *
+ * @param credentials Mode and password for the database to open.
+ * @param onProgress Receives startup steps while waiting or copying.
+ * @returns Resolves to the open active database.
+ * @throws `EncryptionModeChangedError` if saved state uses the other mode.
+ * @throws `SwitchUndoneError` if a pending switch failed and was reverted.
+ * @throws `WrongPasswordError` if the password does not unlock the store.
+ * @throws `RxDb13PasswordError` if the password fails on RxDB 13 records.
+ * @throws `DamagedDatabaseError` if internal encrypted rows cannot decrypt.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ * @throws `UpdateFailedError` if copying RxDB 13 records fails.
+ * @throws `OldTabChangedRecordsError` if an older tab wrote during copying.
+ */
 export async function openAppDatabase(
   credentials: DatabaseCredentials,
   onProgress: OnProgress = () => undefined,
@@ -160,7 +185,15 @@ async function openAndVerifySwitch(
   throw new SwitchUndoneError();
 }
 
-/** Opens an empty slot 0 database in `credentials.mode`; callers must hold `withExclusiveTabLock`. */
+/**
+ * Deletes any leftover slot 0 database for `credentials.mode` and opens an
+ * empty one. Callers must hold `withExclusiveTabLock`.
+ *
+ * @param credentials Target mode and password for the new database.
+ * @returns Resolves to the empty open database in slot 0.
+ * @throws `Error` if `credentials.mode` is already the active mode.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ */
 export async function createOtherModeDatabase(
   credentials: DatabaseCredentials,
 ): Promise<AppDatabase> {
@@ -178,7 +211,16 @@ export async function assertIsCurrentDatabase(db: AppDatabase): Promise<void> {
   }
 }
 
-/** Opens a fresh database in the unused slot; callers must hold `withExclusiveTabLock`. */
+/**
+ * Opens an empty database in the unused slot with the same mode as `current`,
+ * reusing its encryption key when encrypted. Any leftover database in that
+ * slot is deleted first. Callers must hold `withExclusiveTabLock`.
+ *
+ * @param current Open active database being replaced.
+ * @returns Resolves to the empty open database in the unused slot.
+ * @throws `Error` if `current` is no longer active or not a Mere database.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ */
 export async function createReplacementDatabase(
   current: AppDatabase,
 ): Promise<AppDatabase> {
@@ -195,14 +237,30 @@ export async function createReplacementDatabase(
   return createEncryptedWithSameKey(current, id);
 }
 
-/** Verifies the new database and deletes the old one; hold `withExclusiveTabLock` and close open databases first. */
+/**
+ * Reopens the new database to verify it and delete the old one, then closes
+ * it. Hold `withExclusiveTabLock` and close all open databases before calling.
+ *
+ * @param credentials Mode and password for the switched database.
+ * @throws `SwitchUndoneError` if verification fails and the switch is undone.
+ * @throws `EncryptionModeChangedError` if saved state uses the other mode.
+ * @throws `WrongPasswordError` if the password does not unlock the store.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ */
 export async function finishSwitch(
   credentials: DatabaseCredentials,
 ): Promise<void> {
   await closeDatabase(await openAppDatabase(credentials));
 }
 
-/** Points startup at `target`; callers must hold `withExclusiveTabLock`. */
+/**
+ * Flushes `target` to disk and points startup at it as an unconfirmed switch.
+ * Callers must hold `withExclusiveTabLock`.
+ *
+ * @param target Open populated database that startup should open next.
+ * @throws `Error` if `target` is not a Mere database or state is not ready.
+ * @throws `UnknownStorageStateError` if saved storage state is unknown.
+ */
 export async function switchToDatabase(target: AppDatabase): Promise<void> {
   const to = databaseIdOf(target.name);
   if (!to) {

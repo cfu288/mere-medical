@@ -143,6 +143,11 @@ export function resolveSyncContext(input: {
 
 /**
  * Replaces the stale connection snapshot in `ctx` after a token refresh.
+ *
+ * @param ctx Sync context created before the token refresh.
+ * @returns New sync context with the latest connection document and parsed
+ *   FHIR base URL.
+ * @throws Error if the refreshed connection document fails vendor validation.
  */
 export function contextAfterRefresh(ctx: SyncContext): SyncContext {
   // RxDB document handles stay on the old revision after a write.

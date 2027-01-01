@@ -40,6 +40,17 @@ export function reloadWhenAnotherTabAsks(): void {
   };
 }
 
+/**
+ * Asks other Mere tabs to reload, acquires the exclusive database lock, and
+ * runs `operation`. This tab can call it while holding the shared lock from
+ * `acquireSharedTabLock`. It requests the shared lock again after `operation`
+ * finishes or fails.
+ *
+ * @param operation Async work to run while no other tab can use the database.
+ * @returns Resolves to the value returned by `operation`.
+ * @throws `OtherTabsOpenError` If other tabs keep the lock past the timeout,
+ * without running `operation`.
+ */
 export async function withExclusiveTabLock<T>(
   operation: () => Promise<T>,
 ): Promise<T> {

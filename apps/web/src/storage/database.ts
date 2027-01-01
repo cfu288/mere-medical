@@ -40,7 +40,8 @@ addRxPlugin(RxDBQueryBuilderPlugin);
 addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
- * Separate from `mere_db`; opening the RxDB 13 database here would break rollbacks.
+ * This name stays separate from `mere_db`. Opening the RxDB 13 database here
+ * would break rollbacks.
  */
 const PLAIN_DATABASE_NAME = 'mere_db_v2';
 export const ENCRYPTED_DATABASE_NAME = 'mere_db_v2_encrypted';
@@ -81,7 +82,12 @@ const openEncryptedDatabases = new Map<
 >();
 
 /**
- * RxDB's dev-mode plugin rejects storage without a schema validator.
+ * Wraps `storage` with AJV schema validation in development because RxDB's
+ * dev-mode plugin rejects storage without a schema validator. Outside
+ * development, it returns `storage` unchanged.
+ *
+ * @param storage Base RxDB storage adapter to wrap.
+ * @returns Resolves to validated storage in development or `storage` as is.
  */
 async function withDevValidation<A, B>(
   storage: RxStorage<A, B>,
@@ -159,7 +165,13 @@ export async function collectionCounts(
 export const damagedRecordCount = (db: AppDatabase) =>
   openEncryptedDatabases.get(db.name)?.store.damagedRecordCount ?? 0;
 
-/** Prompts IndexedDB to flush plain RxDB writes to disk before switching databases. */
+/**
+ * Prompts IndexedDB to flush plain RxDB writes to disk before switching
+ * databases. Does nothing for encrypted databases because `RowStore` already
+ * writes with strict durability.
+ *
+ * @param db Open database whose plain IndexedDB stores should be flushed.
+ */
 export async function flushDatabase(db: AppDatabase) {
   // RowStore already writes with strict durability.
   if (isEncrypted(db)) {
@@ -188,7 +200,13 @@ export async function flushDatabase(db: AppDatabase) {
   }
 }
 
-/** Always use this instead of `db.close()`, or the encrypted store stays open. */
+/**
+ * Closes `db` and releases its encrypted `RowStore` and sync listeners if it
+ * is encrypted. Always use this instead of `db.close()`, or the encrypted
+ * store stays open.
+ *
+ * @param db Open database to close.
+ */
 export async function closeDatabase(db: AppDatabase) {
   await db.close().catch(() => undefined);
   const encryptedDatabase = openEncryptedDatabases.get(db.name);
@@ -199,7 +217,12 @@ export async function closeDatabase(db: AppDatabase) {
   }
 }
 
-/** Permanently deletes `id`. Close other tabs first because deleting closes their connections. */
+/**
+ * Permanently deletes all IndexedDB stores for `id`. Close other tabs first
+ * because deleting closes their connections.
+ *
+ * @param id Mode and slot of the database to delete.
+ */
 export async function deleteDatabase(id: DatabaseId) {
   const name = databaseNameOf(id);
   if (id.mode === 'encrypted') {

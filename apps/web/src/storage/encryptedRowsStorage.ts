@@ -27,7 +27,15 @@ const namespaceOf = (params: {
   schema: { version: number };
 }) => `${params.collectionName}@${params.schema.version}`;
 
-/** Checking both `_rev` and `_meta.lwt` catches erased and re-added records. */
+/**
+ * Reports whether two saved RxDB documents represent the same write.
+ *
+ * Checking both `_rev` and `_meta.lwt` catches erased and re-added records.
+ *
+ * @param a Existing in-memory document, or `undefined` if not yet stored.
+ * @param b Incoming document read from disk.
+ * @returns `true` if both documents have the same revision and write time.
+ */
 const isSameSave = (a: any, b: any) =>
   a?._rev === b._rev && a._meta.lwt === b._meta.lwt;
 
@@ -47,7 +55,12 @@ type EncryptedRowsStorageInstance<RxDocType> = RxStorageInstance<
 >;
 
 /**
+ * Returns the live document map for an in-memory RxDB storage instance.
+ *
  * Flushes RxDB's deferred index writes so `internals.documents` is current.
+ *
+ * @param memoryInstance Backing in-memory storage instance to flush and read.
+ * @returns Map from document primary key to the latest stored document.
  */
 function currentDocuments(memoryInstance: MemoryInstance): Map<string, any> {
   memoryInstance.ensurePersistence();
@@ -67,6 +80,17 @@ function groupByNamespace(rows: RowDoc[]): Map<string, RowDoc[]> {
   return byNamespace;
 }
 
+/**
+ * Connects one open `RowStore` to RxDB's in-memory storage and cross-tab sync.
+ *
+ * Each collection namespace loads its decrypted rows from `RowStore` on first
+ * open and returns them to the waiting buffer when its last instance closes.
+ * Writes take a cross-tab Web Lock, pull newer rows from disk, persist to
+ * `RowStore` before updating memory, and notify other tabs over a
+ * `BroadcastChannel` with a visibility check and fallback poll. If a change
+ * fails after disk may have been updated, further locked operations stay
+ * blocked until reload. Call `stop` to clear timers and listeners on close.
+ */
 class EncryptedRowsSession {
   // RxDB memory storage shares a global Map by databaseName, so each session needs a unique suffix.
   private readonly sessionId = crypto.randomUUID();
@@ -108,7 +132,14 @@ class EncryptedRowsSession {
     }
   };
 
-  /** Serializes writes across tabs and pulls newer disk changes first. */
+  /**
+   * Serializes writes across tabs and pulls newer disk changes first.
+   *
+   * Rejects immediately if an earlier failure blocked further saves.
+   *
+   * @param operation Async work to run while holding the cross-tab write lock.
+   * @returns The value resolved by `operation`.
+   */
   private withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     return navigator.locks.request(this.writeLockName, async () => {
       if (this.writeFailure) {
@@ -119,7 +150,15 @@ class EncryptedRowsSession {
     }) as Promise<T>;
   }
 
-  /** Blocks later locked operations until reload if `operation` fails after disk changed. */
+  /**
+   * Runs `operation` and records any error to block later locked operations.
+   *
+   * Use this once disk may have changed so a failure blocks further saves
+   * until reload instead of letting memory and disk drift apart.
+   *
+   * @param operation Async work whose failure must block subsequent saves.
+   * @returns The value resolved by `operation`.
+   */
   private async blockSavesOnFailure<T>(
     operation: () => Promise<T>,
   ): Promise<T> {
@@ -363,6 +402,17 @@ class EncryptedRowsSession {
   }
 }
 
+/**
+ * Creates an RxDB storage backed by an open `RowStore` and in-memory tables.
+ *
+ * Pass `multiInstance: false` to `createRxDatabase` because tabs sync through
+ * `RowStore` rather than RxDB multi-instance. Call `stop` on the returned
+ * storage when closing the database to clear timers and listeners. Attachments
+ * and RxDB `cleanup` are not supported and will throw.
+ *
+ * @param store Open encrypted row store used for persistence and syncing.
+ * @returns Storage adapter with `sync` and `stop` controls for the session.
+ */
 export function getRxStorageEncryptedRows(
   store: RowStore,
 ): EncryptedRowsStorage {

@@ -15,7 +15,15 @@ export function* splitIntoBatches(
   }
 }
 
-/** Allows extra fields on `stored` since RxDB adds schema defaults on insert. */
+/**
+ * Checks that `stored` matches every defined field and array element in
+ * `source`. Extra fields on `stored` are allowed because RxDB adds schema
+ * defaults on insert.
+ *
+ * @param stored Document value read back from RxDB after insert.
+ * @param source Original document value that was inserted.
+ * @returns True if `stored` matches every defined field of `source`.
+ */
 function containsEveryField(stored: unknown, source: unknown): boolean {
   if (Array.isArray(source)) {
     return (
@@ -37,7 +45,17 @@ function containsEveryField(stored: unknown, source: unknown): boolean {
   return stored === source;
 }
 
-/** Inserts `batches` into an empty `target`; delete `target` on failure since partial writes stay. */
+/**
+ * Inserts `batches` into an empty `target` database and verifies the stored
+ * records and final collection counts. Delete `target` on failure because
+ * partial writes stay behind.
+ *
+ * @param target Empty RxDB database to copy records into.
+ * @param batches Collection batches to insert in order.
+ * @param onProgress Called after each written batch with the total copied.
+ * @returns Resolves to the total number of copied records.
+ * @throws `Error` if a collection is missing, an insert fails, or checks fail.
+ */
 export async function copyInto(
   target: RxDatabase<any>,
   batches: AsyncIterable<CopyBatch> | Iterable<CopyBatch>,

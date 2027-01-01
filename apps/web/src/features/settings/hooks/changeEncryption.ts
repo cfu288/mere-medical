@@ -130,7 +130,17 @@ function failureMessage(
   );
 }
 
-/** Switches between plain and encrypted storage; reload on `done` or `needsReload: true`. */
+/**
+ * Copies all records between plain and encrypted storage, switches to the new
+ * database, and deletes the old one. Reload the page when the result has
+ * `status` set to `'done'` or `needsReload` set to `true`.
+ *
+ * @param db Open app database whose records will be copied.
+ * @param credentials Target encryption mode and password when encrypting.
+ * @param runWithSyncPaused Runs the copy step while sync jobs are paused.
+ * @returns Result indicating whether the switch succeeded or failed, with a
+ *   user message and reload flag on failure.
+ */
 export async function changeEncryption(
   db: AppDatabase,
   credentials: DatabaseCredentials,
@@ -148,7 +158,7 @@ export async function changeEncryption(
       // Keep db open until runWithSyncPaused returns so resumed sync can use it on failure.
       const target = await runWithSyncPaused(async () => {
         await assertSafeToCopy(db, encrypting);
-        // Reset after sync; local writes during copy abort the switch.
+        // Reset after sync. Local writes during the copy abort the switch.
         writeCount = 0;
         const target = await createOtherModeDatabase(credentials);
         targetToDeleteOnFailure = target;

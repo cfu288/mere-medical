@@ -52,7 +52,14 @@ export async function startEmpty(mode: EncryptionMode): Promise<void> {
   });
 }
 
-/** Permanently deletes the RxDB 13 records for `mode` without checking for open old tabs or uncopied records. */
+/**
+ * Permanently deletes the RxDB 13 records for `mode` without checking for open
+ * old tabs or uncopied records. It also clears the tracked RxDB 13 entry from
+ * storage state when `mode` matches it and storage is not copying.
+ *
+ * @param mode Which RxDB 13 copy to delete, leaving any copy in the other mode
+ * intact.
+ */
 export async function deleteRxDb13Records(mode: EncryptionMode): Promise<void> {
   await deleteRxDb13Database(mode);
   const state = await readStorageState();

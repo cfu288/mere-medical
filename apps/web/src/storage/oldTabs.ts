@@ -1,3 +1,10 @@
+/**
+ * Detects browser tabs still running the previous release of Mere by messaging
+ * the service worker. Startup calls `announceCurrentTab` so the service worker
+ * knows this tab is current. Storage code calls `waitForNoOldTabs` before
+ * copying RxDB 13 records and `oldTabsMayBeOpen` before deleting them.
+ */
+
 export const TAB_MESSAGE = {
   runningThisRelease: 'RUNNING_THIS_RELEASE',
   askRelease: 'ASK_RELEASE',
@@ -18,6 +25,12 @@ export class OldTabChangedRecordsError extends Error {
   }
 }
 
+/**
+ * Tells the service worker that this tab runs the current release and answers
+ * release checks from it. Call this once when the app starts so other tabs do
+ * not count this tab as an old tab. It does nothing if the browser does not
+ * support service workers.
+ */
 export function announceCurrentTab(): void {
   if (navigator.serviceWorker) {
     navigator.serviceWorker.ready
@@ -66,6 +79,14 @@ function countOldTabs(): Promise<number | null> {
   });
 }
 
+/**
+ * Checks whether any browser tab may still be running the previous release. A
+ * missing controller or an unanswered check counts as a possible old tab.
+ *
+ * @returns Resolves to `false` if service workers are unsupported, none is
+ * registered, or the service worker reports zero old tabs. Resolves to `true`
+ * otherwise.
+ */
 export async function oldTabsMayBeOpen(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) {
     return false;
@@ -76,6 +97,14 @@ export async function oldTabsMayBeOpen(): Promise<boolean> {
   return (await countOldTabs()) !== 0;
 }
 
+/**
+ * Waits until the service worker reports zero tabs on the previous release. It
+ * returns right away if service workers are unsupported or none is registered.
+ * It also stops waiting after repeated unanswered checks, so callers must not
+ * assume every old tab is closed when it resolves.
+ *
+ * @param onCount Called with each answered old tab count, including zero.
+ */
 export async function waitForNoOldTabs(
   onCount: (count: number) => void,
 ): Promise<void> {
@@ -96,7 +125,8 @@ export async function waitForNoOldTabs(
     if (count === 0) {
       return;
     }
-    // Give up if no service worker answers; copyRxDb13Records checks the fingerprint.
+    // Give up if no service worker answers. `copyRxDb13Records` still checks
+    // the fingerprint.
     if (count === null && ++unanswered >= MAX_UNANSWERED_COUNTS) {
       return;
     }

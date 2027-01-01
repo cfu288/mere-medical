@@ -44,11 +44,11 @@ imageCache();
 const TAB_REPLY_WAIT_MS = 300;
 const tabIdsOnThisRelease = new Set<string>();
 const worker = self as unknown as ServiceWorkerGlobalScope;
-/**
- * Counts tabs on the previous release for storage/oldTabs.ts. The page waits
- * for zero before copying RxDB 13 records to new storage so edits in old tabs
- * are not missed. Old tabs do not know these messages and never reply.
- */
+// Tracks tabs on this release and counts open tabs on the previous release for
+// `storage/oldTabs.ts`. `copyRxDb13Records.ts` waits for zero before copying
+// RxDB 13 records so edits in old tabs are not missed. It also checks that no
+// old tabs may be open before deleting the RxDB 13 database. Old tabs do not
+// recognize these messages and never reply.
 worker.addEventListener('message', (event) => {
   const source = event.source as Client | null;
   if (!source) {

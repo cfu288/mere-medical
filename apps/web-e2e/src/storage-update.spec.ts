@@ -63,7 +63,8 @@ async function expectNothingLost(page: Page) {
       expect(docs?.size, collection.name).toBe(collection.docs.length);
     }
     for (const doc of collection.docs) {
-      // RxDB rewrites its metadata on copy; Mere updates connection sync fields on startup.
+      // RxDB rewrites its metadata on copy. Mere updates connection sync
+      // fields on startup.
       const {
         _rev,
         _meta,

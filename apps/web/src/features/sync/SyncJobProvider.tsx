@@ -218,11 +218,15 @@ export function SyncJobProvider(props: SyncJobProviderProps) {
 }
 
 /**
- * Returns a function that runs an operation, such as copying the database,
- * while no sync job is writing records. If the operation fails, sync resumes;
- * if it succeeds, sync stays paused until the page reloads because jobs still
- * use the old database. Pass only work that leaves the old database open if it
- * fails.
+ * Returns a runner that executes an async operation, such as copying the
+ * database, while no sync job is writing records. If the operation fails, sync
+ * resumes. If it succeeds, sync stays paused until the page reloads because
+ * queued jobs still use the old database. Pass only work that leaves the old
+ * database open if it fails.
+ *
+ * @returns Function that pauses sync, runs an async callback, and returns its
+ *   promise.
+ * @throws Error when called outside `SyncJobProvider`.
  */
 export function useRunWithSyncPaused() {
   const runWithSyncPaused = useContext(SyncJobPauseContext);

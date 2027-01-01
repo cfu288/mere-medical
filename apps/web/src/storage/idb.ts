@@ -51,7 +51,14 @@ export function deleteIdb(name: string): Promise<void> {
   });
 }
 
-/** Returns `undefined` when `indexedDB.databases()` is unavailable or fails. */
+/**
+ * Lists the names of IndexedDB databases in this origin, skipping unnamed
+ * entries. Callers must handle `undefined` when `indexedDB.databases()` is
+ * unavailable or fails.
+ *
+ * @returns Resolves to the database names, or `undefined` when listing is
+ *   unavailable or fails.
+ */
 export async function listIdbNames(): Promise<string[] | undefined> {
   if (typeof indexedDB.databases !== 'function') {
     return undefined;

@@ -20,7 +20,8 @@ export type StorageState = DatabaseId &
         phase: 'copying';
         attempts: number;
       }
-    // Verified on next open; reverts to previous unless password was wrong.
+    // Startup verifies this phase on the next open. It reverts to `previous`
+    // unless the password was wrong.
     | {
         phase: 'unconfirmed';
         expectedCounts: Record<string, number>;

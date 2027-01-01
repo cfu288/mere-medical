@@ -12,7 +12,7 @@ type Collection = {
 };
 
 const versions = hashVersions as Record<string, Record<string, number>>;
-/** RxDB 13 put the schema version in its database and collection names. */
+// RxDB 13 put the schema version in its database and collection names.
 export const demoCollections: Collection[] = demoData.collections.map(
   (collection) => ({
     name: collection.name,
@@ -25,7 +25,12 @@ export const demoDocumentCount = demoCollections.reduce(
   0,
 );
 
-/** Loading the app directly would run the update before seeding. */
+/**
+ * Opens an empty page on the app's origin without loading the app. Loading the
+ * app directly would run the update before seeding.
+ *
+ * @param page Playwright page to navigate to the blank route.
+ */
 export async function openBlankPage(page: Page) {
   await page.route('**/__blank', (route) =>
     route.fulfill({
@@ -67,7 +72,13 @@ async function writeStore(
   );
 }
 
-/** Call before opening the app, because opening the app starts the update. */
+/**
+ * Populates IndexedDB with unencrypted RxDB 13 databases containing the demo
+ * records. Call this before opening the app, because opening the app starts
+ * the update.
+ *
+ * @param page Playwright page whose origin storage will be seeded.
+ */
 export async function seedUnencryptedPreviousRelease(page: Page) {
   await openBlankPage(page);
   const meta = {
@@ -127,13 +138,26 @@ export async function seedEncryptedPreviousRelease(
   );
 }
 
-/** Open the app's address first; a browser only lists databases for the current origin. */
+/**
+ * Lists the names of IndexedDB databases in the browser. Open the app's
+ * address first. A browser only lists databases for the current origin.
+ *
+ * @param page Playwright page already open on the app's origin.
+ * @returns Names of all IndexedDB databases for the current origin.
+ */
 export const databaseNames = (page: Page) =>
   page.evaluate(async () =>
     (await indexedDB.databases()).map((database) => database.name ?? ''),
   );
 
-/** The app reads only the new database, so it cannot show this count. */
+/**
+ * Counts the documents stored in unencrypted RxDB 13 IndexedDB databases,
+ * excluding `_rxdb_internal`. The app reads only the new database, so it
+ * cannot show this count.
+ *
+ * @param page Playwright page open on the app's origin.
+ * @returns Total number of documents across the RxDB 13 collection databases.
+ */
 export async function countPreviousReleaseRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const names = (await indexedDB.databases())

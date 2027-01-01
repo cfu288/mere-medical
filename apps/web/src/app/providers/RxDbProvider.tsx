@@ -66,8 +66,14 @@ export const RxDbContext = React.createContext<
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
 /**
- * Replaces every record in Mere with the JSON backup. Pause sync before
- * calling; closes `db` on success, so reload the page afterwards.
+ * Replaces every record in Mere with the records from a JSON backup.
+ * Pause sync before calling. On success, this closes `db`. Reload the
+ * page afterwards.
+ *
+ * @param jsonString Raw JSON text from an exported Mere backup file.
+ * @param db Open app database that is closed after the replacement succeeds.
+ * @returns Status message stating how many documents were imported.
+ * @throws Error with a message for the user if reading or saving fails.
  */
 export async function handleJSONDataImport(
   jsonString: string,

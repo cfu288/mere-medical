@@ -1,3 +1,11 @@
+/**
+ * Encrypted row storage backed by IndexedDB.
+ *
+ * Each store keeps a password-wrapped data key in a header and derives
+ * separate keys to encrypt row contents and hash row keys. Every write
+ * increments a sequence number so other tabs can read only newer changes.
+ */
+
 import { awaitTransaction, deleteIdb, awaitRequest } from './idb';
 
 const ROW_FORMAT = 1;
@@ -53,6 +61,12 @@ type Row = { key: string; sealed: Uint8Array; seq: number };
 
 export type RowDoc = { namespace: string; id: string; doc: unknown };
 
+/**
+ * Returns the IndexedDB database name for a row store.
+ *
+ * @param name Logical database name used when opening the store.
+ * @returns The IndexedDB database name with the `-rows` suffix.
+ */
 export const rowStoreIdbName = (name: string) => `${name}-rows`;
 
 const storeOf = (namespace: string) =>
@@ -227,6 +241,15 @@ async function unwrapDataKey(header: Header, password: string) {
   }
 }
 
+/**
+ * Manages an open encrypted IndexedDB database and its derived keys.
+ *
+ * Opening a store decrypts all saved rows into a waiting buffer keyed by
+ * namespace until a caller claims them with `takeWaitingRecords`. The store
+ * also tracks `seq` for cross-tab reads and `damagedRecordCount` for rows
+ * that failed to decrypt. Call `close` when done to release the IndexedDB
+ * connection and clear buffered records.
+ */
 export class RowStore {
   closed = false;
   seq = 0;
@@ -240,7 +263,17 @@ export class RowStore {
     private hmacKey: CryptoKey,
   ) {}
 
-  /** Opens or creates the store; skips damaged user rows, throws `DamagedDatabaseError` on damaged internal rows. */
+  /**
+   * Opens an existing store or creates a new one and loads its saved rows.
+   *
+   * Damaged user rows are skipped and counted in `damagedRecordCount`.
+   *
+   * @param name Logical database name used to derive the IndexedDB name.
+   * @param password Non-empty password used to wrap or unwrap the data key.
+   * @returns An open store with decrypted rows buffered for loading.
+   * @throws `WrongPasswordError` if the password is empty or does not match.
+   * @throws `DamagedDatabaseError` if any internal row fails to decrypt.
+   */
   static async open(name: string, password: string): Promise<RowStore> {
     const idb = await openIdb(rowStoreIdbName(name));
     try {
@@ -257,6 +290,17 @@ export class RowStore {
     }
   }
 
+  /**
+   * Creates a new store that shares the header and keys of an open store.
+   *
+   * This avoids prompting for the password again when creating a replacement
+   * database. Rejects if a store under `name` already has a header so existing
+   * data is not overwritten.
+   *
+   * @param source Open store whose header and derived keys are reused.
+   * @param name Logical database name for the new store.
+   * @returns The new open store sharing the same encryption and HMAC keys.
+   */
   static async createWithSameKey(
     source: RowStore,
     name: string,
@@ -359,6 +403,15 @@ export class RowStore {
     }
   }
 
+  /**
+   * Buffers a decrypted document in memory until its namespace is opened.
+   *
+   * Replaces any waiting document with the same `id` in that namespace.
+   *
+   * @param namespace Collection and schema version key for the document.
+   * @param id Primary key of the document within the namespace.
+   * @param doc Decrypted document value to hold until claimed.
+   */
   addWaitingRecord(namespace: string, id: string, doc: unknown) {
     let docs = this.waitingRecords.get(namespace);
     if (!docs) {
@@ -367,12 +420,28 @@ export class RowStore {
     docs.set(id, doc);
   }
 
+  /**
+   * Removes and returns all waiting documents for a namespace.
+   *
+   * Clears the buffered entries for `namespace` so they are only claimed once.
+   *
+   * @param namespace Collection and schema version key to drain.
+   * @returns Decrypted documents buffered for `namespace`, or an empty array.
+   */
   takeWaitingRecords(namespace: string): unknown[] {
     const docs = [...(this.waitingRecords.get(namespace)?.values() ?? [])];
     this.waitingRecords.delete(namespace);
     return docs;
   }
 
+  /**
+   * Reads the latest write sequence number stored in IndexedDB.
+   *
+   * Use this to check whether another tab has written newer rows without
+   * reading or decrypting row data.
+   *
+   * @returns The current sequence number on disk, or `0` before any write.
+   */
   async seqOnDisk(): Promise<number> {
     return (
       ((await awaitRequest(
@@ -381,7 +450,15 @@ export class RowStore {
     );
   }
 
-  /** Caller must set `this.seq` to the returned `seq` only after applying the rows. */
+  /**
+   * Reads and decrypts rows written since `this.seq`.
+   *
+   * Caller must set `this.seq` to the returned `seq` only after applying the
+   * rows. Damaged rows are skipped and counted in `damagedRecordCount`.
+   *
+   * @returns Decrypted unread rows and the latest sequence number on disk.
+   * @throws `Error` if the store is already closed.
+   */
   async readUnreadRows(): Promise<{ documents: RowDoc[]; seq: number }> {
     if (this.closed) {
       throw new Error('row store closed');
@@ -407,7 +484,16 @@ export class RowStore {
     return { documents, seq: seq ?? 0 };
   }
 
-  /** Callers must hold the cross-tab write lock and sync unread rows first. */
+  /**
+   * Encrypts and writes a batch of records in one durable transaction.
+   *
+   * Increments the sequence number on disk and updates `this.seq`. Does
+   * nothing when `records` is empty. Callers must hold the cross-tab write
+   * lock and sync unread rows first.
+   *
+   * @param records Documents to encrypt and save, keyed by namespace and id.
+   * @throws `Error` if the store is already closed.
+   */
   async write(records: RowDoc[]) {
     if (this.closed) {
       throw new Error('row store closed');
@@ -452,7 +538,15 @@ export class RowStore {
     this.seq = nextSeq;
   }
 
-  /** Deletes `ids` on disk without updating `seq` or notifying other tabs. */
+  /**
+   * Deletes rows for `ids` in `namespace` from disk.
+   *
+   * Does not update `seq` or notify other tabs.
+   *
+   * @param namespace Collection and schema version key owning the rows.
+   * @param ids Document primary keys to delete from disk.
+   * @throws `Error` if the store is already closed.
+   */
   async erase(namespace: string, ids: string[]) {
     if (this.closed) {
       throw new Error('row store closed');
@@ -468,6 +562,12 @@ export class RowStore {
     await awaitTransaction(tx);
   }
 
+  /**
+   * Closes the IndexedDB connection and clears any waiting records.
+   *
+   * Safe to call more than once. Later reads, writes, and erases on this
+   * store will throw.
+   */
   close() {
     if (this.closed) {
       return;
@@ -478,6 +578,14 @@ export class RowStore {
   }
 }
 
+/**
+ * Permanently deletes the IndexedDB database for a row store.
+ *
+ * Deleting triggers `onversionchange`, which closes open `RowStore` handles
+ * for the same database in this tab and other tabs.
+ *
+ * @param name Logical database name mapped to IndexedDB via `rowStoreIdbName`.
+ */
 export function deleteRowStore(name: string): Promise<void> {
   return deleteIdb(rowStoreIdbName(name));
 }

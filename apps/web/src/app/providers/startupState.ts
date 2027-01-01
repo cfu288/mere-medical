@@ -65,7 +65,8 @@ export function openFailedState(
     return { status: 'needs-recovery', mode };
   }
   const message = getOpenErrorMessage(error);
-  // Reload instead of prompting: the restored database may use the other mode.
+  // Show the reload screen instead of the password prompt. The restored
+  // database may use the other mode.
   if (error instanceof SwitchUndoneError) {
     return { status: 'failed', message };
   }

@@ -1,6 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** Keys in `collections` must include the schema version, such as `user_documents-0`. */
+/**
+ * Encrypts collections into the base64 database string format used by RxDB 13
+ * encrypted storage. Keys in `collections` must include the schema version,
+ * such as `user_documents-0`.
+ *
+ * @param password Password used to derive the encryption key.
+ * @param collections Map from versioned collection name to its documents.
+ * @returns Encrypted database payload as a base64 string for RxDB 13.
+ */
 export async function encodeRxDb13File(
   password: string,
   collections: Record<string, any[]>,
