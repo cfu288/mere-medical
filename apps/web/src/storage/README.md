@@ -107,6 +107,32 @@ Accepted limits:
 - Deleted records stay encrypted because Mere never runs RxDB cleanup.
 - No outside cryptographer has reviewed this design.
 
+## Storage phases
+
+[storageState.ts](storageState.ts) tracks the phase of a user's records in
+`mere_app_state`. [storageState.spec.ts](storageState.spec.ts) compares this
+diagram with the code and prints the right one when they differ.
+
+```mermaid
+stateDiagram-v2
+  [*] --> ready: STARTED_EMPTY
+  [*] --> copying: COPY_STARTED, COPY_SOURCE_CHANGED
+  ready --> unconfirmed: SWITCHED
+  ready --> ready: RXDB13_DELETED
+  copying --> ready: STARTED_EMPTY, COPY_FINISHED
+  copying --> copying: COPY_STARTED, COPY_POSTPONED, COPY_RETRIED, COPY_SOURCE_CHANGED
+  unconfirmed --> ready: SWITCH_CONFIRMED, SWITCH_UNDONE
+  unconfirmed --> unconfirmed: RXDB13_DELETED
+```
+
+- In `copying`, RxDB 13 records are still being copied into slot `0`.
+- In `unconfirmed`, a new database awaits startup checks while `previous`
+  stays on disk. `SWITCH_CONFIRMED` keeps the new database as `ready`.
+  `SWITCH_UNDONE` reverts to `previous` as `ready`.
+- In `ready`, the active database holds the user's records for normal use.
+- Some actions also have conditions not shown here. `COPY_STARTED` requires
+  the same `mode` while copying. `COPY_POSTPONED` requires nonzero `attempts`.
+
 ## Replacing a database
 
 Every swap builds a new database beside the old one, checks it, and switches:

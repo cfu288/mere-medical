@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { installFakeBrowserStorage } from '../test-utils/fakeBrowserStorage';
 import { saveStorageState } from '../test-utils/storageState';
 import {
@@ -43,7 +45,45 @@ const actions: StorageAction[] = [
   { type: 'RXDB13_DELETED' },
 ];
 
+function diagramFromReducer(): string {
+  const reached: (StorageState | undefined)[] = [undefined];
+  const arrows: Record<string, string[]> = {};
+  for (const state of reached) {
+    for (const action of actions) {
+      let next: StorageState;
+      try {
+        next = storageStateReducer(state, action);
+      } catch {
+        continue;
+      }
+      if (!reached.some((known) => known?.phase === next.phase)) {
+        reached.push(next);
+      }
+      const arrow = `${state?.phase ?? '[*]'} --> ${next.phase}`;
+      arrows[arrow] = [...(arrows[arrow] ?? []), action.type];
+    }
+  }
+  const lines = Object.entries(arrows).map(
+    ([arrow, types]) => `  ${arrow}: ${types.join(', ')}`,
+  );
+  return ['stateDiagram-v2', ...lines].join('\n');
+}
+
 describe('storage state', () => {
+  it('if a developer changes actions in storageStateReducer, then the test actions list matches them in order', () => {
+    const source = readFileSync(join(__dirname, 'storageState.ts'), 'utf8');
+    const reducerCases = source.match(/(?<=case ')[A-Z0-9_]+(?=')/g);
+
+    expect(actions.map((action) => action.type)).toEqual(reducerCases);
+  });
+
+  it('if a developer changes transitions in storageStateReducer, then the README diagram matches them', () => {
+    const readme = readFileSync(join(__dirname, 'README.md'), 'utf8');
+    const diagram = readme.match(/```mermaid\n([\s\S]*?)\n```/)?.[1];
+
+    expect(diagram).toBe(diagramFromReducer());
+  });
+
   it.each<[string, StorageState | undefined, object]>([
     [
       'nothing saved',
