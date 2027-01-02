@@ -110,8 +110,7 @@ Accepted limits:
 ## Storage phases
 
 [storageState.ts](storageState.ts) tracks the phase of a user's records in
-`mere_app_state`. [storageState.spec.ts](storageState.spec.ts) compares this
-diagram with the code and prints the right one when they differ.
+`mere_app_state`.
 
 ```mermaid
 stateDiagram-v2
