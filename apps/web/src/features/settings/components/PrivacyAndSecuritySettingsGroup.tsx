@@ -5,7 +5,7 @@ import { updateUserPreferences } from '../../../repositories/UserPreferencesRepo
 import { useUser } from '../../../app/providers/UserProvider';
 import { useRef, useState } from 'react';
 import { classNames } from '../../../shared/utils/StyleUtils';
-import { useLocalConfig } from '../../../app/providers/LocalConfigProvider';
+import { isEncrypted } from '../../../storage/database';
 import { Modal } from '../../../shared/components/Modal';
 import { ModalHeader } from '../../../shared/components/ModalHeader';
 import { useEncryptionMigration } from '../hooks/useEncryptionMigration';
@@ -17,7 +17,7 @@ export function PrivacyAndSecuritySettingsGroup() {
     user = useUser(),
     userPreferences = useUserPreferences(),
     ref = useRef<HTMLDivElement | null>(null),
-    localConfig = useLocalConfig(),
+    encrypted = isEncrypted(db),
     [showPasswordPrompModal, setShowPasswordPromptModal] = useState(false),
     [showDecryptConfirmModal, setShowDecryptConfirmModal] = useState(false);
 
@@ -52,9 +52,10 @@ export function PrivacyAndSecuritySettingsGroup() {
                     </Switch.Description>
                   </div>
                   <Switch
-                    checked={localConfig.use_encrypted_database}
+                    checked={encrypted}
+                    disabled={IS_DEMO === 'enabled'}
                     onChange={async () => {
-                      if (localConfig.use_encrypted_database === false) {
+                      if (!encrypted) {
                         // If we are enabling encrypted storage, we need to set a password
                         setShowPasswordPromptModal(true);
                       } else {
@@ -62,18 +63,16 @@ export function PrivacyAndSecuritySettingsGroup() {
                       }
                     }}
                     className={classNames(
-                      localConfig.use_encrypted_database
+                      encrypted
                         ? 'bg-primary-500'
                         : 'bg-gray-200 dark:bg-gray-700',
-                      'focus:ring-primary-500 relative ml-4 inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2',
+                      'focus:ring-primary-500 relative ml-4 inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full disabled:cursor-not-allowed disabled:opacity-50 border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2',
                     )}
                   >
                     <span
                       aria-hidden="true"
                       className={classNames(
-                        localConfig.use_encrypted_database
-                          ? 'translate-x-5'
-                          : 'translate-x-0',
+                        encrypted ? 'translate-x-5' : 'translate-x-0',
                         'inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
                       )}
                     />
@@ -165,7 +164,9 @@ function PasswordPromptModal({
     () => setToggleModal(false),
   );
   const close = () => {
-    if (!isProcessing && !needsReload) setToggleModal(false);
+    if (!isProcessing && !needsReload) {
+      setToggleModal(false);
+    }
   };
 
   return (
@@ -189,7 +190,7 @@ function PasswordPromptModal({
           type="button"
           className=" bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 ml-4 inline-flex justify-center rounded-md border border-transparent px-4 py-2 align-middle text-sm font-medium text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:bg-gray-300 dark:disabled:bg-gray-600 disabled:text-gray-800 dark:disabled:text-gray-200"
           disabled={isProcessing || needsReload}
-          onClick={() => migrate()}
+          onClick={() => migrate({ mode: 'plain' })}
         >
           <p className={`${isProcessing ? 'mr-2' : ''}`}>Remove Password</p>
           {isProcessing && <ButtonLoadingSpinner />}
@@ -214,7 +215,9 @@ function DatabasePasswordModal({
     () => setToggleModal(false),
   );
   const close = () => {
-    if (!isProcessing && !needsReload) setToggleModal(false);
+    if (!isProcessing && !needsReload) {
+      setToggleModal(false);
+    }
   };
 
   return (
@@ -228,7 +231,7 @@ function DatabasePasswordModal({
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          await migrate(password);
+          await migrate({ mode: 'encrypted', password });
         }}
         className="w-full"
       >
@@ -285,7 +288,9 @@ function MigrationError({
   error: string;
   needsReload: boolean;
 }) {
-  if (!error) return null;
+  if (!error) {
+    return null;
+  }
   return (
     <div role="alert" className="px-4 py-2 text-red-600 dark:text-red-400">
       <p>{error}</p>

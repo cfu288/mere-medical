@@ -5,10 +5,7 @@ test.use({
   ignoreHTTPSErrors: true,
 });
 
-const demoDataPath = path.join(
-  __dirname,
-  '../../web/src/assets/demo.json',
-);
+const demoDataPath = path.join(__dirname, '../../web/src/assets/demo.json');
 
 test.describe('local database persistence', () => {
   test.skip(
@@ -34,12 +31,19 @@ test.describe('local database persistence', () => {
       page.getByText(/documents were successfully imported/),
     ).toBeVisible({ timeout: 60_000 });
     await selfReload;
+    // Wait for the app's startup navigation to settle. Firefox aborts
+    // `page.goto` during navigation.
+    await page
+      .locator('input[type="file"][accept="application/json"]')
+      .waitFor({ state: 'attached', timeout: 60_000 });
 
     await page.goto('https://localhost:4200/timeline');
     await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByText('Cedar Grove Family Practice').first()).toBeVisible({
+    await expect(
+      page.getByText('Cedar Grove Family Practice').first(),
+    ).toBeVisible({
       timeout: 60_000,
     });
 
@@ -47,7 +51,9 @@ test.describe('local database persistence', () => {
     await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByText('Cedar Grove Family Practice').first()).toBeVisible({
+    await expect(
+      page.getByText('Cedar Grove Family Practice').first(),
+    ).toBeVisible({
       timeout: 60_000,
     });
 

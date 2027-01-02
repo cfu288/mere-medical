@@ -4,6 +4,7 @@ import { DatabaseCollections } from '../../../app/providers/DatabaseCollections'
 import { AnyConnectionDocument } from '../../../models/connection-document/ConnectionDocument.type';
 
 declare const FHIR_BASE_URL: unique symbol;
+declare const REFRESHED: unique symbol;
 
 /**
  * A FHIR base URL established by a vendor's sync-boundary parse.
@@ -24,11 +25,21 @@ export type SyncContext<
   useProxy: boolean;
 };
 
+/**
+ * A sync context with the latest connection snapshot after a token refresh.
+ *
+ * Only {@link contextAfterRefresh} produces one, so a stale context from
+ * before the refresh cannot be passed to `syncAllRecords`.
+ */
+export type RefreshedSyncContext<
+  C extends AnyConnectionDocument = AnyConnectionDocument,
+> = SyncContext<C> & { readonly [REFRESHED]: true };
+
 export type VendorSync<
   C extends AnyConnectionDocument = AnyConnectionDocument,
 > = {
   refreshToken: ((ctx: SyncContext<C>) => Promise<unknown>) | null;
   syncAllRecords: (
-    ctx: SyncContext<C>,
+    ctx: RefreshedSyncContext<C>,
   ) => Promise<PromiseSettledResult<unknown>[]>;
 };

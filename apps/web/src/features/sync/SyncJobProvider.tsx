@@ -22,7 +22,11 @@ import * as VA from '../../services/fhir/VA';
 import * as Healow from '../../services/fhir/Healow';
 import * as Athena from '../../services/fhir/Athena';
 import * as NextGen from '../../services/fhir/NextGen';
-import { SyncContext } from '../../services/fhir/sync';
+import {
+  RefreshedSyncContext,
+  SyncContext,
+  VendorSync,
+} from '../../services/fhir/sync';
 import { from, ReplaySubject, Subject } from 'rxjs';
 import {
   newSyncJobQueue,
@@ -44,36 +48,56 @@ import {
   recordSyncError,
 } from '../../services/fhir/ConnectionService';
 
+async function refreshVendorToken<C extends AnyConnectionDocument>(
+  vendor: VendorSync<C>,
+  ctx: SyncContext<C>,
+) {
+  if (vendor.refreshToken) {
+    await vendor.refreshToken(ctx);
+  }
+}
+
 /**
- * Refreshes the connection's tokens when needed and returns the context to
- * sync with; the context passed in predates the refresh and must not be used.
+ * Refreshes the connection's tokens when needed and reloads the latest
+ * connection document from RxDB. When the vendor has no `refreshToken`
+ * handler, no refresh runs and the latest document is still loaded. The passed
+ * `ctx` is not updated and still holds the snapshot from before the refresh.
+ * Use the resolved context for any work that needs the refreshed connection.
+ *
+ * @param ctx Sync context created before the token refresh.
+ * @returns New sync context with the latest connection document and parsed
+ *   FHIR base URL.
+ * @throws Error if the vendor token refresh fails or the refreshed connection
+ *   document fails vendor validation.
  */
-async function refreshIfNeeded(ctx: SyncContext): Promise<SyncContext> {
+async function refreshIfNeeded(
+  ctx: SyncContext,
+): Promise<RefreshedSyncContext> {
   const document = ctx.document;
   switch (document.source) {
     case 'epic':
-      await Epic.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Epic.sync, { ...ctx, document });
       break;
     case 'cerner':
-      await Cerner.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Cerner.sync, { ...ctx, document });
       break;
     case 'healow':
-      await Healow.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Healow.sync, { ...ctx, document });
       break;
     case 'veradigm':
-      await Veradigm.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Veradigm.sync, { ...ctx, document });
       break;
     case 'athena':
-      await Athena.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(Athena.sync, { ...ctx, document });
       break;
     case 'va':
-      await VA.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(VA.sync, { ...ctx, document });
       break;
     case 'onpatient':
-      await OnPatient.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(OnPatient.sync, { ...ctx, document });
       break;
     case 'nextgen':
-      await NextGen.sync.refreshToken?.({ ...ctx, document });
+      await refreshVendorToken(NextGen.sync, { ...ctx, document });
       break;
     default:
       return assertNever(document);
@@ -135,7 +159,7 @@ type StateAction =
   | { type: 'remove_job'; id: string };
 
 const SyncJobPauseContext = React.createContext<
-  (() => Promise<() => void>) | undefined
+  (<T>(operation: () => Promise<T>) => Promise<T>) | undefined
 >(undefined);
 
 function syncJobReducer(state: JobState, action: StateAction): JobState {
@@ -182,15 +206,23 @@ export function SyncJobProvider(props: SyncJobProviderProps) {
     [showJob],
   );
 
-  const pause = useCallback(async () => {
-    await pauseJobs(queue.current);
-    return () => resumeJobs(queue.current, fetchMedicalRecords, showJob);
-  }, [showJob]);
+  const runWithSyncPaused = useCallback(
+    async <T,>(operation: () => Promise<T>) => {
+      await pauseJobs(queue.current);
+      try {
+        return await operation();
+      } catch (error) {
+        resumeJobs(queue.current, fetchMedicalRecords, showJob);
+        throw error;
+      }
+    },
+    [showJob],
+  );
 
   return (
     <SyncJobContext.Provider value={state}>
       <SyncJobDispatchContext.Provider value={dispatch}>
-        <SyncJobPauseContext.Provider value={pause}>
+        <SyncJobPauseContext.Provider value={runWithSyncPaused}>
           <OnHandleUnsubscribeJobs>
             <HandleInitalSync>{props.children}</HandleInitalSync>
           </OnHandleUnsubscribeJobs>
@@ -201,13 +233,22 @@ export function SyncJobProvider(props: SyncJobProviderProps) {
 }
 
 /**
- * Pauses new jobs and waits for running jobs.
- * Resume the jobs only while the source database is valid.
+ * Returns a runner that executes an async operation, such as copying the
+ * database, while no sync job is writing records. If the operation fails, sync
+ * resumes. If it succeeds, sync stays paused until the page reloads because
+ * queued jobs still use the old database. Pass only work that leaves the old
+ * database open if it fails.
+ *
+ * @returns Function that pauses sync, runs an async callback, and returns its
+ *   promise.
+ * @throws Error when called outside `SyncJobProvider`.
  */
-export function usePauseSyncJobs() {
-  const pause = useContext(SyncJobPauseContext);
-  if (!pause) throw new Error('SyncJobProvider is required');
-  return pause;
+export function useRunWithSyncPaused() {
+  const runWithSyncPaused = useContext(SyncJobPauseContext);
+  if (!runWithSyncPaused) {
+    throw new Error('SyncJobProvider is required');
+  }
+  return runWithSyncPaused;
 }
 
 /**
@@ -256,8 +297,12 @@ function HandleInitalSync({ children }: PropsWithChildren) {
     }, [conList, handleFetchData, syncJobEntries]);
 
   useEffect(() => {
-    if (isConfigLoading) return;
-    if (!isConfigValid(config)) return;
+    if (isConfigLoading) {
+      return;
+    }
+    if (!isConfigValid(config)) {
+      return;
+    }
     if (!isDemo) {
       if (currentSyncJobLength === 0) {
         console.debug(

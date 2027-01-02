@@ -8,7 +8,9 @@ import {
 } from './LocalConfigProvider';
 
 // The provider's update function, for calling outside an event handler.
-const captured: { update?: ReturnType<typeof useUpdateLocalConfig> } = {};
+const captured: { update: ReturnType<typeof useUpdateLocalConfig> } = {
+  update: () => undefined,
+};
 
 function ConfigView() {
   const config = useLocalConfig();
@@ -87,8 +89,8 @@ describe('LocalConfigProvider', () => {
     });
   });
 
-  // The defaults say "unencrypted", so falling back to them when the saved
-  // config cannot be read would open the wrong database.
+  // Failing instead of using defaults prevents a storage read error from
+  // looking like a fresh config.
   it('fails instead of starting with the defaults when storage cannot be read', () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.spyOn(Storage.prototype, 'getItem').mockImplementation(storageError);
@@ -97,15 +99,13 @@ describe('LocalConfigProvider', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  // Callers such as the encryption toggle reload the page right after a
-  // change, so a change that was not saved must not look applied.
   it('throws and keeps the old config when a change cannot be saved', async () => {
     renderProvider();
     const before = await renderedConfig();
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(storageError);
 
     expect(() =>
-      act(() => captured.update?.({ use_encrypted_database: true })),
+      act(() => captured.update({ use_encrypted_database: true })),
     ).toThrow('The operation is insecure.');
     expect(await renderedConfig()).toEqual(before);
   });

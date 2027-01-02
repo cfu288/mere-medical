@@ -4,6 +4,7 @@
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { clientsClaim, setCacheNameDetails } from 'workbox-core';
 import { pageCache, imageCache, staticResourceCache } from 'workbox-recipes';
+import { TAB_MESSAGE } from './storage/oldTabs';
 
 // ServiceWorkerGlobalScope is a type from the workbox-precaching module
 declare const self: Window & ServiceWorkerGlobalScope;
@@ -39,5 +40,44 @@ clientsClaim();
 pageCache();
 staticResourceCache();
 imageCache();
+
+const TAB_REPLY_WAIT_MS = 300;
+const tabIdsOnThisRelease = new Set<string>();
+const worker = self as unknown as ServiceWorkerGlobalScope;
+// Tracks tabs on this release and counts open tabs on the previous release for
+// `storage/oldTabs.ts`. `copyRxDb13Records.ts` waits for zero before copying
+// RxDB 13 records so edits in old tabs are not missed. It also checks that no
+// old tabs may be open before deleting the RxDB 13 database. Old tabs do not
+// recognize these messages and never reply.
+worker.addEventListener('message', (event) => {
+  const source = event.source as Client | null;
+  if (!source) {
+    return;
+  }
+  if (event.data?.type === TAB_MESSAGE.runningThisRelease) {
+    tabIdsOnThisRelease.add(source.id);
+  }
+  if (event.data?.type === TAB_MESSAGE.countOldTabs) {
+    event.waitUntil(
+      (async () => {
+        const tabs = await worker.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        // The browser can restart the service worker and wipe tabIdsOnThisRelease.
+        for (const tab of tabs) {
+          tab.postMessage({ type: TAB_MESSAGE.askRelease });
+        }
+        await new Promise((resolve) => setTimeout(resolve, TAB_REPLY_WAIT_MS));
+        source.postMessage({
+          type: TAB_MESSAGE.oldTabCount,
+          count: tabs.filter(
+            (tab) => tab.id !== source.id && !tabIdsOnThisRelease.has(tab.id),
+          ).length,
+        });
+      })(),
+    );
+  }
+});
 
 console.log('Service worker ready');

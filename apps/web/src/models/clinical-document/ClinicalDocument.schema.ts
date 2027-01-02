@@ -1,6 +1,5 @@
 export const clinicalDocumentSchemaLiteral = {
   title: 'Clinical Document Schema',
-  name: 'clinical_documents',
   description:
     "Represents a document that contains a specific health resource (e.g. a FHIR resource or a C-CDA document) for a patient/user as well as metadata about the resource's content",
   version: 4,
@@ -13,7 +12,8 @@ export const clinicalDocumentSchemaLiteral = {
   properties: {
     id: {
       type: 'string',
-      maxLength: 128,
+      // Composite keys often reach ~250 chars.
+      maxLength: 512,
       description:
         "The document's unique identifier, generated from connection_record_id, user_id, and metadata.id",
     },
@@ -55,9 +55,7 @@ export const clinicalDocumentSchemaLiteral = {
         },
         version_history: {
           type: 'array',
-          items: {
-            type: 'any',
-          },
+          items: {},
           description: 'An array of previous versions of the resource',
         },
       },
@@ -70,12 +68,10 @@ export const clinicalDocumentSchemaLiteral = {
       properties: {
         id: {
           type: 'string',
-          format: 'uri',
           description: 'Unique uri identifier of the resource',
         },
         date: {
           type: 'string',
-          format: 'date-time',
           maxLength: 128,
           description:
             'The date of the resource to display as an ISO 8601 date string',
@@ -94,11 +90,12 @@ export const clinicalDocumentSchemaLiteral = {
       },
     },
   },
-  required: ['id'],
+  required: ['id', 'user_id', 'connection_record_id'],
+  // Keep a required field first. Unfiltered queries use the first index.
   indexes: [
+    'user_id',
     'metadata.date',
     'data_record.resource_type',
     'connection_record_id',
-    'user_id',
   ],
 } as const;

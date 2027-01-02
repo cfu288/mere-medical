@@ -37,6 +37,10 @@
         "no-restricted-syntax": [
           "error",
           {
+            "selector": "CallExpression[optional=true]",
+            "message": "Do not call a function with ?.(). Check for it with an if, or give it a default."
+          },
+          {
             "selector": "MemberExpression[computed=false][property.name=/^(clinical_documents|connection_documents|user_documents|user_preferences|summary_page_preferences|instance_config)$/]",
             "message": "Read and write collections through a function in src/repositories."
           },

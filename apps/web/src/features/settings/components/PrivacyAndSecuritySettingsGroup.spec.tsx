@@ -13,13 +13,14 @@ import { TestProviders } from '../../../test-utils/TestProviders';
 import { PrivacyAndSecuritySettingsGroup } from './PrivacyAndSecuritySettingsGroup';
 
 jest.mock('../../sync/SyncJobProvider', () => ({
-  usePauseSyncJobs: () => async () => () => undefined,
+  useRunWithSyncPaused: () => (operation: () => unknown) => operation(),
 }));
 
 describe('PrivacyAndSecuritySettingsGroup', () => {
   let db: RxDatabase<DatabaseCollections>;
 
   beforeEach(async () => {
+    globalThis.IS_DEMO = 'disabled';
     db = await createTestDatabase();
     await db.user_documents.insert({
       id: 'user-1',

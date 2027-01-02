@@ -5,49 +5,59 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import {
-  addRxPlugin,
-  createRxDatabase,
-  RxDatabase,
-  RxDocument,
-  RxDumpDatabaseAny,
-} from 'rxdb';
+import { RxDatabase } from 'rxdb';
 import { Transition } from '@headlessui/react';
-import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
-import { RxDBMigrationPlugin } from 'rxdb/plugins/migration';
-import { RxDBJsonDumpPlugin } from 'rxdb/plugins/json-dump';
-import { RxDBUpdatePlugin } from 'rxdb/plugins/update';
-import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
-import { ClinicalDocumentSchema } from '../../models/clinical-document/ClinicalDocument.collection';
-import { ConnectionDocumentSchema } from '../../models/connection-document/ConnectionDocument.collection';
-import { UserDocumentSchema } from '../../models/user-document/UserDocument.collection';
-import { UserPreferencesDocumentSchema } from '../../models/user-preferences/UserPreferences.collection';
-import { UserDocumentMigrations } from '../../models/user-document/UserDocument.migration';
-import { UserPreferencesMigrations } from '../../models/user-preferences/UserPreferences.migration';
-import { getRxStorageDexie } from 'rxdb/plugins/dexie';
-import { getRxStorageLoki } from 'rxdb/plugins/lokijs';
-import { ClinicalDocumentMigrations } from '../../models/clinical-document/ClinicalDocument.migration';
 import { useNotificationDispatch } from './NotificationProvider';
-import { ConnectionDocumentMigrations } from '../../models/connection-document/ConnectionDocument.migration';
-import { getRxStorageMemory } from 'rxdb/plugins/memory';
-import { AppLoadingSkeleton } from './AppLoadingSkeleton';
-import { CryptedIndexedDBAdapter } from 'sylviejs/storage-adapter/crypted-indexeddb-adapter';
-import logo from '../../assets/img/white-logo.svg';
 import { useLocalConfig } from './LocalConfigProvider';
-import { SummaryPagePreferencesSchema } from '../../models/summary-page-preferences/SummaryPagePreferences.collection';
-import { SummaryPagePreferencesMigrations } from '../../models/summary-page-preferences/SummaryPagePreferences.migration';
 import { DatabaseCollections } from './DatabaseCollections';
-import { RxDBRerunFailedQueryPlugin } from './RxDBRerunFailedQueryPlugin';
-import { InstanceConfigDocumentSchema } from '../../models/instance-config/InstanceConfig.collection';
+import {
+  getOpenErrorMessage,
+  isOutOfStorage,
+  openFailedState,
+  openingState,
+  type StartupState,
+} from './startupState';
+import { StartupScreen, UpdateProgress } from './StartupScreens';
+import {
+  copyBackupInto,
+  NotABackupError,
+  readBackup,
+  UnknownBackupError,
+  type BackupRecords,
+} from '../../storage/backup';
+import { databaseCollections } from '../../storage/collections';
+import { announceCurrentTab } from '../../storage/oldTabs';
+import {
+  closeDatabase,
+  damagedRecordCount,
+  deleteOpenDatabase,
+  openDemoDatabase,
+} from '../../storage/database';
+import {
+  switchToDatabase,
+  createReplacementDatabase,
+  openAppDatabase,
+  readEncryptionMode,
+} from '../../storage/openDatabase';
+import {
+  getRxDb13Copies,
+  hasPlainDatabaseLeft,
+  type RxDb13Copy,
+} from '../../storage/recovery';
+import {
+  EncryptionModeChangedError,
+  type DatabaseCredentials,
+  type EncryptionMode,
+} from '../../storage/storageState';
+import {
+  acquireSharedTabLock,
+  reloadWhenAnotherTabAsks,
+  OtherTabsOpenError,
+  withExclusiveTabLock,
+} from '../../storage/tabLock';
 
-if (process.env.NODE_ENV === 'development') {
-  addRxPlugin(RxDBDevModePlugin);
-}
-addRxPlugin(RxDBUpdatePlugin);
-addRxPlugin(RxDBMigrationPlugin);
-addRxPlugin(RxDBJsonDumpPlugin);
-addRxPlugin(RxDBQueryBuilderPlugin);
-addRxPlugin(RxDBRerunFailedQueryPlugin);
+reloadWhenAnotherTabAsks();
+announceCurrentTab();
 
 export const RxDbContext = React.createContext<
   RxDatabase<DatabaseCollections> | undefined
@@ -55,284 +65,232 @@ export const RxDbContext = React.createContext<
 
 type RxDbProviderProps = PropsWithChildren<unknown>;
 
-export const databaseCollections = {
-  clinical_documents: {
-    schema: ClinicalDocumentSchema,
-    migrationStrategies: ClinicalDocumentMigrations,
-  },
-  connection_documents: {
-    schema: ConnectionDocumentSchema,
-    migrationStrategies: ConnectionDocumentMigrations,
-  },
-  user_documents: {
-    schema: UserDocumentSchema,
-    migrationStrategies: UserDocumentMigrations,
-  },
-  user_preferences: {
-    schema: UserPreferencesDocumentSchema,
-    migrationStrategies: UserPreferencesMigrations,
-  },
-  summary_page_preferences: {
-    schema: SummaryPagePreferencesSchema,
-    migrationStrategies: SummaryPagePreferencesMigrations,
-  },
-  instance_config: {
-    schema: InstanceConfigDocumentSchema,
-    migrationStrategies: {
-      1: (oldDoc: Record<string, unknown>) => oldDoc,
-      2: (oldDoc: Record<string, unknown>) => oldDoc,
-      3: (oldDoc: Record<string, unknown>) => oldDoc,
-      4: (oldDoc: Record<string, unknown>) => {
-        oldDoc['ATHENA_CLIENT_ID'] = '';
-        oldDoc['ATHENA_SANDBOX_CLIENT_ID'] = '';
-        return oldDoc;
-      },
-      5: (oldDoc: Record<string, unknown>) => oldDoc,
-    },
-  },
-};
-
 /**
- * Drops collections from an exported dump that are no longer part of the
- * database, e.g. uspstf_recommendation_documents from older backups.
- * RxDB refuses to import a dump that references a missing collection.
+ * Replaces every record in Mere with the records from a JSON backup.
+ * Pause sync before calling. On success, this closes `db`. Reload the
+ * page afterwards.
+ *
+ * @param jsonString Raw JSON text from an exported Mere backup file.
+ * @param db Open app database that is closed after the replacement succeeds.
+ * @returns Status message stating how many documents were imported.
+ * @throws Error with a message for the user if reading or saving fails.
  */
-export function removeUnknownCollectionsFromDump<T>(
-  dump: RxDumpDatabaseAny<T>,
-): RxDumpDatabaseAny<T> {
-  const knownCollections = Object.keys(databaseCollections);
-  return {
-    ...dump,
-    collections: dump.collections.filter(
-      (col) => col && knownCollections.includes(col.name),
-    ),
-  };
-}
-
-export function handleJSONDataImport(
+export async function handleJSONDataImport(
   jsonString: string,
   db: RxDatabase<DatabaseCollections>,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (jsonString) {
-      const data = removeUnknownCollectionsFromDump(
-        JSON.parse(
-          jsonString as string,
-        ) as RxDumpDatabaseAny<DatabaseCollections>,
-      );
-      Promise.all(
-        Object.values(db.collections).map((col) => col?.remove()),
-      ).then(async () => {
-        await db.addCollections<DatabaseCollections>(databaseCollections);
-        try {
-          const i = db.importJSON(data);
-          const res = i as unknown as Promise<
-            {
-              error: Record<string, RxDocument>;
-              success: Record<string, RxDocument>;
-            }[]
-          >;
-          let errors = {};
-          let success = {};
-
-          (await res).forEach((item) => {
-            errors = { ...errors, ...item.error };
-            success = { ...success, ...item.success };
-          });
-
-          if (Object.keys(errors).length > 0) {
-            console.group('Errors with import:');
-            console.error(errors);
-            console.groupEnd();
-            reject(
-              Error(
-                `${
-                  Object.keys(errors).length
-                } documents were not able to be imported`,
-              ),
-            );
-          } else {
-            resolve(
-              `${
-                Object.keys(success).length
-              } documents were successfully imported`,
-            );
-          }
-        } catch (e) {
-          console.error(e);
-          reject(
-            Error(
-              'There was an error importing your data: ' + (e as Error).message,
-            ),
-          );
-        }
-      });
-    }
-  });
-}
-
-async function initDemoRxDb() {
-  const db = await createRxDatabase<DatabaseCollections>({
-    name: 'mere_db',
-    storage: getRxStorageMemory(),
-    multiInstance: true,
-    ignoreDuplicate: true,
-  });
-  await db.addCollections<DatabaseCollections>(databaseCollections);
-
-  return db;
-}
-
-export async function initUnencrypedRxDb() {
-  const db = await createRxDatabase<DatabaseCollections>({
-    name: 'mere_db',
-    storage: getRxStorageDexie(),
-    multiInstance: true,
-    ignoreDuplicate: true,
-  });
-  await db.addCollections<DatabaseCollections>(databaseCollections);
-
-  return db;
-}
-
-export async function initEncryptedRxDb(password: string) {
-  const cryptedStorageAdapter = new CryptedIndexedDBAdapter({
-    secret: password,
-  }) as LokiPersistenceAdapter;
   try {
-    // RxDB adds a .db extension to the database name, lets check it first
-    await (cryptedStorageAdapter as CryptedIndexedDBAdapter).loadDatabaseAsync(
-      'mere_db.db',
+    const backup = await readBackup(
+      JSON.parse(jsonString),
+      databaseCollections,
     );
+    const importedCount = await replaceRecordsWithNewDatabase(db, backup);
+    return `${importedCount} documents were successfully imported`;
   } catch (e) {
     console.error(e);
-    if (e instanceof DOMException) {
-      throw Error(
-        'There was an error decrypting your records with the provided password.',
-      );
-    } else if (e === null) {
-      // This is a new database, so we need to create it. No throw
-      console.log('Creating new database');
+    throw new Error(getImportErrorMessage(e));
+  }
+}
+
+function getImportErrorMessage(error: unknown): string {
+  if (error instanceof NotABackupError) {
+    return 'There was an error importing your data: this file is not a Mere backup, or it has no records. The records already in Mere were not changed.';
+  }
+  if (error instanceof UnknownBackupError) {
+    return 'There was an error importing your data: this backup is from a version of Mere that this one does not recognize. The records already in Mere were not changed.';
+  }
+  if (error instanceof OtherTabsOpenError) {
+    return 'There was an error importing your data: other Mere tabs did not close in time. Close them and try again. The records already in Mere were not changed.';
+  }
+  if (isOutOfStorage(error)) {
+    return 'There was an error importing your data: your device is out of storage space. Free some space and try again. The records already in Mere were not changed.';
+  }
+  return 'There was an error importing your data: the backup could not be imported. The records already in Mere were not changed.';
+}
+
+function replaceRecordsWithNewDatabase(
+  currentDb: RxDatabase<DatabaseCollections>,
+  backup: BackupRecords,
+): Promise<number> {
+  return withExclusiveTabLock(async () => {
+    const newDb = await createReplacementDatabase(currentDb);
+    let importedCount: number;
+    try {
+      importedCount = await copyBackupInto(newDb, backup);
+      await switchToDatabase(newDb);
+    } catch (e) {
+      await deleteOpenDatabase(newDb).catch(console.error);
+      throw e;
     }
-  }
-
-  // Password has been validated - create the db
-  const db = await createRxDatabase<DatabaseCollections>({
-    name: 'mere_db',
-    storage: getRxStorageLoki({
-      adapter: cryptedStorageAdapter as LokiPersistenceAdapter,
-    }),
-    multiInstance: true,
-    ignoreDuplicate: true,
+    await closeDatabase(newDb);
+    await closeDatabase(currentDb);
+    return importedCount;
   });
-
-  await db.addCollections<DatabaseCollections>(databaseCollections);
-
-  return db;
-}
-
-export async function getInternalLokiStorage(
-  db: RxDatabase<DatabaseCollections>,
-) {
-  try {
-    const internalDb = ((await db.internalStore.internals) as any)
-      ?.localState as Promise<any>;
-    console.log(await db.internalStore.internals);
-    return (await internalDb).databaseState.database as Loki;
-  } catch (e) {
-    throw Error(
-      'There was an error with updating encrypted database. If you have multiple tabs of Mere open, please close the other ones and try again.',
-    );
-  }
-}
-
-export async function getStorageAdapter(db: RxDatabase<DatabaseCollections>) {
-  const internalDb = await getInternalLokiStorage(db);
-  return internalDb?.persistenceAdapter as LokiPersistenceAdapter;
 }
 
 async function loadDemoData(db: RxDatabase<DatabaseCollections>) {
   const data = await fetch('/assets/demo.json');
   const json = await data.json();
-  const message = await handleJSONDataImport(JSON.stringify(json), db);
-  return message;
+  await copyBackupInto(db, await readBackup(json, databaseCollections));
 }
 
-type DbState =
-  | { status: 'idle' }
-  | { status: 'opening' }
-  | { status: 'ready'; db: RxDatabase<DatabaseCollections> }
-  | { status: 'error'; message: string };
+function getRecordWarnings(
+  damagedCount: number,
+  isPlainDatabaseLeft: boolean,
+  rxDb13Copies: RxDb13Copy[],
+): string[] {
+  const warnings = [];
+  if (damagedCount > 0) {
+    warnings.push(
+      `${damagedCount} ${damagedCount === 1 ? 'record' : 'records'} could not be read. Syncing your connections can bring back records from a provider, though not your profile or settings. After syncing, reload Mere to check how many records still cannot be read.`,
+    );
+  }
+  if (isPlainDatabaseLeft) {
+    warnings.push(
+      'Password protection is on, but Mere could not delete the old copy of your records that has no password. Close every Mere tab, then open Mere again to delete it.',
+    );
+  }
+  if (rxDb13Copies.some((copy) => copy.isUnprotected)) {
+    warnings.push(
+      'Older records on this device are not protected by your password. See "Records from before the update" in Settings.',
+    );
+  }
+  const hasRecordsNotShown = rxDb13Copies.some(
+    (copy) => !copy.isCopied && !copy.isUnprotected,
+  );
+  if (hasRecordsNotShown) {
+    warnings.push(
+      'Older records on this device may include items or changes not shown here. See "Records from before the update" in Settings.',
+    );
+  }
+  return warnings;
+}
 
 export function RxDbProvider(props: RxDbProviderProps) {
-  const [state, setState] = useState<DbState>({ status: 'idle' });
+  const initialState: StartupState =
+    IS_DEMO === 'enabled'
+      ? openingState('plain')
+      : { status: 'checking-encryption' };
+  const [state, setState] = useState(initialState);
   const notifyDispatch = useNotificationDispatch();
   const [password, setPassword] = useState<string>('');
-  const localConfig = useLocalConfig();
+  const { use_encrypted_database: wasEncryptedBeforeUpdate } = useLocalConfig();
 
-  const submitPassword = (password: string) => {
-    if (state.status === 'opening') return;
-    setState({ status: 'opening' });
-    initEncryptedRxDb(password)
-      .then((db) => setState({ status: 'ready', db }))
-      .catch((err) => {
-        console.error(err);
-        setState({
-          status: 'error',
-          message:
-            'There was an error decrypting your records with the provided password.',
-        });
+  const openUserDatabase = async (credentials: DatabaseCredentials) => {
+    let db: RxDatabase<DatabaseCollections>;
+    try {
+      db = await openAppDatabase(credentials, (step) =>
+        setState((current) =>
+          current.status === 'opening' ? { ...current, step } : current,
+        ),
+      );
+    } catch (error) {
+      console.error(error);
+      if (error instanceof EncryptionModeChangedError) {
+        window.location.reload();
+      } else {
+        setState(openFailedState(error, credentials.mode));
+      }
+      return;
+    }
+    setPassword('');
+    setState({ status: 'ready', db });
+    await showRecordWarnings(db);
+  };
+
+  const showRecordWarnings = async (db: RxDatabase<DatabaseCollections>) => {
+    const rxDb13Copies = await getRxDb13Copies().catch((error) => {
+      console.error(error);
+      return [];
+    });
+    const isPlainDatabaseLeft = await hasPlainDatabaseLeft(db).catch(
+      (error) => {
+        console.error(error);
+        return false;
+      },
+    );
+    const warnings = getRecordWarnings(
+      damagedRecordCount(db),
+      isPlainDatabaseLeft,
+      rxDb13Copies,
+    );
+    if (!warnings.length) {
+      return;
+    }
+    notifyDispatch({
+      type: 'set_notification',
+      message: warnings.join(' '),
+      variant: 'error',
+    });
+  };
+
+  const submitPassword = () => {
+    if (state.status === 'opening') {
+      return;
+    }
+    setState(openingState('encrypted'));
+    openUserDatabase({ mode: 'encrypted', password });
+  };
+
+  const openDemo = async () => {
+    let db: RxDatabase<DatabaseCollections>;
+    try {
+      db = await openDemoDatabase();
+    } catch (error) {
+      console.error(error);
+      setState(openFailedState(error, 'plain'));
+      return;
+    }
+    try {
+      await loadDemoData(db);
+      notifyDispatch({
+        type: 'set_notification',
+        message: `Welcome to the Mere Medical demo! We have added some test data for you. Some features are disabled while in demo mode.`,
+        variant: 'success',
       });
+    } catch (error) {
+      notifyDispatch({
+        type: 'set_notification',
+        message: (error as Error).message,
+        variant: 'error',
+      });
+    }
+    setState({ status: 'ready', db });
+  };
+
+  const openOrAskForPassword = async () => {
+    let mode: EncryptionMode;
+    try {
+      await acquireSharedTabLock();
+      mode = await readEncryptionMode(wasEncryptedBeforeUpdate);
+    } catch (error) {
+      console.error(error);
+      setState({
+        status: 'failed',
+        message: getOpenErrorMessage(error),
+      });
+      return;
+    }
+    if (mode === 'encrypted') {
+      setState({ status: 'locked' });
+      return;
+    }
+    setState(openingState(mode));
+    await openUserDatabase({ mode });
   };
 
   useEffect(() => {
-    // Keep the app on screen if the user changes the encryption setting.
-    const keepReady = (next: DbState) => (current: DbState) =>
-      current.status === 'ready' ? current : next;
-    const failed = (err: unknown) => {
-      console.error(err);
-      setState(
-        keepReady({
-          status: 'error',
-          message:
-            'There was an error initializing the database. Please try again.',
-        }),
-      );
-    };
     if (IS_DEMO === 'enabled') {
-      // If this is a demo instance, load the demo data
-      setState(keepReady({ status: 'opening' }));
-      initDemoRxDb().then((db) => {
-        loadDemoData(db)
-          .then(() => {
-            notifyDispatch({
-              type: 'set_notification',
-              message: `Welcome to the Mere Medical demo! We have added some test data for you. Some features are disabled while in demo mode.`,
-              variant: 'success',
-            });
-            setState({ status: 'ready', db });
-          })
-          .catch((error) => {
-            notifyDispatch({
-              type: 'set_notification',
-              message: (error as Error).message,
-              variant: 'error',
-            });
-            setState({ status: 'ready', db });
-          });
-      }, failed);
-    } else if (localConfig.use_encrypted_database === false) {
-      // If not demo and not encrypted, load unencrypted db
-      setState(keepReady({ status: 'opening' }));
-      initUnencrypedRxDb()
-        .then((db) => setState({ status: 'ready', db }))
-        .catch(failed);
+      openDemo();
+    } else {
+      openOrAskForPassword();
     }
-    // Encrypted db is not automatically loaded, handled in submitPassword
-  }, [localConfig.use_encrypted_database, notifyDispatch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Open the database only once per page load; listing the functions would run it again on every render.
+  }, []);
 
   return (
     <>
+      {state.status === 'opening' && <UpdateProgress step={state.step} />}
       {/* Transition added to avoid flash of white  */}
       <Transition
         as="div"
@@ -345,95 +303,17 @@ export function RxDbProvider(props: RxDbProviderProps) {
         leaveFrom="opacity-100"
         leaveTo="opacity-[.99]"
       >
-        {localConfig.use_encrypted_database === true ? (
-          <>
-            {state.status === 'ready' ? (
-              <AppLoadingSkeleton ready />
-            ) : (
-              <div className="bg-primary mobile-full-height flex flex-1 flex-col justify-center">
-                <div className="sm:mx-auto sm:w-full sm:max-w-md">
-                  <img
-                    className="mx-auto h-10 w-auto"
-                    src={logo}
-                    alt="Mere Logo"
-                  />
-                </div>
-                <div className="sm:max-w-[480px] mx-4 mt-10 sm:mx-auto sm:w-full">
-                  <div className="rounded-md bg-white dark:bg-gray-900 px-6 pb-10 pt-2 shadow-md sm:mx-4">
-                    <h2 className="my-6 text-center text-xl font-semibold text-gray-800 dark:text-gray-200">
-                      Enter your encryption password
-                    </h2>
-                    <form
-                      className="space-y-6"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        submitPassword(password);
-                      }}
-                    >
-                      <div>
-                        <label
-                          htmlFor="password"
-                          className="hidden text-sm font-medium leading-6 text-gray-900 dark:text-gray-100"
-                        >
-                          Password
-                        </label>
-                        <div className="">
-                          <input
-                            placeholder="Password"
-                            id="password"
-                            name="password"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={password}
-                            onChange={(e) => {
-                              setPassword(e.target.value);
-                              state.status === 'error' &&
-                                setState({ status: 'idle' });
-                            }}
-                            className={`focus:ring-primary-600 block w-full rounded-md border-0 bg-gray-100 dark:bg-gray-800 py-3 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600 placeholder:text-gray-700 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-inset ${
-                              password === '' ? 'italic' : ''
-                            }`}
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <button
-                          type="submit"
-                          className="bg-primary-700 hover:bg-primary-500 focus-visible:outline-primary-600 flex w-full justify-center rounded-md px-3 py-3 text-sm font-semibold leading-6 text-white shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                        >
-                          Unlock
-                        </button>
-                      </div>
-                      {/* error message */}
-                      {state.status === 'error' && (
-                        <div className="text-center text-red-500 dark:text-red-400">
-                          {state.message}
-                        </div>
-                      )}
-                    </form>
-                  </div>
-                </div>
-              </div>
-            )}
-          </>
-        ) : state.status === 'error' ? (
-          <div
-            role="alert"
-            className="mobile-full-height flex flex-1 flex-col items-center justify-center p-4 text-center text-red-500 dark:text-red-400"
-          >
-            {state.message}
-            <button
-              type="button"
-              className="bg-primary-700 hover:bg-primary-500 mt-6 rounded-md px-4 py-3 text-sm font-semibold text-white"
-              onClick={() => window.location.reload()}
-            >
-              Reload
-            </button>
-          </div>
-        ) : (
-          <AppLoadingSkeleton ready={state.status === 'ready'} />
-        )}
+        <StartupScreen
+          state={state}
+          password={password}
+          onPasswordChange={(newPassword) => {
+            setPassword(newPassword);
+            setState((current) =>
+              current.status === 'locked' ? { status: 'locked' } : current,
+            );
+          }}
+          onSubmitPassword={submitPassword}
+        />
       </Transition>
       {state.status === 'ready' && (
         <RxDbContext.Provider value={state.db}>

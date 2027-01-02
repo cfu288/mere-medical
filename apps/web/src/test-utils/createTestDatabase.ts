@@ -1,17 +1,20 @@
 import { addRxPlugin, createRxDatabase, RxCollection, RxDatabase } from 'rxdb';
 import { RxDBUpdatePlugin } from 'rxdb/plugins/update';
-import { RxDBMigrationPlugin } from 'rxdb/plugins/migration';
+import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBJsonDumpPlugin } from 'rxdb/plugins/json-dump';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
-import { getRxStorageMemory } from 'rxdb/plugins/memory';
+import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import { readBackup, copyBackupInto } from '../storage/backup';
 import { DatabaseCollections } from '../app/providers/DatabaseCollections';
-import { databaseCollections } from '../app/providers/RxDbProvider';
+import { databaseCollections } from '../storage/collections';
+import { RxDBRerunFailedQueryPlugin } from '../app/providers/RxDBRerunFailedQueryPlugin';
 
 // Add required plugins for testing
 addRxPlugin(RxDBUpdatePlugin);
-addRxPlugin(RxDBMigrationPlugin);
+addRxPlugin(RxDBMigrationSchemaPlugin);
 addRxPlugin(RxDBJsonDumpPlugin);
 addRxPlugin(RxDBQueryBuilderPlugin);
+addRxPlugin(RxDBRerunFailedQueryPlugin);
 
 /**
  * Creates an in-memory RxDB database for testing purposes.
@@ -27,7 +30,6 @@ export async function createTestDatabase(): Promise<
     name: dbName,
     storage: getRxStorageMemory(),
     multiInstance: false, // Tests don't need multi-instance support
-    ignoreDuplicate: true,
   });
 
   await db.addCollections<DatabaseCollections>(databaseCollections);
@@ -36,30 +38,29 @@ export async function createTestDatabase(): Promise<
 }
 
 /**
- * Seeds the test database with demo data from the demo.json file.
- * Useful for tests that need realistic data.
+ * Seeds `db` with the bundled demo data, migrating records to the current
+ * schemas before inserting them. `db` must be empty.
+ *
+ * @param db Empty test database to populate with demo records.
  */
 export async function seedTestDatabase(
   db: RxDatabase<DatabaseCollections>,
-  data?: any,
 ): Promise<void> {
-  if (data) {
-    await db.importJSON(data);
-  } else {
-    // Import default demo data
-    const demoData = await import('../assets/demo.json');
-    await db.importJSON(demoData as any);
-  }
+  const { default: demoData } = await import('../assets/demo.json');
+  const backup = await readBackup(demoData, databaseCollections);
+  await copyBackupInto(db, backup);
 }
 
 /**
- * Cleans up and destroys the test database.
- * Should be called in afterEach() to prevent memory leaks.
+ * Closes the test database. Call this in `afterEach()` to prevent memory
+ * leaks.
+ *
+ * @param db Test database created for the current test.
  */
 export async function cleanupTestDatabase(
   db: RxDatabase<DatabaseCollections>,
 ): Promise<void> {
-  await db.destroy();
+  await db.close();
 }
 
 /**

@@ -128,6 +128,7 @@ function buildTokenResult(
 export function createNextGenClientConfidential(
   apiEndpoints: NextGenApiEndpoints,
 ): NextGenClient {
+  const getHeaders = apiEndpoints.headers ?? (() => ({}));
   return {
     initiateAuth,
 
@@ -138,7 +139,7 @@ export function createNextGenClientConfidential(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...apiEndpoints.headers?.(),
+          ...getHeaders(),
         },
         body: JSON.stringify({
           code,
@@ -167,7 +168,7 @@ export function createNextGenClientConfidential(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...apiEndpoints.headers?.(),
+          ...getHeaders(),
         },
         body: JSON.stringify({
           refresh_token: tokens.refreshToken,

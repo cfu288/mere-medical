@@ -1,3 +1,4 @@
+import { RxDb13DataSetting } from './RxDb13DataSetting';
 import {
   handleJSONDataImport,
   useRxDb,
@@ -16,6 +17,8 @@ import {
   requestPersistentStorage,
 } from '../../../shared/utils/storagePermissionUtils';
 import React from 'react';
+import { useRunWithSyncPaused } from '../../sync/SyncJobProvider';
+import { exportBackup } from '../../../storage/backup';
 
 export type ImportFields = {
   backup?: FileList;
@@ -25,8 +28,7 @@ export const exportData = (
   db: RxDatabase<DatabaseCollections>,
   setFileDownloadLink: (blob: string) => void,
 ) => {
-  return db.exportJSON().then((json) => {
-    console.debug('UserDataSettingsGroup: Exporting data:', json);
+  return exportBackup(db).then((json) => {
     const jsonData = JSON.stringify(json);
     const blobUrl = URL.createObjectURL(
       new Blob([jsonData], { type: 'application/json' }),
@@ -78,6 +80,7 @@ export function UserDataSettingsGroup() {
   const db = useRxDb(),
     [fileDownloadLink, setFileDownloadLink] = useState(''),
     notifyDispatch = useNotificationDispatch(),
+    runWithSyncPaused = useRunWithSyncPaused(),
     [backupInProgress, setBackupInProgress] = useState(false),
     [quotaDetails, setQuotaDetails] = useState({} as StorageEstimate),
     [hasPersistentStorageEnabled, setHasPersistentStorageEnabled] =
@@ -89,8 +92,7 @@ export function UserDataSettingsGroup() {
     async (fields) => {
       setBackupInProgress(true);
       try {
-        const message = await handleImport(fields, db);
-        setBackupInProgress(false);
+        const message = await runWithSyncPaused(() => handleImport(fields, db));
         notifyDispatch({
           type: 'set_notification',
           message: `${message}, this webpage will be reloaded automatically`,
@@ -106,7 +108,7 @@ export function UserDataSettingsGroup() {
         });
       }
     },
-    [db, notifyDispatch],
+    [db, notifyDispatch, runWithSyncPaused],
   );
 
   const {
@@ -204,7 +206,7 @@ export function UserDataSettingsGroup() {
                 onSubmit={handleSubmit(importData)}
                 className="border-0"
               >
-                <label className="bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold  text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2">
+                <label className="bg-primary-600 hover:bg-primary-700 focus:ring-primary-500 relative ml-4 inline-flex flex-shrink-0 cursor-pointer items-center rounded-md border border-transparent px-4 py-2 text-sm font-bold  text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                   {importButtonText}
                   <input
                     type="file"
@@ -215,6 +217,7 @@ export function UserDataSettingsGroup() {
                       required: true,
                       validate: (value, formValues) => value !== undefined,
                     })}
+                    disabled={IS_DEMO === 'enabled' || backupInProgress}
                     aria-invalid={errors.backup ? 'true' : 'false'}
                   />
                   {errors.backup && (
@@ -239,6 +242,7 @@ export function UserDataSettingsGroup() {
                 )}
               </form>
             </li>
+            <RxDb13DataSetting />
             {/* Show storage usage  */}
             <li className="flex items-center py-4">
               <div className="mr-2 flex flex-1 flex-col sm:mr-4">

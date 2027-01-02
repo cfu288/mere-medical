@@ -13,7 +13,7 @@ import {
   VeradigmConnectionDocument,
 } from '../../../models/connection-document/ConnectionDocument.type';
 import { parseEpicTenantId, parseEpicFhirBaseUrl } from '../EpicUtils';
-import { FhirBaseUrl, SyncContext } from './SyncContext';
+import { FhirBaseUrl, RefreshedSyncContext, SyncContext } from './SyncContext';
 
 export type SyncContextResult =
   | { ok: true; ctx: SyncContext }
@@ -142,11 +142,26 @@ export function resolveSyncContext(input: {
 }
 
 /**
- * Re-reads a connection after a token refresh has written to it.
+ * Replaces the stale connection snapshot in `ctx` after a token refresh. It
+ * reloads the latest stored connection, validates it again, and returns the
+ * `RefreshedSyncContext` that `VendorSync.syncAllRecords` requires.
  *
- * The refreshed credentials must be the ones the sync uses.
+ * This function does not refresh tokens itself. Call it only after the token
+ * refresh step has finished so `syncAllRecords` does not receive stale tokens.
+ *
+ * @param ctx Sync context created before the token refresh.
+ * @returns New `RefreshedSyncContext` with the latest connection document and
+ *   parsed FHIR base URL.
+ * @throws Error if the refreshed connection document fails vendor validation.
  */
-export function contextAfterRefresh(ctx: SyncContext): SyncContext {
-  const document = ctx.connection.toMutableJSON();
-  return { ...ctx, document, fhirBaseUrl: parseVendorDocument(document) };
+export function contextAfterRefresh(ctx: SyncContext): RefreshedSyncContext {
+  // RxDB document handles stay on the old revision after a write.
+  const connection = ctx.connection.getLatest();
+  const document = connection.toMutableJSON();
+  return {
+    ...ctx,
+    connection,
+    document,
+    fhirBaseUrl: parseVendorDocument(document),
+  } as RefreshedSyncContext;
 }

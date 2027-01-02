@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import * as path from 'path';
+import { expectDemoRecordsOnTimeline, openTab } from './support/app';
 
 test.use({
   ignoreHTTPSErrors: true,
@@ -27,14 +28,6 @@ async function importDemoRecords(page: Page) {
   await selfReload;
 }
 
-/**
- * Opens a tab with its navigation link.
- * A page load asks for the password again when encryption is on.
- */
-async function openTab(page: Page, name: 'Timeline' | 'Settings') {
-  await page.getByRole('link', { name, exact: true }).first().click();
-}
-
 /** Turns encryption on in Settings, then unlocks the app after it reloads. */
 async function turnEncryptionOn(page: Page) {
   await openTab(page, 'Settings');
@@ -46,6 +39,7 @@ async function turnEncryptionOn(page: Page) {
   await expect(page.getByText('Enter your encryption password')).toBeVisible({
     timeout: 60_000,
   });
+  expect(await countUnencryptedRecords(page)).toBe(0);
   await page.locator('input#password').fill(password);
   await page.keyboard.press('Enter');
 }
@@ -59,20 +53,8 @@ async function turnEncryptionOff(page: Page) {
   await selfReload;
 }
 
-/** Opens the timeline and checks that it shows the imported demo records. */
-async function expectDemoRecordsOnTimeline(page: Page) {
-  await openTab(page, 'Timeline');
-  await expect(page.getByText('Welcome back Daniel!')).toBeVisible({
-    timeout: 60_000,
-  });
-  await expect(
-    page.getByText('Cedar Grove Family Practice').first(),
-  ).toBeVisible({ timeout: 60_000 });
-}
-
 /**
  * Counts the records that IndexedDB holds without encryption.
- * RxDB keeps each unencrypted collection in a database named `rxdb-dexie-mere_db--…`.
  */
 async function countUnencryptedRecords(page: Page): Promise<number> {
   return page.evaluate(async () => {
@@ -104,33 +86,12 @@ async function countUnencryptedRecords(page: Page): Promise<number> {
   });
 }
 
-/**
- * Lists the encrypted database files that IndexedDB holds.
- * The encrypted database is one file, `mere_db.db`, in the `IDBCatalog` database.
- */
-async function listEncryptedFiles(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const databases = await indexedDB.databases();
-    // Opening a missing IDBCatalog creates an empty one that the app cannot use.
-    if (!databases.some((database) => database.name === 'IDBCatalog')) {
-      return [];
-    }
-    return new Promise<string[]>((resolve, reject) => {
-      const open = indexedDB.open('IDBCatalog');
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const keys = open.result
-          .transaction('IDBAKV')
-          .objectStore('IDBAKV')
-          .getAll();
-        keys.onerror = () => reject(keys.error);
-        keys.onsuccess = () => {
-          open.result.close();
-          resolve(keys.result.map((file) => String(file.appkey)));
-        };
-      };
-    });
-  });
+async function listEncryptedDatabases(page: Page): Promise<string[]> {
+  return page.evaluate(async () =>
+    (await indexedDB.databases())
+      .map((database) => database.name ?? '')
+      .filter((name) => name.endsWith('-rows')),
+  );
 }
 
 test.describe('database encryption toggle', () => {
@@ -145,14 +106,14 @@ test.describe('database encryption toggle', () => {
     await importDemoRecords(page);
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBeGreaterThan(0);
-    expect(await listEncryptedFiles(page)).toEqual([]);
+    expect(await listEncryptedDatabases(page)).toEqual([]);
 
     await turnEncryptionOn(page);
 
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBe(0);
-    expect(await listEncryptedFiles(page)).toEqual([
-      expect.stringContaining('mere_db.db'),
+    expect(await listEncryptedDatabases(page)).toEqual([
+      'mere_db_v2_encrypted-rows',
     ]);
   });
 
@@ -162,14 +123,14 @@ test.describe('database encryption toggle', () => {
     await importDemoRecords(page);
     await turnEncryptionOn(page);
     await expectDemoRecordsOnTimeline(page);
-    expect(await listEncryptedFiles(page)).toEqual([
-      expect.stringContaining('mere_db.db'),
+    expect(await listEncryptedDatabases(page)).toEqual([
+      'mere_db_v2_encrypted-rows',
     ]);
 
     await turnEncryptionOff(page);
 
     await expectDemoRecordsOnTimeline(page);
     expect(await countUnencryptedRecords(page)).toBeGreaterThan(0);
-    expect(await listEncryptedFiles(page)).toEqual([]);
+    expect(await listEncryptedDatabases(page)).toEqual([]);
   });
 });

@@ -1,0 +1,216 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Read IndexedDB directly so RxDB 17's Dexie does not alter RxDB 13 stores.
+
+import type { CollectionSpec } from '../collections';
+import { COPY_BATCH_SIZE, splitIntoBatches, type CopyBatch } from '../copyInto';
+import { awaitRequest, idbExists, openExistingIdb } from '../idb';
+import { migrateDocuments } from '../migrateDocuments';
+import type { DatabaseCredentials } from '../storageState';
+import {
+  RXDB13_DEXIE_INTERNAL_IDB,
+  RXDB13_DOCS_STORE,
+  rxDb13DexieIdb,
+  rxDb13LokiFile,
+} from './rxDb13Databases';
+
+export class RxDb13PasswordError extends Error {
+  constructor() {
+    super('wrong password for the data from before the update');
+    this.name = 'RxDb13PasswordError';
+  }
+}
+
+const SYLVIE_PBKDF2_ITERATIONS = 250_000;
+const SYLVIE_SALT_BYTES = 16;
+const SYLVIE_IV_BYTES = 12;
+const SYLVIE_HEADER_BYTES = SYLVIE_SALT_BYTES + SYLVIE_IV_BYTES;
+const LOKI_INTERNAL_COLLECTION = '_rxdb_internal-0';
+const INTERNAL_PAGE_SIZE = 1000;
+/**
+ * Restores field names escaped by RxDB 13 Dexie across a document or nested
+ * value. RxDB 13 Dexie encoded a leading `|` in a field name or in a part
+ * separated by dots as `__`.
+ *
+ * @param value Raw document or nested field value read from an RxDB 13 Dexie
+ * store.
+ * @returns Copy of `value` with escaped field names restored, or `value`
+ * unchanged if it is not an object.
+ */
+function restoreDexieFieldNames(value: any): any {
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(restoreDexieFieldNames);
+  }
+  const restored: any = {};
+  for (const [storedName, fieldValue] of Object.entries(value)) {
+    const name = storedName
+      .split('.')
+      .map((part) => (part.startsWith('__') ? '|' + part.slice(2) : part))
+      .join('.');
+    restored[name] = restoreDexieFieldNames(fieldValue);
+  }
+  return restored;
+}
+
+async function* dexiePages(
+  idbName: string,
+  size: number,
+): AsyncGenerator<any[]> {
+  const db = await openExistingIdb(idbName);
+  if (!db) {
+    return;
+  }
+  try {
+    if (!db.objectStoreNames.contains(RXDB13_DOCS_STORE)) {
+      return;
+    }
+    let last: IDBValidKey | undefined;
+    for (;;) {
+      const range =
+        last === undefined ? undefined : IDBKeyRange.lowerBound(last, true);
+      const store = db
+        .transaction(RXDB13_DOCS_STORE)
+        .objectStore(RXDB13_DOCS_STORE);
+      const [keys, docs] = await Promise.all([
+        awaitRequest(store.getAllKeys(range, size)),
+        awaitRequest<any[]>(store.getAll(range, size)),
+      ]);
+      if (!keys.length) {
+        return;
+      }
+      last = keys[keys.length - 1];
+      yield docs.map(restoreDexieFieldNames).filter((doc) => !doc._deleted);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function decryptLokiFile(password: string): Promise<any> {
+  const file = await rxDb13LokiFile();
+  if (file === undefined) {
+    throw new Error('no encrypted data from before the update');
+  }
+  if (!password) {
+    throw new RxDb13PasswordError();
+  }
+  // sylviejs swaps the standard URL-safe base64 characters. It encodes `+` as
+  // `_` and `/` as `-`.
+  const binary = atob(file.replace(/_/g, '+').replace(/-/g, '/'));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const passwordMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveKey'],
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: bytes.subarray(0, SYLVIE_SALT_BYTES),
+      iterations: SYLVIE_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    passwordMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt'],
+  );
+  let plain: ArrayBuffer;
+  try {
+    plain = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: bytes.subarray(SYLVIE_SALT_BYTES, SYLVIE_HEADER_BYTES),
+      },
+      key,
+      bytes.subarray(SYLVIE_HEADER_BYTES),
+    );
+  } catch {
+    throw new RxDb13PasswordError();
+  }
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+function* lokiPages(loki: any, name: string, size: number): Generator<any[]> {
+  const collection = loki.collections.find((other: any) => other.name === name);
+  const docs = (collection?.data ?? [])
+    .filter((doc: any) => !doc._deleted)
+    .map(({ $loki, meta, ...doc }: any) => doc)
+    // Match Dexie's id order so duplicate migrations keep the same record.
+    .sort((left: any, right: any) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    );
+  yield* splitIntoBatches(docs, size);
+}
+
+async function listedVersions(loki: any | undefined) {
+  let docs: any[] = [];
+  if (loki) {
+    docs =
+      loki.collections.find(
+        (collection: any) => collection.name === LOKI_INTERNAL_COLLECTION,
+      )?.data ?? [];
+  } else {
+    for await (const page of dexiePages(
+      RXDB13_DEXIE_INTERNAL_IDB,
+      INTERNAL_PAGE_SIZE,
+    )) {
+      docs.push(...page);
+    }
+  }
+  const listed = docs
+    .filter((doc) => doc.context === 'collection' && !doc._deleted)
+    .map((doc) => doc.key);
+  return listed.length ? new Set(listed) : undefined;
+}
+
+export async function streamRxDb13Records(
+  credentials: DatabaseCredentials,
+  specs: Record<string, CollectionSpec>,
+  batchSize = COPY_BATCH_SIZE,
+): Promise<AsyncGenerator<CopyBatch>> {
+  const loki =
+    credentials.mode === 'encrypted'
+      ? await decryptLokiFile(credentials.password)
+      : undefined;
+  const listed = await listedVersions(loki);
+  const plan: {
+    name: string;
+    spec: CollectionSpec;
+    version: number;
+    seenKeys: Set<string>;
+  }[] = [];
+  for (const [name, spec] of Object.entries(specs)) {
+    const seenKeys = new Set<string>();
+    for (let version = spec.schema.version; version >= 0; version--) {
+      if (listed && !listed.has(`${name}-${version}`)) {
+        continue;
+      }
+      if (loki || (await idbExists(rxDb13DexieIdb(name, version)))) {
+        plan.push({ name, spec, version, seenKeys });
+      }
+    }
+  }
+
+  async function* batches(): AsyncGenerator<CopyBatch> {
+    for (const { name, spec, version, seenKeys } of plan) {
+      const pages = loki
+        ? lokiPages(loki, `${name}-${version}`, batchSize)
+        : dexiePages(rxDb13DexieIdb(name, version), batchSize);
+      for await (const page of pages) {
+        const docs = await migrateDocuments(spec, version, page, seenKeys);
+        if (docs.length) {
+          yield { collection: name, docs };
+        }
+      }
+    }
+  }
+  return batches();
+}

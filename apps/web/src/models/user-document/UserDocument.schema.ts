@@ -1,6 +1,5 @@
 export const userDocumentSchemaLiteral = {
   title: 'User Document Schema',
-  name: 'user_documents',
   version: 2,
   primaryKey: 'id',
   type: 'object',

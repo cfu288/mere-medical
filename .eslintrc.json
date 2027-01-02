@@ -10,7 +10,12 @@
           "error",
           {
             "enforceBuildableLibDependency": true,
-            "allow": ["../../playwright.config.base"],
+            "allow": [
+              "../../playwright.config.base",
+              "../../../web/src/assets/demo.json",
+              "../../../web/src/storage/schemaHashVersions.json",
+              "../../../web/src/test-utils/encodeRxDb13File"
+            ],
             "depConstraints": [
               {
                 "sourceTag": "*",
@@ -28,7 +33,15 @@
       "rules": {
         "@typescript-eslint/consistent-type-definitions": "off",
         "@typescript-eslint/no-extra-semi": "error",
-        "no-extra-semi": "off"
+        "no-extra-semi": "off",
+        "curly": ["warn", "all"],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[optional=true]",
+            "message": "Do not call a function with ?.(). Check for it with an if, or give it a default."
+          }
+        ]
       }
     },
     {
@@ -36,7 +49,15 @@
       "extends": ["plugin:@nx/javascript"],
       "rules": {
         "@typescript-eslint/no-extra-semi": "error",
-        "no-extra-semi": "off"
+        "no-extra-semi": "off",
+        "curly": ["warn", "all"],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[optional=true]",
+            "message": "Do not call a function with ?.(). Check for it with an if, or give it a default."
+          }
+        ]
       }
     }
   ]
